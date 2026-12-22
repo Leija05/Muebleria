@@ -1,0 +1,208 @@
+import { lazy } from 'react';
+import { AppLayout, PublicLayout } from '@components/layout/AppLayout';
+import { PageWrapper, ProtectedRoute, RoleIndexRedirect } from './routeUtils';
+
+const LoginPage = lazy(() => import('@pages/login/LoginPage').then((m) => ({ default: m.LoginPage })));
+const DashboardPage = lazy(() => import('@pages/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const NewSalePage = lazy(() => import('@pages/sales/NewSalePage').then((m) => ({ default: m.NewSalePage })));
+const SalesListPage = lazy(() => import('@pages/sales/SalesListPage').then((m) => ({ default: m.SalesListPage })));
+const SaleDetailPage = lazy(() => import('@pages/sales/SaleDetailPage').then((m) => ({ default: m.SaleDetailPage })));
+const QuotesPage = lazy(() => import('@pages/sales/QuotesPage').then((m) => ({ default: m.QuotesPage })));
+const CustomersPage = lazy(() => import('@pages/customers/CustomersPage').then((m) => ({ default: m.CustomersPage })));
+const ProductsPage = lazy(() => import('@pages/products/ProductsPage').then((m) => ({ default: m.ProductsPage })));
+const Showroom3DPage = lazy(() => import('@pages/showroom3d/Showroom3DPage').then((m) => ({ default: m.Showroom3DPage })));
+const DeliveriesPage = lazy(() => import('@pages/deliveries/DeliveriesPage').then((m) => ({ default: m.DeliveriesPage })));
+const CollectionsPage = lazy(() => import('@pages/collections/CollectionsPage').then((m) => ({ default: m.CollectionsPage })));
+const CashPage = lazy(() => import('@pages/cash/CashPage').then((m) => ({ default: m.CashPage })));
+const ReportsPage = lazy(() => import('@pages/reports/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const WarrantiesPage = lazy(() => import('@pages/warranties/WarrantiesPage').then((m) => ({ default: m.WarrantiesPage })));
+const PurchasesPage = lazy(() => import('@pages/purchases/PurchasesPage').then((m) => ({ default: m.PurchasesPage })));
+const UsersPage = lazy(() => import('@pages/users/UsersPage').then((m) => ({ default: m.UsersPage })));
+const SettingsPage = lazy(() => import('@pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+
+export const routes = [
+  {
+    path: '/login',
+    element: (
+      <PublicLayout>
+        <PageWrapper>
+          <LoginPage />
+        </PageWrapper>
+      </PublicLayout>
+    ),
+  },
+  {
+    path: '/',
+    element: (
+      <ProtectedRoute>
+        <AppLayout />
+      </ProtectedRoute>
+    ),
+    children: [
+      {
+        index: true,
+        element: <RoleIndexRedirect />,
+      },
+      {
+        path: 'inicio',
+        element: (
+          <ProtectedRoute allowedRoles={['admin']}>
+            <PageWrapper>
+              <DashboardPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'nueva-venta',
+        element: (
+          <ProtectedRoute allowedRoles={['vendedor']}>
+            <PageWrapper>
+              <NewSalePage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'ventas',
+        element: (
+          <ProtectedRoute allowedRoles={['vendedor', 'cobrador', 'bodega']}>
+            <PageWrapper>
+              <SalesListPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'ventas/:id',
+        element: (
+          <ProtectedRoute allowedRoles={['vendedor', 'cobrador', 'bodega']}>
+            <PageWrapper>
+              <SaleDetailPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'cotizaciones',
+        element: (
+          <ProtectedRoute allowedRoles={['vendedor']}>
+            <PageWrapper>
+              <QuotesPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'clientes',
+        element: (
+          <ProtectedRoute allowedRoles={['vendedor', 'cobrador']}>
+            <PageWrapper>
+              <CustomersPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'productos',
+        element: (
+          <ProtectedRoute allowedRoles={['vendedor', 'bodega', 'cobrador', 'repartidor']}>
+            <PageWrapper>
+              <ProductsPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'inventario-3d',
+        element: (
+          <ProtectedRoute allowedRoles={['vendedor', 'bodega', 'cobrador', 'repartidor']}>
+            <PageWrapper>
+              <Showroom3DPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'compras',
+        element: (
+          <ProtectedRoute allowedRoles={['bodega']}>
+            <PageWrapper>
+              <PurchasesPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'entregas',
+        element: (
+          <ProtectedRoute allowedRoles={['repartidor', 'bodega', 'vendedor']}>
+            <PageWrapper>
+              <DeliveriesPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'cobranza',
+        element: (
+          <ProtectedRoute allowedRoles={['cobrador']}>
+            <PageWrapper>
+              <CollectionsPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'caja',
+        element: (
+          <ProtectedRoute allowedRoles={['admin']}>
+            <PageWrapper>
+              <CashPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'reportes',
+        element: (
+          <ProtectedRoute allowedRoles={['admin']}>
+            <PageWrapper>
+              <ReportsPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'garantias',
+        element: (
+          <ProtectedRoute allowedRoles={['vendedor', 'bodega']}>
+            <PageWrapper>
+              <WarrantiesPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'usuarios',
+        element: (
+          <ProtectedRoute allowedRoles={['admin']}>
+            <PageWrapper>
+              <UsersPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'configuracion',
+        element: (
+          <ProtectedRoute allowedRoles={['admin']}>
+            <PageWrapper>
+              <SettingsPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+    ],
+  },
+];

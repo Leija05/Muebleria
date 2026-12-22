@@ -1,0 +1,779 @@
+import { useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  Button,
+  Badge,
+  Modal,
+  ConfirmDialog,
+  FormField,
+  EmptyState,
+  toastHelpers,
+} from '@components/ui';
+import { PageHeader } from '@components/layout';
+import {
+  useCreateCustomer,
+  useCreateQuote,
+  useCreateSale,
+  useCustomers,
+  useProducts,
+} from '@hooks/useApi';
+import { useAuth } from '@lib/auth';
+import { day, mxn } from '@lib/utils/format';
+import { FREQUENCIES, PAYMENT_METHODS, type Frequency, type PaymentMethod } from '@lib/utils/constants';
+import type { ProductRecord, QuoteRecord } from '@lib/types';
+import {
+  Plus,
+  Minus,
+  Trash2,
+  ShoppingCart,
+  UserPlus,
+  CreditCard,
+  Banknote,
+  FileText,
+  AlertCircle,
+  CheckCircle2,
+  Calendar,
+} from 'lucide-react';
+import { cn } from '@lib/utils/cn';
+
+interface CartItem {
+  product: ProductRecord;
+  qty: number;
+}
+
+interface QuickCustomerForm {
+  name: string;
+  phone: string;
+  address?: string;
+  neighborhood?: string;
+  city?: string;
+}
+
+function computeDueDate(startIso: string, frequency: Frequency, n: number): string {
+  const [y, m, d] = startIso.split('-').map(Number);
+  if (!y || !m || !d) return startIso;
+  if (frequency !== 'mensual') {
+    const stepDays = frequency === 'semanal' ? 7 : 15;
+    const dt = new Date(Date.UTC(y, m - 1, d + stepDays * n));
+    return dt.toISOString().slice(0, 10);
+  }
+  const lastDay = new Date(Date.UTC(y, m + n, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + n, Math.min(d, lastDay))).toISOString().slice(0, 10);
+}
+
+export function NewSalePage() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const stateData = location.state as { fromQuote?: QuoteRecord; prefillItems?: CartItem[] } | null;
+  const quoteSeed = stateData?.fromQuote;
+  const prefillSeed = stateData?.prefillItems;
+
+  const { user } = useAuth();
+  const { data: products = [], isLoading: loadingProducts } = useProducts();
+  const { data: customers = [], isLoading: loadingCustomers } = useCustomers();
+  const createSale = useCreateSale();
+  const createQuote = useCreateQuote();
+  const createCustomer = useCreateCustomer();
+
+  const [productQuery, setProductQuery] = useState('');
+  const [selectedProductId, setSelectedProductId] = useState<string>('');
+  const [selectedQty, setSelectedQty] = useState<number>(1);
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    if (prefillSeed?.length) return prefillSeed;
+    if (!quoteSeed?.items?.length) return [];
+    return quoteSeed.items.map((item) => ({
+      qty: item.qty,
+      product: {
+        id: item.product_id,
+        sku: item.sku,
+        name: item.name,
+        price_cash: item.price_cash,
+        price_credit: item.price_credit,
+        min_stock: 0,
+        stock: 0,
+        reserved: 0,
+        available: 0,
+        active: true,
+      },
+    }));
+  });
+
+  const [customerId, setCustomerId] = useState<string>(quoteSeed ? String(quoteSeed.customer_id) : '');
+  const [saleType, setSaleType] = useState<'contado' | 'credito'>('contado');
+  const [method, setMethod] = useState<PaymentMethod>('efectivo');
+  const [discount, setDiscount] = useState<string>('');
+  const [downPayment, setDownPayment] = useState<string>('');
+  const [numPayments, setNumPayments] = useState<number>(12);
+  const [frequency, setFrequency] = useState<Frequency>('quincenal');
+  const [notes, setNotes] = useState<string>('');
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [showNewCustomer, setShowNewCustomer] = useState(false);
+  const [showSchedulePreview, setShowSchedulePreview] = useState(false);
+
+  const customerForm = useForm<QuickCustomerForm>();
+
+  const filteredProducts = useMemo(() => {
+    const q = productQuery.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        Boolean(p.model?.toLowerCase().includes(q)) ||
+        Boolean(p.color?.toLowerCase().includes(q))
+    );
+  }, [products, productQuery]);
+
+  const selectedCustomer = useMemo(
+    () => customers.find((c) => String(c.id) === customerId) ?? null,
+    [customers, customerId]
+  );
+
+  const cashSubtotal = useMemo(
+    () => cart.reduce((sum, item) => sum + item.product.price_cash * item.qty, 0),
+    [cart]
+  );
+  const creditSubtotal = useMemo(
+    () => cart.reduce((sum, item) => sum + item.product.price_credit * item.qty, 0),
+    [cart]
+  );
+
+  const isCredit = saleType === 'credito';
+  const subtotal = isCredit ? creditSubtotal : cashSubtotal;
+  const discountNum = Math.max(0, Number(discount || 0));
+  const maxSellerDiscount = subtotal * 0.1;
+  const needsAdminDiscount = user?.role !== 'admin' && discountNum > maxSellerDiscount;
+  const total = Math.max(0, subtotal - discountNum);
+  const downNum = isCredit ? Math.max(0, Number(downPayment || 0)) : total;
+  const financedBalance = Math.max(0, total - downNum);
+  const creditCharge = isCredit ? Math.max(0, creditSubtotal - cashSubtotal) : 0;
+  const estimatedInstallment = isCredit && numPayments > 0 ? financedBalance / numPayments : 0;
+
+  const schedulePreview = useMemo(() => {
+    if (!isCredit || financedBalance <= 0 || numPayments <= 0) return [];
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const totalCents = Math.round(financedBalance * 100);
+    const baseCents = Math.floor(totalCents / numPayments);
+    return Array.from({ length: numPayments }, (_, idx) => {
+      const n = idx + 1;
+      const centsAmount = n === numPayments ? totalCents - baseCents * (numPayments - 1) : baseCents;
+      return {
+        number: n,
+        dueDate: computeDueDate(todayIso, frequency, n),
+        amount: centsAmount / 100,
+      };
+    });
+  }, [isCredit, financedBalance, numPayments, frequency]);
+
+  const handleAddProduct = () => {
+    const prod = products.find((p) => String(p.id) === selectedProductId);
+    if (!prod) {
+      toastHelpers.warning('Selecciona un producto del catálogo');
+      return;
+    }
+    if (selectedQty < 1 || !Number.isInteger(selectedQty)) {
+      toastHelpers.warning('La cantidad debe ser al menos 1');
+      return;
+    }
+    setCart((prev) => {
+      const existing = prev.find((item) => item.product.id === prod.id);
+      if (existing) {
+        return prev.map((item) =>
+          item.product.id === prod.id ? { ...item, qty: item.qty + selectedQty } : item
+        );
+      }
+      return [...prev, { product: prod, qty: selectedQty }];
+    });
+    setSelectedProductId('');
+    setSelectedQty(1);
+  };
+
+  const updateCartQty = (productId: number, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((item) =>
+          item.product.id === productId ? { ...item, qty: Math.max(0, item.qty + delta) } : item
+        )
+        .filter((item) => item.qty > 0)
+    );
+  };
+
+  const validateBeforeSale = (): string | null => {
+    if (cart.length === 0) return 'Agrega al menos un producto a la venta';
+    if (!customerId) return 'Selecciona un cliente';
+    if (discountNum > subtotal) return 'El descuento no puede superar el subtotal';
+    if (needsAdminDiscount) return 'Un vendedor puede descontar hasta 10%; solicita autorización de administrador';
+    if (isCredit) {
+      if (!selectedCustomer?.credit_approved) return 'El cliente seleccionado no tiene crédito aprobado';
+      if (downNum > total) return 'El enganche no puede ser mayor al total';
+      if (numPayments < 1 || numPayments > 104) return 'El número de pagos debe estar entre 1 y 104';
+    }
+    return null;
+  };
+
+  const handleConfirmSale = async () => {
+    const validationError = validateBeforeSale();
+    if (validationError) {
+      toastHelpers.error(validationError);
+      setShowConfirm(false);
+      return;
+    }
+
+    try {
+      const res = await createSale.mutateAsync({
+        customer_id: Number(customerId),
+        type: saleType,
+        method,
+        discount: discountNum,
+        down_payment: isCredit ? downNum : total,
+        num_payments: isCredit ? numPayments : undefined,
+        frequency: isCredit ? frequency : undefined,
+        notes: notes.trim() || undefined,
+        items: cart.map((item) => ({ product_id: item.product.id, qty: item.qty })),
+      });
+      toastHelpers.success('Venta registrada correctamente');
+      setShowConfirm(false);
+      navigate(`/ventas/${res.id}`);
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo registrar la venta');
+    }
+  };
+
+  const handleSaveQuote = async () => {
+    if (cart.length === 0) {
+      toastHelpers.error('Agrega al menos un producto para cotizar');
+      return;
+    }
+    if (!customerId) {
+      toastHelpers.error('Selecciona un cliente para la cotización');
+      return;
+    }
+    try {
+      await createQuote.mutateAsync({
+        customer_id: Number(customerId),
+        items: cart.map((item) => ({ product_id: item.product.id, qty: item.qty })),
+      });
+      toastHelpers.success('Cotización guardada con vigencia de 15 días');
+      navigate('/cotizaciones');
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo guardar la cotización');
+    }
+  };
+
+  const handleCreateQuickCustomer = customerForm.handleSubmit(async (values) => {
+    try {
+      const created = await createCustomer.mutateAsync(values);
+      toastHelpers.success(`Cliente "${created.name}" registrado`);
+      setCustomerId(String(created.id));
+      customerForm.reset();
+      setShowNewCustomer(false);
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo registrar el cliente');
+    }
+  });
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Nueva venta"
+        description="Arma el pedido, elige contado o crédito y genera la nota o cotización"
+      />
+
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
+        <div className="xl:col-span-2 space-y-6">
+          {/* Paso 1: Productos */}
+          <Card>
+            <CardHeader
+              title="1. Productos"
+              description="Busca en inventario y agrega piezas al pedido"
+              action={
+                cart.length > 0 && (
+                  <Badge variant="default" size="sm">
+                    {cart.reduce((s, i) => s + i.qty, 0)} piezas
+                  </Badge>
+                )
+              }
+            />
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                <input
+                  type="search"
+                  value={productQuery}
+                  onChange={(e) => setProductQuery(e.target.value)}
+                  placeholder="Filtrar catálogo por clave o nombre..."
+                  className="md:col-span-4 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                />
+                <select
+                  value={selectedProductId}
+                  onChange={(e) => setSelectedProductId(e.target.value)}
+                  disabled={loadingProducts}
+                  aria-label="Seleccionar producto"
+                  className="md:col-span-5 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                >
+                  <option value="">{loadingProducts ? 'Cargando catálogo...' : 'Seleccionar producto...'}</option>
+                  {filteredProducts.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.sku} · {p.name} (disp: {p.available}) — {mxn(isCredit ? p.price_credit : p.price_cash)}
+                    </option>
+                  ))}
+                </select>
+                <div className="md:col-span-3 flex gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    value={selectedQty}
+                    onChange={(e) => setSelectedQty(Math.max(1, Number(e.target.value) || 1))}
+                    aria-label="Cantidad"
+                    className="w-20 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  />
+                  <Button type="button" onClick={handleAddProduct} leftIcon={<Plus className="h-4 w-4" />} className="flex-1">
+                    Agregar
+                  </Button>
+                </div>
+              </div>
+
+              {cart.length === 0 ? (
+                <div className="border border-dashed border-neutral-300 dark:border-neutral-700 rounded-xl">
+                  <EmptyState
+                    icon={ShoppingCart}
+                    title="Tu pedido está vacío"
+                    description="Selecciona productos del catálogo arriba para calcular totales de contado o crédito."
+                  />
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800">
+                  <table className="w-full text-sm">
+                    <thead className="bg-neutral-50 dark:bg-neutral-800/60 text-xs uppercase text-neutral-500">
+                      <tr>
+                        <th className="px-3.5 py-2.5 text-left">Producto</th>
+                        <th className="px-3.5 py-2.5 text-center">Cantidad</th>
+                        <th className="px-3.5 py-2.5 text-right">Contado</th>
+                        <th className="px-3.5 py-2.5 text-right">Crédito</th>
+                        <th className="px-3.5 py-2.5 text-right"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
+                      {cart.map(({ product, qty }) => {
+                        const onOrder = qty > product.available;
+                        return (
+                          <tr key={product.id}>
+                            <td className="px-3.5 py-3">
+                              <p className="font-medium text-neutral-900 dark:text-neutral-100">{product.name}</p>
+                              <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-neutral-500">
+                                <span className="font-mono">{product.sku}</span>
+                                <span>Disp: {product.available}</span>
+                                {onOrder && (
+                                  <Badge variant="warning" size="sm">
+                                    Sobre pedido
+                                  </Badge>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-3.5 py-3">
+                              <div className="flex items-center justify-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => updateCartQty(product.id, -1)}
+                                  aria-label={`Disminuir cantidad de ${product.name}`}
+                                  className="p-1 rounded-md border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                                >
+                                  <Minus className="h-3.5 w-3.5" />
+                                </button>
+                                <span className="w-8 text-center font-semibold tabular-nums">{qty}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => updateCartQty(product.id, 1)}
+                                  aria-label={`Aumentar cantidad de ${product.name}`}
+                                  className="p-1 rounded-md border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                            <td className="px-3.5 py-3 text-right tabular-nums text-neutral-700 dark:text-neutral-300">
+                              {mxn(product.price_cash * qty)}
+                            </td>
+                            <td className="px-3.5 py-3 text-right tabular-nums font-medium text-neutral-900 dark:text-neutral-100">
+                              {mxn(product.price_credit * qty)}
+                            </td>
+                            <td className="px-3.5 py-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => updateCartQty(product.id, -qty)}
+                                aria-label={`Quitar ${product.name}`}
+                                className="p-1.5 text-neutral-400 hover:text-error-DEFAULT rounded-lg hover:bg-error-bg/60 dark:hover:bg-error-bgDark/40 transition-colors"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Paso 2: Cliente y condiciones */}
+          <Card>
+            <CardHeader
+              title="2. Cliente y condiciones de pago"
+              description="Define el comprador, tipo de operación y plan"
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<UserPlus className="h-4 w-4" />}
+                  onClick={() => setShowNewCustomer(true)}
+                >
+                  Nuevo cliente
+                </Button>
+              }
+            />
+            <CardContent className="space-y-5">
+              <div>
+                <label htmlFor="sale-customer" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">
+                  Cliente <span className="text-error-DEFAULT">*</span>
+                </label>
+                <select
+                  id="sale-customer"
+                  value={customerId}
+                  onChange={(e) => setCustomerId(e.target.value)}
+                  disabled={loadingCustomers}
+                  className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                >
+                  <option value="">{loadingCustomers ? 'Cargando clientes...' : 'Selecciona un cliente...'}</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} · {c.phone} {c.credit_approved ? `(Crédito: ${mxn(c.credit_limit)})` : '(Sin crédito)'}
+                    </option>
+                  ))}
+                </select>
+                {selectedCustomer && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                    {selectedCustomer.credit_approved ? (
+                      <Badge variant="success" size="sm" dot>
+                        Crédito aprobado · Límite {mxn(selectedCustomer.credit_limit)}
+                      </Badge>
+                    ) : (
+                      <Badge variant="neutral" size="sm" dot>
+                        Crédito no aprobado (solo contado)
+                      </Badge>
+                    )}
+                    {selectedCustomer.neighborhood && (
+                      <span className="text-neutral-500">Col. {selectedCustomer.neighborhood}</span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <span className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">
+                  Modalidad de venta
+                </span>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setSaleType('contado')}
+                    className={cn(
+                      'flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all',
+                      saleType === 'contado'
+                        ? 'border-primary-700 bg-primary-50/70 dark:bg-primary-900/20 text-primary-900 dark:text-primary-100 ring-1 ring-primary-700'
+                        : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800/60'
+                    )}
+                  >
+                    <Banknote className="h-5 w-5 text-primary-700 dark:text-primary-300 flex-shrink-0" />
+                    <div>
+                      <p className="text-sm font-semibold">Contado</p>
+                      <p className="text-xs text-neutral-500">{mxn(cashSubtotal)}</p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSaleType('credito')}
+                    className={cn(
+                      'flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all',
+                      saleType === 'credito'
+                        ? 'border-primary-700 bg-primary-50/70 dark:bg-primary-900/20 text-primary-900 dark:text-primary-100 ring-1 ring-primary-700'
+                        : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800/60'
+                    )}
+                  >
+                    <CreditCard className="h-5 w-5 text-primary-700 dark:text-primary-300 flex-shrink-0" />
+                    <div>
+                      <p className="text-sm font-semibold">Crédito</p>
+                      <p className="text-xs text-neutral-500">{mxn(creditSubtotal)}</p>
+                    </div>
+                  </button>
+                </div>
+                {isCredit && selectedCustomer && !selectedCustomer.credit_approved && (
+                  <div className="mt-2.5 flex items-center gap-2 p-2.5 rounded-lg bg-warning-bg dark:bg-warning-bgDark text-warning-dark dark:text-warning-light text-xs">
+                    <AlertCircle className="h-4 w-4 flex-shrink-0" />
+                    <span>Este cliente no tiene crédito aprobado por administración. Cambia a contado o aprueba su crédito en Clientes.</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="sale-method" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                    {isCredit ? 'Forma del enganche' : 'Forma de pago'}
+                  </label>
+                  <select
+                    id="sale-method"
+                    value={method}
+                    onChange={(e) => setMethod(e.target.value as PaymentMethod)}
+                    className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  >
+                    {PAYMENT_METHODS.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="sale-discount" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                    Descuento ($)
+                  </label>
+                  <input
+                    id="sale-discount"
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={discount}
+                    onChange={(e) => setDiscount(e.target.value)}
+                    placeholder="0.00"
+                    className={cn(
+                      'w-full px-3 py-2 text-sm border rounded-lg bg-white dark:bg-neutral-900 tabular-nums focus:outline-none focus:ring-2',
+                      needsAdminDiscount
+                        ? 'border-error-DEFAULT focus:ring-error-DEFAULT'
+                        : 'border-neutral-300 dark:border-neutral-700 focus:ring-primary-500'
+                    )}
+                  />
+                  {subtotal > 0 && (
+                    <p className={cn('mt-1 text-xs', needsAdminDiscount ? 'text-error-DEFAULT' : 'text-neutral-500')}>
+                      {needsAdminDiscount
+                        ? `Excede el 10% permitido (${mxn(maxSellerDiscount)}) para vendedores`
+                        : `Máximo vendedor (10%): ${mxn(maxSellerDiscount)}`}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {isCredit && (
+                <div className="p-4 rounded-xl bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-800 space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label htmlFor="sale-down" className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">
+                        Enganche ($)
+                      </label>
+                      <input
+                        id="sale-down"
+                        type="number"
+                        min={0}
+                        step="any"
+                        value={downPayment}
+                        onChange={(e) => setDownPayment(e.target.value)}
+                        placeholder="0.00"
+                        className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="sale-num-payments" className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">
+                        Número de pagos
+                      </label>
+                      <input
+                        id="sale-num-payments"
+                        type="number"
+                        min={1}
+                        max={104}
+                        value={numPayments}
+                        onChange={(e) => setNumPayments(Math.max(1, Math.min(104, Number(e.target.value) || 1)))}
+                        className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="sale-frequency" className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">
+                        Frecuencia
+                      </label>
+                      <select
+                        id="sale-frequency"
+                        value={frequency}
+                        onChange={(e) => setFrequency(e.target.value as Frequency)}
+                        className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+                      >
+                        {FREQUENCIES.map((f) => (
+                          <option key={f.value} value={f.value}>
+                            {f.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {schedulePreview.length > 0 && (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setShowSchedulePreview((prev) => !prev)}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-primary-700 dark:text-primary-300 hover:underline"
+                      >
+                        <Calendar className="h-3.5 w-3.5" />
+                        {showSchedulePreview ? 'Ocultar calendario proyectado' : `Ver ${schedulePreview.length} fechas de pago proyectadas`}
+                      </button>
+
+                      {showSchedulePreview && (
+                        <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-44 overflow-y-auto scrollbar-thin pr-1">
+                          {schedulePreview.map((inst) => (
+                            <div
+                              key={inst.number}
+                              className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 text-xs flex justify-between tabular-nums"
+                            >
+                              <span className="text-neutral-500">#{inst.number} · {day(inst.dueDate)}</span>
+                              <span className="font-semibold">{mxn(inst.amount)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <label htmlFor="sale-notes" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                  Notas internas (opcional)
+                </label>
+                <textarea
+                  id="sale-notes"
+                  rows={2}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Indicaciones de entrega, color especial, horario..."
+                  className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                />
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Columna derecha: Resumen Sticky */}
+        <div className="xl:sticky xl:top-24 space-y-4">
+          <Card padding="lg" className="border-primary-200/70 dark:border-neutral-800">
+            <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100 mb-4">Resumen de operación</h3>
+            <div className="space-y-2.5 text-sm">
+              <div className="flex justify-between text-neutral-600 dark:text-neutral-400">
+                <span>Artículos</span>
+                <span className="tabular-nums font-medium">{cart.reduce((s, i) => s + i.qty, 0)}</span>
+              </div>
+              <div className="flex justify-between text-neutral-600 dark:text-neutral-400">
+                <span>Precio de contado</span>
+                <span className="tabular-nums">{mxn(cashSubtotal)}</span>
+              </div>
+              {isCredit && (
+                <div className="flex justify-between text-neutral-600 dark:text-neutral-400">
+                  <span>Cargo por crédito</span>
+                  <span className="tabular-nums">+{mxn(creditCharge)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-neutral-600 dark:text-neutral-400">
+                <span>Descuento</span>
+                <span className="tabular-nums text-success-dark dark:text-success-light">-{mxn(discountNum)}</span>
+              </div>
+              <div className="flex justify-between items-baseline pt-3 border-t border-neutral-200 dark:border-neutral-800">
+                <span className="font-semibold text-neutral-900 dark:text-neutral-100">Total venta</span>
+                <span className="text-2xl font-bold text-primary-700 dark:text-primary-300 tabular-nums">{mxn(total)}</span>
+              </div>
+
+              {isCredit && (
+                <div className="mt-3 pt-3 border-t border-dashed border-neutral-200 dark:border-neutral-700 space-y-1.5 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-neutral-500">Enganche inicial</span>
+                    <span className="font-semibold tabular-nums">{mxn(downNum)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-neutral-500">Saldo financiado</span>
+                    <span className="font-semibold tabular-nums">{mxn(financedBalance)}</span>
+                  </div>
+                  <div className="flex justify-between text-primary-700 dark:text-primary-300 font-medium pt-1">
+                    <span>{numPayments} pagos ({frequency})</span>
+                    <span className="tabular-nums">~{mxn(estimatedInstallment)} c/u</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-6 space-y-2.5">
+              <Button
+                type="button"
+                fullWidth
+                size="lg"
+                leftIcon={<CheckCircle2 className="h-4 w-4" />}
+                onClick={() => {
+                  const err = validateBeforeSale();
+                  if (err) {
+                    toastHelpers.error(err);
+                    return;
+                  }
+                  setShowConfirm(true);
+                }}
+                loading={createSale.isPending}
+              >
+                Registrar venta
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                fullWidth
+                leftIcon={<FileText className="h-4 w-4" />}
+                onClick={() => void handleSaveQuote()}
+                loading={createQuote.isPending}
+              >
+                Guardar como cotización
+              </Button>
+            </div>
+          </Card>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        isOpen={showConfirm}
+        onClose={() => setShowConfirm(false)}
+        onConfirm={() => void handleConfirmSale()}
+        title="Confirmar registro de venta"
+        message={`¿Confirmas registrar esta venta de ${saleType} para ${selectedCustomer?.name ?? ''} por un total de ${mxn(total)}?`}
+        confirmText="Sí, registrar venta"
+        loading={createSale.isPending}
+      />
+
+      <Modal isOpen={showNewCustomer} onClose={() => setShowNewCustomer(false)} title="Nuevo cliente rápido" size="md">
+        <form onSubmit={(e) => void handleCreateQuickCustomer(e)} className="space-y-4">
+          <FormField control={customerForm.control} name="name" label="Nombre completo" required />
+          <FormField control={customerForm.control} name="phone" label="Teléfono" type="tel" required />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormField control={customerForm.control} name="address" label="Calle y número" />
+            <FormField control={customerForm.control} name="neighborhood" label="Colonia" />
+          </div>
+          <FormField control={customerForm.control} name="city" label="Ciudad" />
+          <div className="flex justify-end gap-2 pt-4 border-t border-neutral-200 dark:border-neutral-800">
+            <Button type="button" variant="secondary" onClick={() => setShowNewCustomer(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" loading={createCustomer.isPending}>
+              Guardar cliente
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

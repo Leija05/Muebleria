@@ -1,0 +1,129 @@
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Card, CardContent, Table, Button, Badge, SearchFilterBar, type Column } from '@components/ui';
+import { PageHeader } from '@components/layout';
+import { useQuotes, useSettings } from '@hooks/useApi';
+import { day, mxn } from '@lib/utils/format';
+import { formatQuoteWhatsApp } from '@lib/utils/whatsapp';
+import type { QuoteRecord } from '@lib/types';
+import { Plus, Printer, ArrowRight, Share2 } from 'lucide-react';
+
+export function QuotesPage() {
+  const navigate = useNavigate();
+  const { data: quotes = [], isLoading } = useQuotes();
+  const { data: settings } = useSettings();
+  const [search, setSearch] = useState('');
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return quotes;
+    return quotes.filter(
+      (item) =>
+        String(item.id).includes(q) ||
+        Boolean(item.customer?.toLowerCase().includes(q)) ||
+        item.items.some((p) => p.name.toLowerCase().includes(q))
+    );
+  }, [quotes, search]);
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  const columns: Column<QuoteRecord>[] = [
+    { key: 'id', header: '#', cell: (r) => <span className="font-mono font-semibold">#{String(r.id).padStart(3, '0')}</span> },
+    { key: 'customer', header: 'Cliente', cell: (r) => <span className="font-medium">{r.customer ?? '—'}</span> },
+    { key: 'seller', header: 'Vendedor', cell: (r) => r.seller ?? '—' },
+    {
+      key: 'items',
+      header: 'Productos',
+      cell: (r) => (
+        <span className="text-xs text-neutral-600 dark:text-neutral-300">
+          {r.items.map((i) => `${i.qty} × ${i.name}`).join(', ')}
+        </span>
+      ),
+    },
+    { key: 'total_cash', header: 'Contado', align: 'right', cell: (r) => <span className="tabular-nums">{mxn(r.total_cash)}</span> },
+    { key: 'total_credit', header: 'Crédito', align: 'right', cell: (r) => <span className="tabular-nums font-medium">{mxn(r.total_credit)}</span> },
+    {
+      key: 'valid_until',
+      header: 'Vigencia',
+      cell: (r) => {
+        const expired = r.valid_until < todayIso;
+        return (
+          <Badge variant={expired ? 'error' : 'success'} size="sm">
+            {expired ? `Vencida (${day(r.valid_until)})` : `Hasta ${day(r.valid_until)}`}
+          </Badge>
+        );
+      },
+    },
+    {
+      key: 'actions',
+      header: '',
+      align: 'right',
+      cell: (r) => (
+        <div className="flex justify-end gap-1.5">
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            leftIcon={<Share2 className="h-3.5 w-3.5" />}
+            onClick={() => {
+              const msg = formatQuoteWhatsApp(r, settings?.name ?? 'Mueblería');
+              window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+            }}
+          >
+            WhatsApp
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            rightIcon={<ArrowRight className="h-3.5 w-3.5" />}
+            onClick={() => navigate('/nueva-venta', { state: { fromQuote: r } })}
+          >
+            Vender
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Cotizaciones"
+        description="Presupuestos generados con vigencia de 15 días"
+        actions={
+          <div className="flex items-center gap-2 print-hidden">
+            <Button type="button" variant="outline" size="sm" leftIcon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>
+              Imprimir lista
+            </Button>
+            <Button type="button" size="sm" leftIcon={<Plus className="h-4 w-4" />} onClick={() => navigate('/nueva-venta')}>
+              Nueva cotización
+            </Button>
+          </div>
+        }
+      />
+
+      <Card>
+        <CardContent>
+          <div className="print-hidden">
+            <SearchFilterBar
+              search={search}
+              onSearchChange={setSearch}
+              placeholder="Buscar por cliente o producto..."
+              resultCount={filtered.length}
+            />
+          </div>
+
+          <Table
+            columns={columns}
+            data={filtered}
+            keyExtractor={(r) => String(r.id)}
+            loading={isLoading}
+            emptyMessage="No hay cotizaciones registradas"
+            emptyDescription="Crea una nueva desde el asistente de Nueva venta y guárdala como cotización."
+          />
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

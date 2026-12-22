@@ -1,0 +1,284 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  Table,
+  Button,
+  Modal,
+  FormField,
+  KpiCard,
+  toastHelpers,
+  type Column,
+} from '@components/ui';
+import { PageHeader } from '@components/layout';
+import { useOverduePayments, usePendingPayments, useCapturePendingPayment, useDismissPendingPayment, useSettings } from '@hooks/useApi';
+import { useAuth } from '@lib/auth';
+import { dayTime, formatFolio, mxn } from '@lib/utils/format';
+import { buildWhatsAppUrl, formatOverdueWhatsApp } from '@lib/utils/whatsapp';
+import { PAYMENT_METHODS, type Role } from '@lib/utils/constants';
+import type { PendingPaymentRecord, SaleSummary } from '@lib/types';
+import { Check, X, BellRing, AlertTriangle, DollarSign, Phone, MessageCircle } from 'lucide-react';
+
+export function CollectionsPage() {
+  const { user } = useAuth();
+  const isAdmin = ((user?.role as Role) ?? 'vendedor') === 'admin';
+
+  const { data: pending = [], isLoading: loadingPending } = usePendingPayments();
+  const { data: overdue = [], isLoading: loadingOverdue } = useOverduePayments();
+  const { data: settings } = useSettings();
+  const capturePayment = useCapturePendingPayment();
+  const dismissPayment = useDismissPendingPayment();
+
+  const [capturing, setCapturing] = useState<PendingPaymentRecord | null>(null);
+  const [dismissing, setDismissing] = useState<PendingPaymentRecord | null>(null);
+  const [dismissReason, setDismissReason] = useState('');
+
+  const captureForm = useForm<{ amount: number; method: string }>({
+    defaultValues: { method: 'efectivo' },
+  });
+
+  const totalOverdueAmount = useMemo(
+    () => overdue.reduce((sum, s) => sum + s.overdue, 0),
+    [overdue]
+  );
+
+  const openCaptureModal = (row: PendingPaymentRecord) => {
+    setCapturing(row);
+    captureForm.reset({
+      amount: row.reported_amount ?? undefined,
+      method: 'efectivo',
+    });
+  };
+
+  const handleCaptureSubmit = captureForm.handleSubmit(async (values) => {
+    if (!capturing) return;
+    try {
+      await capturePayment.mutateAsync({
+        id: capturing.id,
+        amount: Number(values.amount),
+        method: values.method,
+      });
+      toastHelpers.success('Pago capturado y aplicado al saldo');
+      setCapturing(null);
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo capturar el pago');
+    }
+  });
+
+  const handleDismissSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dismissing || !dismissReason.trim()) return;
+    try {
+      await dismissPayment.mutateAsync({ id: dismissing.id, reason: dismissReason.trim() });
+      toastHelpers.info('Aviso descartado');
+      setDismissing(null);
+      setDismissReason('');
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo descartar');
+    }
+  };
+
+  const pendingColumns: Column<PendingPaymentRecord>[] = [
+    {
+      key: 'sale_id',
+      header: 'Folio',
+      cell: (r) => (
+        <Link to={`/ventas/${r.sale_id}`} className="font-mono font-semibold text-primary-700 dark:text-primary-300 hover:underline">
+          #{formatFolio(r.sale_id)}
+        </Link>
+      ),
+    },
+    { key: 'customer', header: 'Cliente', cell: (r) => <span className="font-medium">{r.customer ?? '—'}</span> },
+    { key: 'driver', header: 'Repartidor', cell: (r) => r.driver ?? '—' },
+    { key: 'delivered_at', header: 'Entregado', cell: (r) => dayTime(r.delivered_at) },
+    {
+      key: 'reported_amount',
+      header: 'Monto avisado',
+      align: 'right',
+      cell: (r) =>
+        r.reported_amount ? (
+          <span className="tabular-nums font-semibold">{mxn(r.reported_amount)}</span>
+        ) : (
+          <span className="text-neutral-400 text-xs">No lo anotó</span>
+        ),
+    },
+    {
+      key: 'actions',
+      header: '',
+      align: 'right',
+      cell: (r) => (
+        <div className="flex justify-end gap-1.5">
+          <Button type="button" size="xs" leftIcon={<Check className="h-3.5 w-3.5" />} onClick={() => openCaptureModal(r)}>
+            Capturar
+          </Button>
+          {isAdmin && (
+            <Button type="button" size="xs" variant="danger" leftIcon={<X className="h-3.5 w-3.5" />} onClick={() => setDismissing(r)}>
+              Descartar
+            </Button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  const overdueColumns: Column<SaleSummary>[] = [
+    {
+      key: 'id',
+      header: 'Folio',
+      cell: (r) => (
+        <Link to={`/ventas/${r.id}`} className="font-mono font-semibold text-primary-700 dark:text-primary-300 hover:underline">
+          #{formatFolio(r.id)}
+        </Link>
+      ),
+    },
+    { key: 'customer', header: 'Cliente', cell: (r) => <span className="font-medium">{r.customer ?? '—'}</span> },
+    {
+      key: 'phone',
+      header: 'Teléfono',
+      cell: (r) =>
+        r.phone ? (
+          <a href={`tel:${r.phone}`} className="inline-flex items-center gap-1 text-neutral-600 dark:text-neutral-300 hover:text-primary-700">
+            <Phone className="h-3.5 w-3.5 text-neutral-400" />
+            {r.phone}
+          </a>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      key: 'overdue',
+      header: 'Atraso',
+      align: 'right',
+      sortable: true,
+      cell: (r) => <span className="tabular-nums font-bold text-error-DEFAULT">{mxn(r.overdue)}</span>,
+    },
+    {
+      key: 'balance',
+      header: 'Saldo total',
+      align: 'right',
+      sortable: true,
+      cell: (r) => <span className="tabular-nums">{mxn(r.balance)}</span>,
+    },
+    {
+      key: 'whatsapp',
+      header: '',
+      align: 'right',
+      cell: (r) => {
+        const url = buildWhatsAppUrl(
+          r.phone,
+          formatOverdueWhatsApp(r, settings?.name ?? 'Mueblería'),
+          settings?.whatsapp_prefix ?? '52'
+        );
+        if (!url) return null;
+        return (
+          <a
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-success-bg text-success-dark dark:bg-success-bgDark dark:text-success-light hover:opacity-90"
+          >
+            <MessageCircle className="h-3.5 w-3.5" />
+            Recordar
+          </a>
+        );
+      },
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Cobranza" description="Confirmación de avisos de repartidores y cuentas vencidas" />
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <KpiCard label="Avisos por capturar" value={pending.length} icon={BellRing} tone={pending.length > 0 ? 'warning' : 'neutral'} loading={loadingPending} />
+        <KpiCard label="Cuentas con atraso" value={overdue.length} icon={AlertTriangle} tone={overdue.length > 0 ? 'error' : 'neutral'} loading={loadingOverdue} />
+        <KpiCard label="Monto total vencido" value={mxn(totalOverdueAmount)} icon={DollarSign} tone={totalOverdueAmount > 0 ? 'error' : 'success'} loading={loadingOverdue} />
+      </div>
+
+      <Card>
+        <CardHeader title="Pagos por capturar" description="Avisos enviados desde entregas pendientes de confirmar en oficina" />
+        <CardContent>
+          <Table
+            columns={pendingColumns}
+            data={pending}
+            keyExtractor={(r) => String(r.id)}
+            loading={loadingPending}
+            emptyMessage="Sin avisos pendientes de repartidores"
+          />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader title="Cobranza atrasada" description="Cuentas activas con cuotas vencidas" />
+        <CardContent>
+          <Table
+            columns={overdueColumns}
+            data={overdue}
+            keyExtractor={(r) => String(r.id)}
+            loading={loadingOverdue}
+            sortable
+            emptyMessage="Excelente: no hay cuentas con atrasos"
+          />
+        </CardContent>
+      </Card>
+
+      <Modal isOpen={Boolean(capturing)} onClose={() => setCapturing(null)} title="Capturar pago recibido" size="sm">
+        <form onSubmit={(e) => void handleCaptureSubmit(e)} className="space-y-4">
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            Folio <strong className="font-mono">#{formatFolio(capturing?.sale_id)}</strong> · Cliente: <strong>{capturing?.customer}</strong>
+          </p>
+          <FormField control={captureForm.control} name="amount" label="Monto realmente recibido ($)" type="number" step={0.01} min={0.01} required />
+          <FormField
+            control={captureForm.control}
+            name="method"
+            label="Forma de pago"
+            type="select"
+            options={PAYMENT_METHODS.map((m) => ({ value: m.value, label: m.label }))}
+            required
+          />
+          <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+            <Button type="button" variant="secondary" onClick={() => setCapturing(null)}>
+              Cancelar
+            </Button>
+            <Button type="submit" leftIcon={<Check className="h-4 w-4" />} loading={capturePayment.isPending}>
+              Confirmar pago
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal isOpen={Boolean(dismissing)} onClose={() => setDismissing(null)} title="Descartar aviso de pago" size="sm">
+        <form onSubmit={(e) => void handleDismissSubmit(e)} className="space-y-4">
+          <p className="text-sm text-neutral-500">
+            Folio <strong className="font-mono">#{formatFolio(dismissing?.sale_id)}</strong> · Repartidor: <strong>{dismissing?.driver}</strong>
+          </p>
+          <div>
+            <label htmlFor="dismiss-reason" className="block text-sm font-medium mb-1">
+              Motivo del descarte <span className="text-error-DEFAULT">*</span>
+            </label>
+            <textarea
+              id="dismiss-reason"
+              required
+              rows={3}
+              value={dismissReason}
+              onChange={(e) => setDismissReason(e.target.value)}
+              placeholder="Ej. El repartidor marcó por error"
+              className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+            <Button type="button" variant="secondary" onClick={() => setDismissing(null)}>
+              Cancelar
+            </Button>
+            <Button type="submit" variant="danger" loading={dismissPayment.isPending}>
+              Descartar
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

@@ -1,0 +1,8 @@
+node_modules
+dist
+dist-ssr
+*.config.*
+*.d.ts
+coverage
+storybook-static
+.vite

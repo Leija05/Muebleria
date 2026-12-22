@@ -1,0 +1,17 @@
+node_modules
+dist
+dist-ssr
+coverage
+storybook-static
+*.svg
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.ico
+*.woff
+*.woff2
+*.ttf
+*.eot
+*.pdf

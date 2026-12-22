@@ -1,0 +1,720 @@
+import { useMemo, useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
+import { PageHeader } from '@components/layout/PageHeader';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  Badge,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+  Table,
+  Button,
+  Modal,
+  KpiCard,
+  FormField,
+  SkeletonCard,
+  toastHelpers,
+  type Column,
+} from '@components/ui';
+import { PrintDocs } from '@components/print/PrintDocs';
+import {
+  useCancelSale,
+  useCaptureSalePayment,
+  useCreateDelivery,
+  useCreateWarranty,
+  useSale,
+  useSettings,
+  useUsers,
+  useVoidPayment,
+} from '@hooks/useApi';
+import { useAuth } from '@lib/auth';
+import { day, formatFolio, mxn } from '@lib/utils/format';
+import { buildWhatsAppUrl, formatSaleWhatsApp } from '@lib/utils/whatsapp';
+import { PAYMENT_METHODS, type Role } from '@lib/utils/constants';
+import type {
+  SaleDeliverySummary,
+  SaleInstallmentRecord,
+  SaleItemRecord,
+  SalePaymentRecord,
+} from '@lib/types';
+import {
+  ArrowLeft,
+  Truck,
+  Shield,
+  FileText,
+  DollarSign,
+  Plus,
+  Printer,
+  Ban,
+  CheckCircle2,
+  AlertTriangle,
+  Wallet,
+  Calendar,
+  MessageCircle,
+} from 'lucide-react';
+
+export function SaleDetailPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const userRole = (user?.role as Role) ?? 'vendedor';
+  const isAdmin = userRole === 'admin';
+  const canCapturePayment = isAdmin || userRole === 'vendedor' || userRole === 'cobrador';
+  const canScheduleDelivery = isAdmin || userRole === 'vendedor' || userRole === 'bodega';
+  const canReportWarranty = isAdmin || userRole === 'vendedor' || userRole === 'bodega';
+
+  const { data: sale, isLoading, isError, error } = useSale(id);
+  const { data: settings } = useSettings();
+  const { data: users = [] } = useUsers(canScheduleDelivery);
+
+  const capturePayment = useCaptureSalePayment(id ?? '');
+  const voidPayment = useVoidPayment();
+  const cancelSale = useCancelSale(id ?? '');
+  const createDelivery = useCreateDelivery();
+  const createWarranty = useCreateWarranty();
+
+  const [activeTab, setActiveTab] = useState('detalle');
+  const [selectedDoc, setSelectedDoc] = useState('nota');
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [voidTarget, setVoidTarget] = useState<SalePaymentRecord | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [showDeliveryModal, setShowDeliveryModal] = useState(false);
+  const [showWarrantyModal, setShowWarrantyModal] = useState(false);
+
+  const paymentForm = useForm<{ amount: number; method: string }>({
+    defaultValues: { method: 'efectivo' },
+  });
+  const cancelForm = useForm<{ reason: string; refund: number; method: string }>({
+    defaultValues: { refund: 0, method: 'efectivo' },
+  });
+  const deliveryForm = useForm<{ scheduled_date: string; driver_id: string; route: string; stop_order: number; notes: string }>({
+    defaultValues: {
+      scheduled_date: new Date().toISOString().slice(0, 10),
+      driver_id: '',
+      route: '',
+      stop_order: 1,
+      notes: '',
+    },
+  });
+  const [deliveryQuantities, setDeliveryQuantities] = useState<Record<number, number>>({});
+  const warrantyForm = useForm<{ sale_item_id: string; issue: string }>();
+
+  const drivers = useMemo(
+    () => users.filter((u) => u.role === 'repartidor' && u.active),
+    [users]
+  );
+  const pendingItems = useMemo(
+    () => (sale?.items ?? []).filter((item) => item.delivered_qty < item.qty),
+    [sale]
+  );
+  const deliveredItems = useMemo(
+    () => (sale?.items ?? []).filter((item) => item.delivered_qty > 0),
+    [sale]
+  );
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <SkeletonCard />
+        <SkeletonCard />
+      </div>
+    );
+  }
+
+  if (isError || !sale) {
+    return (
+      <Card>
+        <div className="text-center py-10 space-y-3">
+          <AlertTriangle className="h-8 w-8 text-error-DEFAULT mx-auto" />
+          <p className="font-semibold text-neutral-900 dark:text-neutral-100">No se encontró la venta</p>
+          <p className="text-sm text-neutral-500">{error?.message}</p>
+          <Button type="button" variant="outline" onClick={() => navigate('/ventas')}>
+            Volver a ventas
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+
+  const tabs = [
+    { value: 'detalle', label: 'Detalle', icon: FileText },
+    { value: 'pagos', label: `Pagos (${sale.payments.length})`, icon: DollarSign },
+    { value: 'entregas', label: `Entregas (${sale.deliveries.length})`, icon: Truck },
+    { value: 'garantias', label: 'Garantías', icon: Shield },
+    { value: 'docs', label: 'Documentos', icon: Printer },
+  ];
+
+  const handlePaymentSubmit = paymentForm.handleSubmit(async (values) => {
+    try {
+      await capturePayment.mutateAsync({ amount: Number(values.amount), method: values.method });
+      toastHelpers.success('Pago registrado');
+      paymentForm.reset({ method: 'efectivo' });
+      setShowPaymentModal(false);
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'Error al registrar pago');
+    }
+  });
+
+  const handleVoidSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!voidTarget || !voidReason.trim()) return;
+    try {
+      await voidPayment.mutateAsync({ paymentId: voidTarget.id, reason: voidReason.trim() });
+      toastHelpers.success('Pago anulado');
+      setVoidTarget(null);
+      setVoidReason('');
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo anular el pago');
+    }
+  };
+
+  const handleCancelSubmit = cancelForm.handleSubmit(async (values) => {
+    try {
+      await cancelSale.mutateAsync({
+        reason: values.reason,
+        refund: Number(values.refund || 0),
+        method: values.method,
+      });
+      toastHelpers.success('Venta cancelada');
+      setShowCancelModal(false);
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo cancelar la venta');
+    }
+  });
+
+  const openDeliveryModal = () => {
+    const initialQty: Record<number, number> = {};
+    pendingItems.forEach((item) => {
+      initialQty[item.id] = item.qty - item.delivered_qty;
+    });
+    setDeliveryQuantities(initialQty);
+    setShowDeliveryModal(true);
+  };
+
+  const handleDeliverySubmit = deliveryForm.handleSubmit(async (values) => {
+    const items = pendingItems
+      .map((item) => ({ sale_item_id: item.id, qty: Number(deliveryQuantities[item.id] ?? 0) }))
+      .filter((x) => x.qty > 0);
+    if (items.length === 0) {
+      toastHelpers.warning('Indica al menos un producto a entregar');
+      return;
+    }
+    try {
+      await createDelivery.mutateAsync({
+        sale_id: sale.id,
+        scheduled_date: values.scheduled_date,
+        driver_id: values.driver_id ? Number(values.driver_id) : undefined,
+        route: values.route || undefined,
+        stop_order: Number(values.stop_order || 1),
+        notes: values.notes || undefined,
+        items,
+      });
+      toastHelpers.success('Entrega programada');
+      setShowDeliveryModal(false);
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo programar la entrega');
+    }
+  });
+
+  const handleWarrantySubmit = warrantyForm.handleSubmit(async (values) => {
+    try {
+      await createWarranty.mutateAsync({
+        sale_item_id: Number(values.sale_item_id),
+        issue: values.issue,
+      });
+      toastHelpers.success('Garantía registrada');
+      warrantyForm.reset();
+      setShowWarrantyModal(false);
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo reportar la garantía');
+    }
+  });
+
+  const itemColumns: Column<SaleItemRecord>[] = [
+    {
+      key: 'name',
+      header: 'Producto',
+      cell: (r) => (
+        <div>
+          <p className="font-medium text-neutral-900 dark:text-neutral-100">{r.name}</p>
+          <p className="text-xs font-mono text-neutral-500">{r.sku}</p>
+        </div>
+      ),
+    },
+    { key: 'qty', header: 'Cantidad', align: 'center', accessor: 'qty' },
+    { key: 'unit_price', header: 'Precio unit.', align: 'right', cell: (r) => <span className="tabular-nums">{mxn(r.unit_price)}</span> },
+    { key: 'subtotal', header: 'Importe', align: 'right', cell: (r) => <span className="tabular-nums font-medium">{mxn(r.unit_price * r.qty)}</span> },
+    {
+      key: 'delivered_qty',
+      header: 'Entregado',
+      align: 'center',
+      cell: (r) => (
+        <Badge variant={r.delivered_qty >= r.qty ? 'success' : r.delivered_qty > 0 ? 'warning' : 'neutral'} size="sm">
+          {r.delivered_qty} / {r.qty}
+        </Badge>
+      ),
+    },
+  ];
+
+  const paymentColumns: Column<SalePaymentRecord>[] = [
+    { key: 'id', header: 'Recibo', cell: (r) => <span className="font-mono">#{r.id}</span> },
+    { key: 'created_at', header: 'Fecha', cell: (r) => day(r.created_at) },
+    { key: 'concept', header: 'Concepto', accessor: 'concept' },
+    { key: 'method', header: 'Forma', cell: (r) => <Badge variant="neutral" size="sm">{r.method}</Badge> },
+    {
+      key: 'amount',
+      header: 'Monto',
+      align: 'right',
+      cell: (r) => (
+        <span className={r.voided ? 'line-through text-neutral-400 tabular-nums' : 'font-semibold tabular-nums'}>
+          {mxn(r.amount)}
+        </span>
+      ),
+    },
+    { key: 'user_name', header: 'Recibió', cell: (r) => r.user_name ?? '—' },
+    {
+      key: 'actions',
+      header: '',
+      align: 'right',
+      cell: (r) =>
+        r.voided ? (
+          <Badge variant="error" size="sm">Anulado: {r.void_reason}</Badge>
+        ) : (
+          isAdmin && (
+            <Button type="button" variant="ghost" size="xs" className="text-error-DEFAULT" onClick={() => setVoidTarget(r)}>
+              Anular
+            </Button>
+          )
+        ),
+    },
+  ];
+
+  const installmentColumns: Column<SaleInstallmentRecord>[] = [
+    { key: 'number', header: '#', cell: (r) => <span className="font-mono">Pago {r.number}</span> },
+    { key: 'due_date', header: 'Vence', cell: (r) => day(r.due_date) },
+    { key: 'amount', header: 'Monto', align: 'right', cell: (r) => <span className="tabular-nums">{mxn(r.amount)}</span> },
+    {
+      key: 'paid',
+      header: 'Cubierto',
+      align: 'right',
+      cell: (r) => {
+        const covered = r.paid ?? 0;
+        return (
+          <Badge variant={covered >= r.amount ? 'success' : covered > 0 ? 'warning' : 'neutral'} size="sm">
+            {mxn(covered)}
+          </Badge>
+        );
+      },
+    },
+  ];
+
+  const deliveryColumns: Column<SaleDeliverySummary>[] = [
+    { key: 'id', header: '#', cell: (r) => <span className="font-mono">#{r.id}</span> },
+    { key: 'scheduled_date', header: 'Fecha', cell: (r) => day(r.scheduled_date) },
+    { key: 'route', header: 'Ruta', cell: (r) => r.route ?? '—' },
+    {
+      key: 'status',
+      header: 'Estado',
+      cell: (r) => (
+        <Badge
+          variant={r.status === 'entregada' ? 'success' : r.status === 'en_ruta' ? 'warning' : r.status === 'fallida' ? 'error' : 'info'}
+          size="sm"
+          dot
+        >
+          {r.status}
+        </Badge>
+      ),
+    },
+    { key: 'received_by', header: 'Recibió', cell: (r) => r.received_by ?? '—' },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="print-hidden space-y-6">
+        <PageHeader
+          title={`Venta #${formatFolio(sale.id)}`}
+          description={`${sale.customer ?? 'Cliente'} · ${day(sale.created_at)} · Vendió ${sale.seller ?? '—'}`}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="ghost" leftIcon={<ArrowLeft className="h-4 w-4" />} onClick={() => navigate('/ventas')}>
+                Volver
+              </Button>
+              {(() => {
+                const wa = buildWhatsAppUrl(
+                  sale.customerData?.phone ?? sale.phone,
+                  formatSaleWhatsApp(sale, settings?.name ?? 'Mueblería'),
+                  settings?.whatsapp_prefix ?? '52'
+                );
+                return wa ? (
+                  <a
+                    href={wa}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-success-bg text-success-dark dark:bg-success-bgDark dark:text-success-light hover:opacity-90"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    WhatsApp
+                  </a>
+                ) : null;
+              })()}
+              {sale.status !== 'cancelada' && isAdmin && (
+                <Button type="button" variant="danger" size="sm" leftIcon={<Ban className="h-4 w-4" />} onClick={() => setShowCancelModal(true)}>
+                  Cancelar venta
+                </Button>
+              )}
+            </div>
+          }
+        />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant={sale.status === 'liquidada' ? 'success' : sale.status === 'cancelada' ? 'error' : 'info'} dot>
+            {sale.status === 'liquidada' ? 'Liquidada' : sale.status === 'cancelada' ? 'Cancelada' : 'Activa'}
+          </Badge>
+          <Badge variant="neutral">{sale.type === 'credito' ? 'Crédito' : 'Contado'}</Badge>
+          {sale.discount > 0 && <Badge variant="success">Descuento {mxn(sale.discount)}</Badge>}
+          {sale.cancel_reason && <Badge variant="error">Motivo: {sale.cancel_reason}</Badge>}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <KpiCard label="Total venta" value={mxn(sale.total)} icon={DollarSign} tone="primary" />
+          <KpiCard label="Pagado a hoy" value={mxn(sale.paid)} icon={CheckCircle2} tone="success" />
+          <KpiCard label="Saldo pendiente" value={mxn(sale.balance)} icon={Wallet} tone={sale.balance > 0 ? 'info' : 'neutral'} />
+          <KpiCard label="Atraso" value={mxn(sale.overdue)} icon={AlertTriangle} tone={sale.overdue > 0 ? 'error' : 'neutral'} />
+        </div>
+
+        <Tabs defaultValue="detalle" value={activeTab} onChange={setActiveTab}>
+          <TabsList>
+            {tabs.map((tab) => (
+              <TabsTrigger key={tab.value} value={tab.value} className="flex items-center gap-2">
+                <tab.icon className="h-4 w-4" />
+                {tab.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+
+          <TabsContent value="detalle" className="space-y-6">
+            <Card>
+              <CardHeader title="Información general" />
+              <CardContent>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
+                  <div>
+                    <p className="text-xs text-neutral-500">Cliente</p>
+                    <p className="font-semibold">{sale.customerData?.name ?? sale.customer}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-neutral-500">Teléfono</p>
+                    <p className="font-semibold">{sale.customerData?.phone ?? sale.phone ?? '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-neutral-500">Domicilio</p>
+                    <p className="font-medium">
+                      {[sale.customerData?.address, sale.customerData?.neighborhood, sale.customerData?.city].filter(Boolean).join(', ') || '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-neutral-500">Plan</p>
+                    <p className="font-medium">
+                      {sale.type === 'credito' ? `${sale.num_payments ?? 0} pagos (${sale.frequency ?? '—'})` : 'Pago de contado'}
+                    </p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader title="Artículos de la venta" />
+              <CardContent>
+                <Table columns={itemColumns} data={sale.items} keyExtractor={(r) => String(r.id)} />
+              </CardContent>
+            </Card>
+
+            {sale.installments.length > 0 && (
+              <Card>
+                <CardHeader title="Calendario de pagos" description="Aplicación de abonos al plan de crédito" />
+                <CardContent>
+                  <Table columns={installmentColumns} data={sale.installments} keyExtractor={(r) => String(r.number)} density="compact" />
+                </CardContent>
+              </Card>
+            )}
+          </TabsContent>
+
+          <TabsContent value="pagos">
+            <Card>
+              <CardHeader
+                title="Pagos recibidos"
+                description="Historial de abonos capturados en caja"
+                action={
+                  sale.status === 'activa' &&
+                  canCapturePayment && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      leftIcon={<Plus className="h-4 w-4" />}
+                      onClick={() => {
+                        paymentForm.setValue('amount', sale.balance);
+                        setShowPaymentModal(true);
+                      }}
+                    >
+                      Capturar pago
+                    </Button>
+                  )
+                }
+              />
+              <CardContent>
+                <Table columns={paymentColumns} data={sale.payments} keyExtractor={(r) => String(r.id)} emptyMessage="Sin pagos registrados" />
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="entregas">
+            <Card>
+              <CardHeader
+                title="Entregas programadas"
+                action={
+                  sale.status !== 'cancelada' &&
+                  pendingItems.length > 0 &&
+                  canScheduleDelivery && (
+                    <Button type="button" size="sm" leftIcon={<Calendar className="h-4 w-4" />} onClick={openDeliveryModal}>
+                      Programar entrega
+                    </Button>
+                  )
+                }
+              />
+              <CardContent>
+                <Table columns={deliveryColumns} data={sale.deliveries} keyExtractor={(r) => String(r.id)} emptyMessage="No hay entregas programadas para esta venta" />
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="garantias">
+            <Card>
+              <CardHeader
+                title="Garantías de esta venta"
+                description="Solo se pueden reportar productos que ya fueron entregados"
+                action={
+                  deliveredItems.length > 0 &&
+                  canReportWarranty && (
+                    <Button type="button" size="sm" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setShowWarrantyModal(true)}>
+                      Reportar garantía
+                    </Button>
+                  )
+                }
+              />
+              <CardContent>
+                <p className="text-sm text-neutral-500">
+                  {deliveredItems.length === 0
+                    ? 'Aún no hay productos entregados en esta venta.'
+                    : 'Puedes reportar una incidencia sobre los artículos ya entregados o consultar el seguimiento en el módulo de Garantías.'}
+                </p>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="docs" className="space-y-4">
+            <Card>
+              <CardHeader
+                title="Documentos imprimibles"
+                description="Selecciona el documento para previsualizar e imprimir"
+                action={
+                  <Button type="button" leftIcon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>
+                    Imprimir
+                  </Button>
+                }
+              />
+              <CardContent>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" size="sm" variant={selectedDoc === 'nota' ? 'primary' : 'outline'} onClick={() => setSelectedDoc('nota')}>
+                    Nota de venta
+                  </Button>
+                  {sale.type === 'credito' && (
+                    <>
+                      <Button type="button" size="sm" variant={selectedDoc === 'contrato' ? 'primary' : 'outline'} onClick={() => setSelectedDoc('contrato')}>
+                        Contrato de crédito
+                      </Button>
+                      <Button type="button" size="sm" variant={selectedDoc === 'pagare' ? 'primary' : 'outline'} onClick={() => setSelectedDoc('pagare')}>
+                        Pagaré
+                      </Button>
+                    </>
+                  )}
+                  {sale.payments
+                    .filter((p) => !p.voided)
+                    .map((p) => (
+                      <Button
+                        key={p.id}
+                        type="button"
+                        size="sm"
+                        variant={selectedDoc === `recibo-${p.id}` ? 'primary' : 'outline'}
+                        onClick={() => setSelectedDoc(`recibo-${p.id}`)}
+                      >
+                        Recibo #{p.id} ({mxn(p.amount)})
+                      </Button>
+                    ))}
+                  <Button type="button" size="sm" variant={selectedDoc === 'garantia' ? 'primary' : 'outline'} onClick={() => setSelectedDoc('garantia')}>
+                    Póliza de garantía
+                  </Button>
+                  <Button type="button" size="sm" variant={selectedDoc === 'privacidad' ? 'primary' : 'outline'} onClick={() => setSelectedDoc('privacidad')}>
+                    Aviso de privacidad
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
+      </div>
+
+      {/* Vista previa visible en pestaña Documentos Y visible siempre al imprimir */}
+      <div className={activeTab === 'docs' ? 'block' : 'hidden print:block'}>
+        <PrintDocs sale={sale} doc={selectedDoc} />
+      </div>
+
+      {/* Modal capturar pago */}
+      <Modal isOpen={showPaymentModal} onClose={() => setShowPaymentModal(false)} title="Capturar abono" size="sm">
+        <form onSubmit={(e) => void handlePaymentSubmit(e)} className="space-y-4">
+          <p className="text-sm text-neutral-500">
+            Saldo pendiente actual: <strong className="text-neutral-900 dark:text-neutral-100">{mxn(sale.balance)}</strong>
+          </p>
+          <FormField control={paymentForm.control} name="amount" label="Monto recibido" type="number" step={0.01} max={sale.balance} required />
+          <FormField
+            control={paymentForm.control}
+            name="method"
+            label="Forma de pago"
+            type="select"
+            options={PAYMENT_METHODS.map((m) => ({ value: m.value, label: m.label }))}
+            required
+          />
+          <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+            <Button type="button" variant="secondary" onClick={() => setShowPaymentModal(false)}>Cancelar</Button>
+            <Button type="submit" loading={capturePayment.isPending}>Guardar pago</Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal anular pago */}
+      <Modal isOpen={Boolean(voidTarget)} onClose={() => setVoidTarget(null)} title={`Anular recibo #${voidTarget?.id ?? ''}`} size="sm">
+        <form onSubmit={(e) => void handleVoidSubmit(e)} className="space-y-4">
+          <p className="text-sm text-neutral-500">
+            Se anulará el pago de <strong>{mxn(voidTarget?.amount)}</strong> y se recalculará el saldo de la venta.
+          </p>
+          <div>
+            <label htmlFor="void-reason" className="block text-sm font-medium mb-1">Motivo de anulación</label>
+            <textarea
+              id="void-reason"
+              required
+              rows={3}
+              value={voidReason}
+              onChange={(e) => setVoidReason(e.target.value)}
+              placeholder="Ej. Error de captura o transferencia devuelta"
+              className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+            <Button type="button" variant="secondary" onClick={() => setVoidTarget(null)}>Cancelar</Button>
+            <Button type="submit" variant="danger" loading={voidPayment.isPending}>Anular pago</Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal cancelar venta */}
+      <Modal isOpen={showCancelModal} onClose={() => setShowCancelModal(false)} title="Cancelar venta" size="sm">
+        <form onSubmit={(e) => void handleCancelSubmit(e)} className="space-y-4">
+          <p className="text-sm text-neutral-500">
+            Los productos ya entregados regresarán al inventario y las entregas abiertas se cancelarán.
+          </p>
+          <FormField control={cancelForm.control} name="reason" label="Motivo de cancelación" type="textarea" required />
+          <div className="grid grid-cols-2 gap-3">
+            <FormField control={cancelForm.control} name="refund" label={`Devolución (máx ${mxn(sale.paid)})`} type="number" step={0.01} min={0} max={sale.paid} />
+            <FormField
+              control={cancelForm.control}
+              name="method"
+              label="Forma de devolución"
+              type="select"
+              options={PAYMENT_METHODS.map((m) => ({ value: m.value, label: m.label }))}
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+            <Button type="button" variant="secondary" onClick={() => setShowCancelModal(false)}>Cerrar</Button>
+            <Button type="submit" variant="danger" loading={cancelSale.isPending}>Confirmar cancelación</Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal programar entrega */}
+      <Modal isOpen={showDeliveryModal} onClose={() => setShowDeliveryModal(false)} title="Programar entrega" size="lg">
+        <form onSubmit={(e) => void handleDeliverySubmit(e)} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormField control={deliveryForm.control} name="scheduled_date" label="Fecha programada" type="date" required />
+            <FormField
+              control={deliveryForm.control}
+              name="driver_id"
+              label="Repartidor"
+              type="select"
+              placeholder="Sin asignar"
+              options={drivers.map((d) => ({ value: String(d.id), label: d.name }))}
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormField control={deliveryForm.control} name="route" label="Ruta / Zona" placeholder="Ej. Norte, Centro" />
+            <FormField control={deliveryForm.control} name="stop_order" label="Orden de parada" type="number" min={1} />
+          </div>
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Artículos a entregar</p>
+            {pendingItems.map((item) => {
+              const remaining = item.qty - item.delivered_qty;
+              return (
+                <div key={item.id} className="flex items-center justify-between p-2.5 rounded-lg bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200 dark:border-neutral-700">
+                  <div>
+                    <p className="text-sm font-medium">{item.name}</p>
+                    <p className="text-xs text-neutral-500">Pendiente por entregar: {remaining}</p>
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={remaining}
+                    value={deliveryQuantities[item.id] ?? 0}
+                    onChange={(e) =>
+                      setDeliveryQuantities((prev) => ({
+                        ...prev,
+                        [item.id]: Math.max(0, Math.min(remaining, Number(e.target.value) || 0)),
+                      }))
+                    }
+                    className="w-20 px-2.5 py-1.5 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums"
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <FormField control={deliveryForm.control} name="notes" label="Observaciones" />
+          <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+            <Button type="button" variant="secondary" onClick={() => setShowDeliveryModal(false)}>Cancelar</Button>
+            <Button type="submit" loading={createDelivery.isPending}>Programar</Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal reportar garantía */}
+      <Modal isOpen={showWarrantyModal} onClose={() => setShowWarrantyModal(false)} title="Reportar garantía" size="sm">
+        <form onSubmit={(e) => void handleWarrantySubmit(e)} className="space-y-4">
+          <FormField
+            control={warrantyForm.control}
+            name="sale_item_id"
+            label="Producto entregado"
+            type="select"
+            placeholder="Selecciona el producto"
+            options={deliveredItems.map((item) => ({ value: String(item.id), label: item.name }))}
+            required
+          />
+          <FormField control={warrantyForm.control} name="issue" label="Descripción del problema" type="textarea" required />
+          <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+            <Button type="button" variant="secondary" onClick={() => setShowWarrantyModal(false)}>Cancelar</Button>
+            <Button type="submit" loading={createWarranty.isPending}>Registrar garantía</Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

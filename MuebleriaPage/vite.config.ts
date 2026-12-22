@@ -1,0 +1,52 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import path from 'path';
+
+const src = path.resolve(__dirname, './src');
+
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    alias: {
+      '@': src,
+      '@components': path.resolve(src, './components'),
+      '@hooks': path.resolve(src, './hooks'),
+      '@lib': path.resolve(src, './lib'),
+      '@pages': path.resolve(src, './pages'),
+      '@design': path.resolve(src, './design'),
+      '@routes': path.resolve(src, './routes'),
+    },
+  },
+  build: {
+    target: 'es2020',
+    minify: 'esbuild',
+    cssCodeSplit: true,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          vendor: ['react', 'react-dom', 'react-router-dom'],
+          query: ['@tanstack/react-query'],
+          forms: ['react-hook-form', '@hookform/resolvers', 'zod'],
+          ui: ['lucide-react', 'clsx', 'tailwind-merge', 'class-variance-authority'],
+          charts: ['recharts'],
+          three: ['three'],
+          utils: ['date-fns', 'sonner'],
+        },
+      },
+    },
+    chunkSizeWarningLimit: 1000,
+  },
+  server: {
+    port: 5173,
+    host: true,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+      },
+    },
+  },
+  define: {
+    'import.meta.env.VITE_API_URL': JSON.stringify(process.env.VITE_API_URL || ''),
+  },
+});
