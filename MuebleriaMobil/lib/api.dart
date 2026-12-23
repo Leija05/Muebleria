@@ -33,6 +33,14 @@ class Session {
   }
 
   static bool can(List<String> roles) => role == 'admin' || roles.contains(role);
+
+  /// Theme mode index: 0 = light, 1 = dark, 2 = system
+  static int get themeModeIndex => _themeModeIndex ??= () {
+        if (brightness == Brightness.dark) return 1;
+        return 0;
+      }();
+
+  static late final int _themeModeIndex;
 }
 
 Future<dynamic> api(String path, {Map<String, dynamic>? body}) async {

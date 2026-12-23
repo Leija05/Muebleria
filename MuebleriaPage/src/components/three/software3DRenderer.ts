@@ -422,7 +422,7 @@ export function projectPoint(
   cy: number
 ): { x: number; y: number; depth: number } {
   const r = rotateCameraPoint(p, yaw, pitch);
-  const perspective = 1 / Math.max(0.35, 1 + r.z * 0.068);
+  const perspective = 1 / Math.max(0.01, 1 + Math.max(-1, Math.min(1, r.z)) * 0.068);
   return {
     x: cx + r.x * scale * perspective,
     y: cy - r.y * scale * perspective,
@@ -514,7 +514,7 @@ interface SubBoxPart extends BoxPart {
   nz: number;
 }
 
-function subdividePart(part: BoxPart, maxSpan = 0.58): SubBoxPart[] {
+function subdividePart(part: BoxPart, maxSpan = 0.44): SubBoxPart[] {
   const hasTilt = Boolean(part.rotX || part.rotZ);
   if (hasTilt) {
     return [{ ...part, ix: 0, iy: 0, iz: 0, nx: 1, ny: 1, nz: 1 }];
@@ -713,7 +713,7 @@ function collectCylinderFaces(
     const p1 = pts[1]!;
     const p2 = pts[2]!;
     const area2 = (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x);
-    if (area2 >= 0.15) return;
+    if (area2 >= 0.12) return;
 
     const worldN = rotateY(rotateXYZ(normalLocal, rx, ry, rz), worldRotYRad);
     const fill = computeLitColor(part.color, worldN, yaw, pitch, finish, part.metallic);
@@ -752,7 +752,7 @@ function collectBoxFaces(
   alpha: number,
   photoImg: HTMLImageElement | null,
   worldRotYRad: number,
-  subdivideMaxSpan = 0.62,
+  subdivideMaxSpan = 0.44,
   borderAlpha = 0.11
 ): RenderFace[] {
   if (part.kind === 'cylinder') {
@@ -806,7 +806,7 @@ function collectBoxFaces(
         const p3 = projected[f.idx[3]]!;
 
         const area2 = (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x);
-        if (area2 >= 0.22) continue;
+        if (area2 >= 0.18) continue;
 
         const worldN = rotateY(rotateXYZ(f.normal, rx, ry, rz), worldRotYRad);
         const avgDepth = (p0.depth + p1.depth + p2.depth + p3.depth) / 4;
