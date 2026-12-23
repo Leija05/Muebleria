@@ -4,7 +4,9 @@ import { api, type ApiError } from '../lib/api';
 import { queryKeys } from '../lib/queryClient';
 import type {
   AlertsSummary,
+  AIPart3D,
   BusinessSettings,
+  FurnitureSpec3D,
   CashDayResponse,
   CustomerRecord,
   CustomerSummaryResponse,
@@ -387,3 +389,48 @@ export function useToggleUserActive() {
     onSuccess: invalidate,
   });
 }
+
+// ---------- Inteligencia Artificial ----------
+export function useTestAI() {
+  return useMutation<{ ok: boolean; provider: string; model: string; response: string }, ApiError, void>({
+    mutationFn: () => api.post('/ai/test', {}),
+  });
+}
+
+export function useAnalyzeFurniturePhoto() {
+  return useMutation<
+    FurnitureSpec3D,
+    ApiError,
+    { image_url: string; name?: string; category?: string }
+  >({
+    mutationFn: (payload) => api.post<FurnitureSpec3D>('/ai/analyze-photo', payload),
+  });
+}
+
+export function useAIAssistant() {
+  return useMutation<{ answer: string; context: Record<string, unknown> }, ApiError, { question: string }>({
+    mutationFn: (payload) => api.post('/ai/assistant', payload),
+  });
+}
+
+export function useAIDescribeProduct() {
+  return useMutation<
+    { title: string; description: string; whatsapp: string; features: string[]; tips: string },
+    ApiError,
+    Record<string, unknown>
+  >({
+    mutationFn: (payload) => api.post('/ai/describe-product', payload),
+  });
+}
+
+export function useAIRoomLayout() {
+  return useMutation<
+    { explanation: string; items: { product_id: number; x: number; z: number; rotationDeg: number }[] },
+    ApiError,
+    { width_m: number; depth_m: number }
+  >({
+    mutationFn: (payload) => api.post('/ai/room-layout', payload),
+  });
+}
+
+export type AICustomPart = AIPart3D;

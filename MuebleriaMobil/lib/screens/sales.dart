@@ -1,311 +1,1078 @@
 import 'package:flutter/material.dart';
-import 'package:muebleria_mobil/design_system.dart';
+
 import '../api.dart';
+import '../design_system.dart';
+import '../models.dart';
 
-/// Tarjeta de venta individual con diseño mejorado
-Widget _saleCard(BuildContext context, Map<String, dynamic> sale) {
-  final total = sale['total'] ?? 0;
-  final paid = sale['paid'] ?? 0;
-  final customer = sale['customer'] ?? 'Sin cliente';
-  final date = sale['date'] ?? '';
+class SalesPage extends StatefulWidget {
+  const SalesPage({super.key});
 
-  return Card(
-    elevation: AppSpacing.elevation1,
-    margin: const EdgeInsets.only(bottom: AppSpacing.padding8),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppSpacing.borderRadius12),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(AppSpacing.padding16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  'Venta #${sale['id']}',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: Color(0xFF212121),
-                        fontWeight: FontWeight.w500,
-                      ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryContainer.withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  date,
-                  style: const TextStyle(
-                    color: AppColors.primaryBrown,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.padding8),
-          // Customer info
-          Row(
-            children: [
-              const Icon(
-                Icons.person_outline,
-                size: 16,
-                color: Color(0xFF757575),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  customer,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: Color(0xFF525252),
-                      ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.padding6),
-          // Items summary
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: (sale['items'] as List? ?? [])
-                .take(3)
-                .map(
-                  (item) => Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 6, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryContainer.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '${item['qty']}x ${item['name']}',
-                      style: const TextStyle(
-                        color: AppColors.primaryBrown,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                )
-                .toList(),
-          ),
-          const SizedBox(height: AppSpacing.padding6),
-          // Financial summary
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Total: ${total.toStringAsFixed(2)}',
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: Color(0xFF212121),
-                      fontWeight: FontWeight.w600,
-                    ),
-              ),
-              if (paid >= total)
-                const Icon(
-                  Icons.check_circle_outlined,
-                  color: Colors.green,
-                  size: 20,
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.padding4),
-          // Balance
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Saldo',
-                style: TextStyle(
-                  color: Color(0xFF757575),
-                  fontSize: 11,
-                ),
-              ),
-              Text(
-                '${(total - paid).toStringAsFixed(2)}',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppColors.error,
-                      fontWeight: FontWeight.w500,
-                    ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    ),
-  );
+  @override
+  State<SalesPage> createState() => _SalesPageState();
 }
 
-class Sales extends StatefulWidget {
-  const Sales({super.key});
-  @override
-  State<Sales> createState() => _SalesState();
-}
+class _SalesPageState extends State<SalesPage> {
+  final _search = TextEditingController();
+  String _filter = 'todas';
+  Future<List<SaleSummary>>? _future;
 
-class _SalesState extends State<Sales> {
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Ventas'),
-      elevation: 0,
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.add_outlined),
-          tooltip: 'Nueva venta',
-          onPressed: () {
-            // Navigate to new sale
-          },
-        ),
-      ],
-    ),
-    body: CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.padding16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _reload() {
+    final q = _search.text.trim();
+    setState(() {
+      _future = Api.getList('/sales', q.isEmpty ? null : {'q': q})
+          .then((rows) => rows.map(SaleSummary.fromJson).toList());
+    });
+  }
+
+  List<SaleSummary> _applyFilter(List<SaleSummary> rows) {
+    switch (_filter) {
+      case 'activas':
+        return rows.where((s) => s.status == 'activa').toList();
+      case 'liquidadas':
+        return rows.where((s) => s.status == 'liquidada').toList();
+      case 'vencidas':
+        return rows.where((s) => s.overdue > 0).toList();
+      default:
+        return rows;
+    }
+  }
+
+  Future<void> _openDetail(SaleSummary sale) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => SaleDetailSheet(saleId: sale.id, onChanged: _reload),
+    );
+    _reload();
+  }
+
+  Future<void> _newSale() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => NewSaleSheet(onCreated: _reload),
+    );
+    _reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canCreate = Session.can(['vendedor']);
+    return Scaffold(
+      floatingActionButton: canCreate
+          ? FloatingActionButton.extended(
+              onPressed: _newSale,
+              icon: const Icon(Icons.add),
+              label: const Text('Nueva venta'),
+            )
+          : null,
+      body: RefreshIndicator(
+        onRefresh: () async => _reload(),
+        child: FutureBuilder<List<SaleSummary>>(
+          future: _future,
+          builder: (context, snap) {
+            if (snap.connectionState != ConnectionState.done || !snap.hasData) {
+              if (snap.hasError) {
+                return SingleChildScrollView(
+                  child: ErrorState(error: snap.error!, onRetry: _reload),
+                );
+              }
+              return const LoadingView(message: 'Cargando ventas...');
+            }
+            final all = snap.data!;
+            final rows = _applyFilter(all);
+            final total = all.fold<double>(0, (a, s) => a + s.total);
+            final balance = all.fold<double>(0, (a, s) => a + s.balance);
+            final overdue = all.fold<double>(0, (a, s) => a + s.overdue);
+
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
               children: [
-                // Search bar
                 TextField(
-                  decoration: InputDecoration(
-                    hintText: 'Buscar venta por ID o cliente',
-                    prefixIcon: const Icon(Icons.search, color: AppColors.outline),
-                    filled: true,
-                    fillColor: AppColors.primaryContainer.withOpacity(0.1),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppSpacing.borderRadius12),
-                      borderSide: BorderSide(color: AppColors.outline),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppSpacing.borderRadius12),
-                      borderSide: BorderSide(color: AppColors.outline),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppSpacing.borderRadius12),
-                      borderSide: const BorderSide(color: AppColors.primaryBrown, width: 2),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.padding14,
-                      vertical: AppSpacing.padding12,
-                    ),
+                  controller: _search,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => _reload(),
+                  decoration: fieldDecoration(
+                    'Buscar por cliente, teléfono o folio',
+                    hint: 'Escribe y pulsa buscar',
+                    prefix: const Icon(Icons.search),
+                  ).copyWith(
+                    suffixIcon: _search.text.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear),
+                            onPressed: () {
+                              _search.clear();
+                              _reload();
+                            },
+                          ),
                   ),
                 ),
-                const SizedBox(height: AppSpacing.padding16),
-                // Stats cards row
+                const SizedBox(height: 14),
                 Row(
                   children: [
-                    // Total sales card
                     Expanded(
-                      child: _buildStatCard(
-                        context,
-                        icon: Icons.attach_money_outlined,
-                        label: 'Total Vendido',
-                        value: '\$0.00',
-                        color: AppColors.primaryBrown,
+                      child: StatTile(
+                        label: 'Total',
+                        value: compactMoney(total),
+                        icon: Icons.receipt_long_outlined,
+                        color: AppColors.brand,
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.padding8),
-                    // Sales count card
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: _buildStatCard(
-                        context,
-                        icon: Icons.receipt_long_outlined,
-                        label: 'N° Ventas',
-                        value: '0',
-                        color: Color(0xFF6B4B3A),
+                      child: StatTile(
+                        label: 'Saldo',
+                        value: compactMoney(balance),
+                        icon: Icons.account_balance_wallet_outlined,
+                        color: AppColors.info,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: StatTile(
+                        label: 'Vencido',
+                        value: compactMoney(overdue),
+                        icon: Icons.warning_amber_outlined,
+                        color: AppColors.error,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: AppSpacing.padding24),
-                // Sales list header
-                Text(
-                  'Historial de ventas',
-                  style: Theme.of(context).textTheme.titleLarge,
+                const SizedBox(height: 16),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final f in [
+                        ['todas', 'Todas'],
+                        ['activas', 'Activas'],
+                        ['liquidadas', 'Liquidadas'],
+                        ['vencidas', 'Vencidas'],
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(f[1]),
+                            selected: _filter == f[0],
+                            onSelected: (_) => setState(() => _filter = f[0]),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
+                const SizedBox(height: 12),
+                SectionHeader(title: 'Historial de ventas', subtitle: '${rows.length} registros'),
+                const SizedBox(height: 10),
+                if (rows.isEmpty)
+                  EmptyState(
+                    icon: Icons.receipt_long_outlined,
+                    title: 'Sin ventas',
+                    message: 'No hay ventas que coincidan con los filtros.',
+                  )
+                else
+                  ...rows.map(
+                    (s) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: AppCard(
+                        onTap: () => _openDetail(s),
+                        child: _SaleCard(sale: s),
+                      ),
+                    ),
+                  ),
               ],
-            ),
-          ),
+            );
+          },
         ),
-        // Sliver list of sales
-        SliverList.builder(
-          itemCount: 0, // Would be populated with actual sales data
-          itemBuilder: (context, index) => _saleCard(
-            context,
-            {
-              'id': index + 1,
-              'customer': 'Cliente Ejemplo',
-              'date': '15/01/2024',
-              'items': [
-                {'qty': 2, 'name': 'Sofá 3 plazas'},
-                {'qty': 1, 'name': 'Mesa de centro'},
-              ],
-              'total': 2500.00,
-              'paid': 2500.00,
-            },
-          ),
-        ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
-Widget _buildStatCard(
-    BuildContext context,
-    {required IconData icon,
-    required String label,
-    required String value,
-    required Color color}) {
-  return Card(
-    elevation: AppSpacing.elevation1,
-    child: Padding(
-      padding: const EdgeInsets.all(AppSpacing.padding12),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(AppSpacing.borderRadius8),
-            ),
-            child: Icon(icon, color: color, size: 20),
-          ),
-          const SizedBox(width: AppSpacing.padding10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColors.outline,
-                      ),
+class _SaleCard extends StatelessWidget {
+  final SaleSummary sale;
+
+  const _SaleCard({required this.sale});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Venta #${sale.id}',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: scheme.onSurface,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: Color(0xFF212121),
-                        fontWeight: FontWeight.w500,
+              ),
+            ),
+            StatusChip(
+              label: sale.statusLabel,
+              color: sale.statusColor,
+              icon: sale.statusIcon,
+              compact: true,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Icon(Icons.person_outline, size: 15, color: scheme.onSurfaceVariant),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                sale.customer,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+            ),
+            Text(
+              formatDay(sale.day),
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+          ],
+        ),
+        if (sale.items.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: sale.items.take(3).map((item) {
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer.withValues(alpha: .5),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '${item['qty']}x ${item['name'] ?? ''}',
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onPrimaryContainer),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+        const SizedBox(height: 12),
+        const Divider(height: 1),
+        const SizedBox(height: 10),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('Total', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            Text(
+              money(sale.total),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ProgressLine(value: sale.progress, color: sale.statusColor),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Pagado ${money(sale.paid)}',
+              style: TextStyle(fontSize: 12, color: AppColors.success),
+            ),
+            Text(
+              sale.status == 'cancelada'
+                  ? 'Cancelada'
+                  : 'Saldo ${money(sale.balance)}',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: sale.overdue > 0 ? AppColors.error : scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        if (sale.overdue > 0) ...[
+          const SizedBox(height: 8),
+          StatusChip(
+            label: 'Vencido: ${money(sale.overdue)}',
+            color: AppColors.error,
+            icon: Icons.warning_amber_outlined,
+            compact: true,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class SaleDetailSheet extends StatefulWidget {
+  final int saleId;
+  final VoidCallback onChanged;
+
+  const SaleDetailSheet({super.key, required this.saleId, required this.onChanged});
+
+  @override
+  State<SaleDetailSheet> createState() => _SaleDetailSheetState();
+}
+
+class _SaleDetailSheetState extends State<SaleDetailSheet> {
+  Future<Map<String, dynamic>>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  void _reload() {
+    setState(() {
+      _future = Api.getMap('/sales/${widget.saleId}');
+    });
+  }
+
+  Future<void> _registerPayment(double balance) async {
+    final amountCtrl = TextEditingController(text: balance.toStringAsFixed(2));
+    String method = 'efectivo';
+    try {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setState) => AlertDialog(
+            title: const Text('Registrar pago'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: amountCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: fieldDecoration('Monto', prefix: const Icon(Icons.attach_money)),
+                  autofocus: true,
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: method,
+                  decoration: fieldDecoration('Método'),
+                  items: const [
+                    DropdownMenuItem(value: 'efectivo', child: Text('Efectivo')),
+                    DropdownMenuItem(value: 'tarjeta', child: Text('Tarjeta')),
+                    DropdownMenuItem(
+                        value: 'transferencia', child: Text('Transferencia')),
+                  ],
+                  onChanged: (v) => setState(() => method = v ?? 'efectivo'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancelar')),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Guardar'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (ok != true || !mounted) return;
+      final amount = double.tryParse(amountCtrl.text.trim());
+      if (amount == null || amount <= 0) {
+        toast(context, 'Ingresa un monto válido', error: true);
+        return;
+      }
+      await Api.post('/sales/${widget.saleId}/payments', {
+        'amount': amount,
+        'method': method,
+      });
+      if (mounted) {
+        toast(context, 'Pago registrado');
+        widget.onChanged();
+        _reload();
+      }
+    } catch (e) {
+      if (mounted) toast(context, e, error: true);
+    } finally {
+      amountCtrl.dispose();
+    }
+  }
+
+  Future<void> _voidPayment(int paymentId) async {
+    final reason = await textPrompt(context,
+        title: 'Anular pago', label: 'Motivo de la anulación');
+    if (reason == null) return;
+    try {
+      await Api.post('/payments/$paymentId/void', {'reason': reason});
+      if (mounted) {
+        toast(context, 'Pago anulado');
+        widget.onChanged();
+        _reload();
+      }
+    } catch (e) {
+      if (mounted) toast(context, e, error: true);
+    }
+  }
+
+  Future<void> _cancelSale() async {
+    final reason = await textPrompt(context,
+        title: 'Cancelar venta', label: 'Motivo de cancelación');
+    if (reason == null || !mounted) return;
+    final confirmed = await confirmDialog(
+      context,
+      title: 'Confirmar cancelación',
+      message: 'Se restaurará el stock y se cancelarán las entregas pendientes.',
+      confirmLabel: 'Cancelar venta',
+      danger: true,
+    );
+    if (!confirmed || !mounted) return;
+    try {
+      await Api.post('/sales/${widget.saleId}/cancel', {'reason': reason});
+      if (mounted) {
+        toast(context, 'Venta cancelada');
+        widget.onChanged();
+        _reload();
+      }
+    } catch (e) {
+      if (mounted) toast(context, e, error: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canPay = Session.can(['vendedor', 'cobrador']);
+    final canCancel = Session.role == 'admin';
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: .9,
+      maxChildSize: .95,
+      minChildSize: .5,
+      builder: (context, scrollCtrl) => FutureBuilder<Map<String, dynamic>>(
+        future: _future,
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done || !snap.hasData) {
+            if (snap.hasError) {
+              return ErrorState(error: snap.error!, onRetry: _reload);
+            }
+            return const LoadingView(message: 'Cargando venta...');
+          }
+          final d = snap.data!;
+          final sale = SaleSummary.fromJson(d);
+          final items = (d['items'] as List? ?? [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          final payments = (d['payments'] as List? ?? [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          final installments = (d['installments'] as List? ?? [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          final deliveries = (d['deliveries'] as List? ?? [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          final customer = asMap(d['customerData']);
+
+          return ListView(
+            controller: scrollCtrl,
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Venta #${sale.id}',
+                      style: Theme.of(context)
+                          .textTheme
+                          .headlineSmall
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  StatusChip(
+                      label: sale.statusLabel,
+                      color: sale.statusColor,
+                      icon: sale.statusIcon),
+                ],
+              ),
+              const SizedBox(height: 16),
+              if (canPay && sale.status == 'activa' && sale.balance > 0)
+                FilledButton.icon(
+                  onPressed: () => _registerPayment(sale.balance),
+                  icon: const Icon(Icons.payments_outlined),
+                  label: Text('Registrar pago · ${money(sale.balance)}'),
+                ),
+              const SizedBox(height: 12),
+              if (canCancel && sale.status != 'cancelada')
+                OutlinedButton.icon(
+                  onPressed: _cancelSale,
+                  icon: const Icon(Icons.cancel_outlined),
+                  label: const Text('Cancelar venta'),
+                  style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.error,
+                      side: const BorderSide(color: AppColors.error)),
+                ),
+              const SizedBox(height: 16),
+              AppCard(
+                child: Column(
+                  children: [
+                    DetailRow(label: 'Cliente', value: sale.customer),
+                    if (sale.phone.isNotEmpty)
+                      DetailRow(label: 'Teléfono', value: sale.phone),
+                    if (customer['address'] != null)
+                      DetailRow(label: 'Dirección', value: '${customer['address']}'),
+                    DetailRow(label: 'Vendedor', value: sale.seller),
+                    DetailRow(label: 'Fecha', value: formatDay(sale.day)),
+                    DetailRow(
+                        label: 'Tipo',
+                        value: sale.type == 'credito' ? 'Crédito' : 'Contado'),
+                    DetailRow(label: 'Total', value: money(sale.total)),
+                    DetailRow(
+                        label: 'Pagado',
+                        value: money(sale.paid),
+                        valueStyle: const TextStyle(
+                            color: AppColors.success,
+                            fontWeight: FontWeight.w700)),
+                    DetailRow(
+                        label: 'Saldo',
+                        value: money(sale.balance),
+                        valueStyle: TextStyle(
+                            color: sale.overdue > 0
+                                ? AppColors.error
+                                : Theme.of(context).colorScheme.onSurface,
+                            fontWeight: FontWeight.w700)),
+                    if (sale.overdue > 0)
+                      DetailRow(
+                          label: 'Vencido',
+                          value: money(sale.overdue),
+                          valueStyle: const TextStyle(
+                              color: AppColors.error,
+                              fontWeight: FontWeight.w700)),
+                    if (d['notes'] != null && '${d['notes']}'.isNotEmpty)
+                      DetailRow(label: 'Notas', value: '${d['notes']}'),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              const SectionHeader(title: 'Artículos'),
+              const SizedBox(height: 8),
+              ...items.map((i) => AppCard(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${i['name'] ?? ''}',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700)),
+                              Text(
+                                  '${i['sku'] ?? ''} · ${i['qty']} pza(s) · ${money(i['unit_price'])}',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant)),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          money((i['qty'] as num? ?? 0) * (i['unit_price'] as num? ?? 0)),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  )),
+              if (installments.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                SectionHeader(title: 'Abonos', subtitle: '${installments.length} parcialidades'),
+                const SizedBox(height: 8),
+                ...installments.map((i) {
+                  final paid = (i['paid'] as num? ?? 0).toDouble();
+                  final amount = (i['amount'] as num? ?? 0).toDouble();
+                  return AppCard(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Abono #${i['number']} · ${formatDay('${i['due_date']}')}',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        StatusChip(
+                          label: paid >= amount ? 'Pagado' : 'Pendiente',
+                          color: paid >= amount ? AppColors.success : AppColors.warning,
+                          compact: true,
+                        ),
+                        const SizedBox(width: 10),
+                        Text(money(amount),
+                            style: const TextStyle(fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+              if (payments.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                const SectionHeader(title: 'Pagos registrados'),
+                const SizedBox(height: 8),
+                ...payments.map((p) {
+                  final voided = p['voided'] == true;
+                  return AppCard(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                money(p['amount']),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  decoration: voided
+                                      ? TextDecoration.lineThrough
+                                      : null,
+                                ),
+                              ),
+                              Text(
+                                '${p['method']} · ${formatDay('${p['day']}')} · ${p['user_name'] ?? ''}',
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (voided)
+                          const StatusChip(
+                              label: 'Anulado',
+                              color: AppColors.outline,
+                              compact: true)
+                        else if (Session.role == 'admin')
+                          IconButton(
+                            tooltip: 'Anular pago',
+                            icon: const Icon(Icons.undo_outlined, size: 18),
+                            onPressed: () => _voidPayment((p['id'] as num).toInt()),
+                          ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+              if (deliveries.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                const SectionHeader(title: 'Entregas'),
+                const SizedBox(height: 8),
+                ...deliveries.map((del) => AppCard(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Entrega #${del['id']} · ${formatDay('${del['scheduled_date']}')}',
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          StatusChip(
+                              label: '${del['status']}',
+                              color: AppColors.info,
+                              compact: true),
+                        ],
                       ),
+                    )),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SaleLine {
+  final Product product;
+  final TextEditingController qty;
+
+  _SaleLine(this.product) : qty = TextEditingController(text: '1');
+
+  int get quantity => int.tryParse(qty.text) ?? 0;
+  void dispose() => qty.dispose();
+}
+
+class NewSaleSheet extends StatefulWidget {
+  final VoidCallback onCreated;
+
+  const NewSaleSheet({super.key, required this.onCreated});
+
+  @override
+  State<NewSaleSheet> createState() => _NewSaleSheetState();
+}
+
+class _NewSaleSheetState extends State<NewSaleSheet> {
+  final _form = GlobalKey<FormState>();
+  Future<List<Customer>>? _customersFuture;
+  Future<List<Product>>? _productsFuture;
+  Customer? _customer;
+  String _type = 'contado';
+  String _method = 'efectivo';
+  String _frequency = 'quincenal';
+  final _numPayments = TextEditingController(text: '6');
+  final _discount = TextEditingController(text: '0');
+  final _downPayment = TextEditingController(text: '0');
+  final _notes = TextEditingController();
+  final List<_SaleLine> _lines = [];
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _reloadData();
+  }
+
+  void _reloadData() {
+    setState(() {
+      _customersFuture = Api.getList('/customers')
+          .then((rows) => rows.map(Customer.fromJson).toList());
+      _productsFuture = Api.getList('/products')
+          .then((rows) => rows.map(Product.fromJson).toList());
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final l in _lines) {
+      l.dispose();
+    }
+    _numPayments.dispose();
+    _discount.dispose();
+    _downPayment.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  double get _subtotal => _lines.fold<double>(
+        0,
+        (sum, l) => sum + l.quantity * (_type == 'credito' ? l.product.priceCredit : l.product.priceCash),
+      );
+
+  double get _discountValue => double.tryParse(_discount.text) ?? 0;
+  double get _downValue => double.tryParse(_downPayment.text) ?? 0;
+  double get _total => (_subtotal - _discountValue).clamp(0, double.infinity);
+
+  Future<void> _submit() async {
+    if (!_form.currentState!.validate()) return;
+    if (_customer == null) {
+      toast(context, 'Selecciona un cliente', error: true);
+      return;
+    }
+    if (_lines.isEmpty) {
+      toast(context, 'Agrega al menos un producto', error: true);
+      return;
+    }
+    final items = _lines
+        .where((l) => l.quantity > 0)
+        .map((l) => {'product_id': l.product.id, 'qty': l.quantity})
+        .toList();
+    if (items.isEmpty) {
+      toast(context, 'Las cantidades deben ser mayores a 0', error: true);
+      return;
+    }
+    final body = <String, dynamic>{
+      'customer_id': _customer!.id,
+      'type': _type,
+      'items': items,
+      'discount': _discountValue,
+      'down_payment': _downValue,
+      'method': _method,
+    };
+    if (_type == 'credito') {
+      body['num_payments'] = int.tryParse(_numPayments.text) ?? 1;
+      body['frequency'] = _frequency;
+    }
+    if (_notes.text.trim().isNotEmpty) body['notes'] = _notes.text.trim();
+
+    setState(() => _saving = true);
+    try {
+      final res = await Api.post('/sales', body);
+      if (!mounted) return;
+      Navigator.pop(context);
+      widget.onCreated();
+      toast(context, 'Venta #${res is Map ? res['id'] : ''} registrada');
+    } catch (e) {
+      if (mounted) toast(context, e, error: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: .92,
+      maxChildSize: .96,
+      minChildSize: .6,
+      builder: (context, scrollCtrl) => ListView(
+        controller: scrollCtrl,
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+        children: [
+          Text('Nueva venta',
+              style: Theme.of(context)
+                  .textTheme
+                  .headlineSmall
+                  ?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 16),
+          Form(
+            key: _form,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FutureBuilder<List<Customer>>(
+                  future: _customersFuture,
+                  builder: (context, snap) {
+                    final customers = snap.data ?? [];
+                    return DropdownButtonFormField<Customer>(
+                      initialValue: _customer,
+                      decoration: fieldDecoration('Cliente'),
+                      items: customers
+                          .map(
+                            (c) => DropdownMenuItem(
+                              value: c,
+                              child: Text(
+                                '${c.name}${c.creditApproved ? '' : ' (sin crédito)'}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) => setState(() => _customer = v),
+                      validator: (v) => v == null ? 'Selecciona un cliente' : null,
+                    );
+                  },
+                ),
+                const SizedBox(height: 14),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'contado', label: Text('Contado')),
+                    ButtonSegment(value: 'credito', label: Text('Crédito')),
+                  ],
+                  selected: {_type},
+                  onSelectionChanged: (s) => setState(() => _type = s.first),
+                ),
+                const SizedBox(height: 14),
+                const SectionHeader(title: 'Productos'),
+                const SizedBox(height: 8),
+                FutureBuilder<List<Product>>(
+                  future: _productsFuture,
+                  builder: (context, snap) {
+                    if (snap.connectionState != ConnectionState.done) {
+                      return const LinearProgressIndicator();
+                    }
+                    final products = snap.data ?? [];
+                    if (products.isEmpty) {
+                      return const Text('No hay productos disponibles.');
+                    }
+                    return Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: products
+                          .where((p) => p.available > 0)
+                          .map(
+                            (p) => ActionChip(
+                              label: Text('+ ${p.name}'),
+                              onPressed: () => setState(() => _lines.add(_SaleLine(p))),
+                            ),
+                          )
+                          .toList(),
+                    );
+                  },
+                ),
+                const SizedBox(height: 12),
+                ..._lines.asMap().entries.map((entry) {
+                  final i = entry.key;
+                  final line = entry.value;
+                  final price = _type == 'credito'
+                      ? line.product.priceCredit
+                      : line.product.priceCash;
+                  return AppCard(
+                    padding: const EdgeInsets.all(10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(line.product.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700, fontSize: 13)),
+                              Text('${money(price)} · Disp: ${line.product.available}',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant)),
+                            ],
+                          ),
+                        ),
+                        SizedBox(
+                          width: 64,
+                          child: TextFormField(
+                            controller: line.qty,
+                            keyboardType: TextInputType.number,
+                            textAlign: TextAlign.center,
+                            decoration: const InputDecoration(
+                                contentPadding: EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 8)),
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                          onPressed: () {
+                            line.dispose();
+                            setState(() => _lines.removeAt(i));
+                          },
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _discount,
+                        keyboardType:
+                            const TextInputType.numberWithOptions(decimal: true),
+                        decoration: fieldDecoration('Descuento'),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _downPayment,
+                        keyboardType:
+                            const TextInputType.numberWithOptions(decimal: true),
+                        decoration: fieldDecoration('Enganche'),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<String>(
+                  initialValue: _method,
+                  decoration: fieldDecoration('Método de pago'),
+                  items: const [
+                    DropdownMenuItem(value: 'efectivo', child: Text('Efectivo')),
+                    DropdownMenuItem(value: 'tarjeta', child: Text('Tarjeta')),
+                    DropdownMenuItem(
+                        value: 'transferencia', child: Text('Transferencia')),
+                  ],
+                  onChanged: (v) => setState(() => _method = v ?? 'efectivo'),
+                ),
+                if (_type == 'credito') ...[
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _numPayments,
+                          keyboardType: TextInputType.number,
+                          decoration: fieldDecoration('N° de pagos'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _frequency,
+                          decoration: fieldDecoration('Frecuencia'),
+                          items: const [
+                            DropdownMenuItem(value: 'semanal', child: Text('Semanal')),
+                            DropdownMenuItem(
+                                value: 'quincenal', child: Text('Quincenal')),
+                            DropdownMenuItem(
+                                value: 'mensual', child: Text('Mensual')),
+                          ],
+                          onChanged: (v) =>
+                              setState(() => _frequency = v ?? 'quincenal'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _notes,
+                  decoration: fieldDecoration('Notas (opcional)'),
+                  maxLines: 2,
+                ),
+                const SizedBox(height: 16),
+                AppCard(
+                  backgroundColor:
+                      Theme.of(context).colorScheme.primaryContainer.withValues(alpha: .45),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Total estimado',
+                          style: TextStyle(fontWeight: FontWeight.w700)),
+                      Text(
+                        money(_total),
+                        style: const TextStyle(
+                            fontSize: 20, fontWeight: FontWeight.w800),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _saving ? null : _submit,
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.save_outlined),
+                  label: Text(_saving ? 'Guardando...' : 'Registrar venta'),
+                  style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 16)),
                 ),
               ],
             ),
           ),
         ],
       ),
-    ),
-  );
+    );
+  }
 }

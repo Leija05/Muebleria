@@ -1,0 +1,505 @@
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { PageHeader } from '@components/layout';
+import { Button, Card, CardContent, CardHeader, Tabs, TabsContent, TabsList, TabsTrigger, toastHelpers } from '@components/ui';
+import { Furniture3DViewerEnhanced } from '@components/three';
+import { RoomPlanner3D, type PlacedRoomItem } from '@components/three/RoomPlanner3D';
+import type { FurnitureBuildOptions } from '@components/three/furnitureBuilderEnhanced';
+import {
+  useAIAssistant,
+  useAIDescribeProduct,
+  useAnalyzeFurniturePhoto,
+  useAIRoomLayout,
+  useCreateProduct,
+  useProducts,
+} from '@hooks/useApi';
+import type { FurnitureSpec3D, ProductRecord } from '@lib/types';
+import {
+  Camera, Sparkles, Upload, Wand2, Bot, Copy, Send, Box, LayoutGrid,
+  CheckCircle2, Loader2, MessageSquare, FileText, Ruler, Palette,
+} from 'lucide-react';
+
+async function compressImage(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const maxSide = 900;
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('No se pudo procesar la imagen');
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+
+interface ChatMessage {
+  role: 'user' | 'ai';
+  text: string;
+}
+
+export function AIStudioPage() {
+  const [tab, setTab] = useState('foto');
+  const [photoUrl, setPhotoUrl] = useState<string>('');
+  const [spec, setSpec] = useState<FurnitureSpec3D | null>(null);
+  const [sku, setSku] = useState('');
+  const [priceCash, setPriceCash] = useState('');
+  const [priceCredit, setPriceCredit] = useState('');
+  const [dragOver, setDragOver] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const analyze = useAnalyzeFurniturePhoto();
+  const createProduct = useCreateProduct();
+  const assistant = useAIAssistant();
+  const describe = useAIDescribeProduct();
+  const roomLayout = useAIRoomLayout();
+  const { data: products = [] } = useProducts();
+
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    { role: 'ai', text: '¡Hola! Soy tu asistente de Nova Furniture. Pregúntame sobre ventas de hoy, cobros, stock bajo o entregas pendientes.' },
+  ]);
+  const [question, setQuestion] = useState('');
+  const [selectedProductId, setSelectedProductId] = useState<string>('');
+  const [contentResult, setContentResult] = useState<{
+    title: string; description: string; whatsapp: string; features: string[]; tips: string;
+  } | null>(null);
+  const [roomW, setRoomW] = useState(4.5);
+  const [roomD, setRoomD] = useState(4);
+  const [placed, setPlaced] = useState<PlacedRoomItem[]>([]);
+  const [selectedUid, setSelectedUid] = useState<string | null>(null);
+
+  const handleFile = useCallback(async (file?: File) => {
+    if (!file || !file.type.startsWith('image/')) return;
+    try {
+      const url = await compressImage(file);
+      setPhotoUrl(url);
+      setSpec(null);
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo leer la imagen');
+    }
+  }, []);
+
+  const handleAnalyze = async () => {
+    if (!photoUrl) {
+      toastHelpers.error('Primero sube o toma una foto del mueble');
+      return;
+    }
+    try {
+      const result = await analyze.mutateAsync({ image_url: photoUrl });
+      setSpec(result);
+      setSku(`IA-${result.shape_3d.toUpperCase().slice(0, 6)}-${Math.floor(100 + Math.random() * 900)}`);
+      setPriceCash(String(Math.round(result.width_cm * result.depth_cm * 0.45 / 100) * 100));
+      setPriceCredit(String(Math.round(Number(priceCash || 0) * 1.15)));
+      toastHelpers.success(`Modelo 3D generado (${result.parts.length} piezas, confianza ${Math.round(result.confidence * 100)}%)`);
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo analizar la foto');
+    }
+  };
+
+  const previewProduct = useMemo<Partial<ProductRecord>>(() => {
+    if (!spec) return {};
+    return {
+      name: spec.name,
+      category: spec.category,
+      shape_3d: spec.shape_3d,
+      width_cm: spec.width_cm,
+      height_cm: spec.height_cm,
+      depth_cm: spec.depth_cm,
+      color_hex: spec.color_hex,
+      material: spec.material,
+      image_url: photoUrl || undefined,
+    };
+  }, [spec, photoUrl]);
+
+  const handleSaveProduct = async () => {
+    if (!spec) return;
+    if (!sku.trim()) {
+      toastHelpers.error('Ingresa una clave SKU');
+      return;
+    }
+    try {
+      await createProduct.mutateAsync({
+        sku: sku.trim().toUpperCase(),
+        name: spec.name,
+        category: spec.category,
+        shape_3d: spec.shape_3d,
+        width_cm: spec.width_cm,
+        height_cm: spec.height_cm,
+        depth_cm: spec.depth_cm,
+        color_hex: spec.color_hex,
+        material: spec.material,
+        image_url: photoUrl || undefined,
+        price_cash: Number(priceCash) || 0,
+        price_credit: Number(priceCredit) || 0,
+        min_stock: 1,
+        cost: 0,
+      });
+      toastHelpers.success('Mueble 3D guardado en el catálogo');
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo guardar el producto');
+    }
+  };
+
+  const ask = async (text?: string) => {
+    const q = (text ?? question).trim();
+    if (!q) return;
+    setMessages((prev) => [...prev, { role: 'user', text: q }]);
+    setQuestion('');
+    try {
+      const res = await assistant.mutateAsync({ question: q });
+      setMessages((prev) => [...prev, { role: 'ai', text: res.answer }]);
+    } catch (err) {
+      setMessages((prev) => [...prev, {
+        role: 'ai',
+        text: err instanceof Error ? err.message : 'No se pudo consultar al asistente',
+      }]);
+    }
+  };
+
+  const handleDescribe = async (product?: ProductRecord) => {
+    const p = product || products.find((x) => String(x.id) === selectedProductId);
+    if (!p) {
+      toastHelpers.error('Selecciona un producto');
+      return;
+    }
+    try {
+      const res = await describe.mutateAsync({
+        name: p.name,
+        category: p.category,
+        material: p.material,
+        color: p.color,
+        width_cm: p.width_cm,
+        height_cm: p.height_cm,
+        depth_cm: p.depth_cm,
+        price_cash: p.price_cash,
+        price_credit: p.price_credit,
+      });
+      setContentResult(res);
+      toastHelpers.success('Contenido generado con IA');
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo generar el contenido');
+    }
+  };
+
+  const handleRoomLayout = async () => {
+    try {
+      const res = await roomLayout.mutateAsync({ width_m: roomW, depth_m: roomD });
+      const byId = new Map(products.map((p) => [p.id, p]));
+      setPlaced(res.items
+        .map((it) => {
+          const product = byId.get(it.product_id);
+          return product ? {
+            uid: `ai-${it.product_id}-${Math.random().toString(36).slice(2, 6)}`,
+            product,
+            x: it.x,
+            z: it.z,
+            rotationDeg: it.rotationDeg,
+          } : null;
+        })
+        .filter((x): x is PlacedRoomItem => x !== null));
+      toastHelpers.success(res.explanation || 'Distribución generada');
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo generar la distribución');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Estudio de Inteligencia Artificial"
+        description="Foto a modelo 3D detallado, asistente de negocio, textos de venta y diseño de espacios"
+        actions={
+          <span className="inline-flex items-center gap-2 rounded-full bg-primary-100 px-3 py-1.5 text-xs font-semibold text-primary-800 dark:bg-primary-900/40 dark:text-primary-200">
+            <Sparkles className="h-3.5 w-3.5" /> IA conectada al negocio
+          </span>
+        }
+      />
+
+      <Tabs defaultValue="foto" value={tab} onChange={setTab}>
+        <TabsList>
+          <TabsTrigger value="foto"><Camera className="mr-2 inline h-4 w-4" />Foto → Modelo 3D</TabsTrigger>
+          <TabsTrigger value="asistente"><Bot className="mr-2 inline h-4 w-4" />Asistente</TabsTrigger>
+          <TabsTrigger value="contenido"><FileText className="mr-2 inline h-4 w-4" />Textos y WhatsApp</TabsTrigger>
+          <TabsTrigger value="sala"><LayoutGrid className="mr-2 inline h-4 w-4" />Distribución de sala</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="foto" className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+          <Card>
+            <CardHeader
+              title="1. Captura o sube la foto"
+              description="Toma una foto con la cámara o arrastra una imagen del mueble"
+              action={<Camera className="h-5 w-5 text-primary-700" />}
+            />
+            <CardContent className="space-y-4">
+              <div
+                onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOver(false);
+                  void handleFile(e.dataTransfer.files?.[0]);
+                }}
+                className={`flex min-h-[220px] flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center transition-colors ${
+                  dragOver ? 'border-primary-600 bg-primary-50 dark:bg-primary-950/40' : 'border-neutral-300 dark:border-neutral-700'
+                }`}
+              >
+                {photoUrl ? (
+                  <img src={photoUrl} alt="Foto del mueble" className="max-h-[260px] rounded-xl object-contain shadow-sm" />
+                ) : (
+                  <>
+                    <div className="mb-3 rounded-full bg-primary-100 p-4 text-primary-700 dark:bg-primary-950/60 dark:text-primary-300">
+                      <Upload className="h-6 w-6" />
+                    </div>
+                    <p className="text-sm font-medium text-neutral-700 dark:text-neutral-200">
+                      Arrastra la foto aquí o elige un archivo
+                    </p>
+                    <p className="mt-1 text-xs text-neutral-500">JPG, PNG o WebP · se optimiza automáticamente</p>
+                  </>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => void handleFile(e.target.files?.[0])}
+                />
+                <Button type="button" variant="outline" leftIcon={<Camera className="h-4 w-4" />} onClick={() => fileRef.current?.click()}>
+                  Tomar foto / Elegir imagen
+                </Button>
+                <Button
+                  type="button"
+                  leftIcon={analyze.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
+                  disabled={!photoUrl || analyze.isPending}
+                  onClick={() => void handleAnalyze()}
+                  loading={analyze.isPending}
+                >
+                  Analizar y crear modelo 3D
+                </Button>
+              </div>
+
+              {spec && (
+                <div className="space-y-4 rounded-2xl border border-primary-200 bg-primary-50/60 p-4 dark:border-primary-900 dark:bg-primary-950/30">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-semibold text-primary-900 dark:text-primary-100">
+                      <CheckCircle2 className="h-4 w-4" /> {spec.name}
+                    </div>
+                    <span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-primary-800 dark:bg-neutral-900 dark:text-primary-200">
+                      {Math.round(spec.confidence * 100)}% confianza
+                    </span>
+                  </div>
+                  <p className="text-xs text-neutral-600 dark:text-neutral-300">{spec.description}</p>
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    <span className="rounded-lg bg-white px-2.5 py-1 font-medium dark:bg-neutral-900"><Ruler className="mr-1 inline h-3 w-3" />{spec.width_cm} × {spec.height_cm} × {spec.depth_cm} cm</span>
+                    <span className="rounded-lg bg-white px-2.5 py-1 font-medium dark:bg-neutral-900"><Box className="mr-1 inline h-3 w-3" />{spec.shape_3d} · {spec.parts.length} piezas</span>
+                    <span className="rounded-lg bg-white px-2.5 py-1 font-medium dark:bg-neutral-900"><Palette className="mr-1 inline h-3 w-3" />{spec.material} · {spec.color_hex}</span>
+                  </div>
+                  {spec.notes.length > 0 && (
+                    <ul className="list-inside list-disc text-xs text-neutral-600 dark:text-neutral-400">
+                      {spec.notes.map((n, i) => <li key={i}>{n}</li>)}
+                    </ul>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                    <input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="SKU" className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900" />
+                    <input type="number" value={priceCash} onChange={(e) => setPriceCash(e.target.value)} placeholder="Precio contado" className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900" />
+                    <input type="number" value={priceCredit} onChange={(e) => setPriceCredit(e.target.value)} placeholder="Precio crédito" className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900" />
+                  </div>
+                  <Button type="button" className="w-full" loading={createProduct.isPending} onClick={() => void handleSaveProduct()}>
+                    Guardar mueble 3D en el catálogo
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="2. Modelo 3D generado"
+              description="Geometría reconstruida pieza por pieza a partir de la foto"
+              action={<Box className="h-5 w-5 text-primary-700" />}
+            />
+            <CardContent>
+              {spec ? (
+                <Furniture3DViewerEnhanced
+                  product={previewProduct}
+                  aiSpec={spec}
+                  heightClassName="h-[520px]"
+                  styleOverrides={spec.style as Partial<FurnitureBuildOptions>}
+                />
+              ) : (
+                <div className="flex h-[520px] flex-col items-center justify-center rounded-2xl bg-neutral-50 text-center dark:bg-neutral-900/60">
+                  <Sparkles className="mb-3 h-10 w-10 text-primary-400" />
+                  <p className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">
+                    Tu modelo 3D aparecerá aquí
+                  </p>
+                  <p className="mt-1 max-w-xs text-xs text-neutral-500">
+                    Sube una foto y pulsa «Analizar y crear modelo 3D» para reconstruir el mueble.
+                  </p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="asistente">
+          <Card>
+            <CardHeader
+              title="Asistente de negocio"
+              description="Consultas en lenguaje natural sobre datos reales: ventas, cobranza, inventario y entregas"
+              action={<Bot className="h-5 w-5 text-primary-700" />}
+            />
+            <CardContent className="space-y-4">
+              <div className="h-[360px] space-y-3 overflow-y-auto rounded-xl bg-neutral-50 p-4 dark:bg-neutral-900/70">
+                {messages.map((m, i) => (
+                  <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                    <div className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm ${
+                      m.role === 'user'
+                        ? 'bg-primary-700 text-white'
+                        : 'bg-white text-neutral-800 shadow-xs dark:bg-neutral-800 dark:text-neutral-100'
+                    }`}>
+                      {m.text}
+                    </div>
+                  </div>
+                ))}
+                {assistant.isPending && (
+                  <div className="flex items-center gap-2 text-xs text-neutral-500">
+                    <Loader2 className="h-4 w-4 animate-spin" /> Analizando los datos del negocio...
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  '¿Cuánto se vendió hoy?',
+                  '¿Qué productos tienen stock bajo?',
+                  '¿Cuál es el total por cobrar?',
+                  '¿Cuántas entregas hay pendientes?',
+                ].map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => void ask(q)}
+                    className="rounded-full border border-primary-200 px-3 py-1 text-xs font-medium text-primary-800 hover:bg-primary-50 dark:border-primary-800 dark:text-primary-200 dark:hover:bg-primary-950/50"
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+              <form
+                className="flex gap-2"
+                onSubmit={(e) => { e.preventDefault(); void ask(); }}
+              >
+                <input
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  placeholder="Pregunta algo sobre tu mueblería..."
+                  className="flex-1 rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+                />
+                <Button type="submit" loading={assistant.isPending} leftIcon={<Send className="h-4 w-4" />}>
+                  Enviar
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="contenido">
+          <Card>
+            <CardHeader
+              title="Generador de textos y WhatsApp"
+              description="Crea títulos atractivos, descripciones y mensajes listos para enviar al cliente"
+              action={<MessageSquare className="h-5 w-5 text-primary-700" />}
+            />
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                <select
+                  value={selectedProductId}
+                  onChange={(e) => setSelectedProductId(e.target.value)}
+                  className="min-w-[240px] flex-1 rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+                >
+                  <option value="">Selecciona un producto del catálogo...</option>
+                  {products.map((p) => <option key={p.id} value={String(p.id)}>{p.name}</option>)}
+                </select>
+                <Button type="button" leftIcon={<Sparkles className="h-4 w-4" />} loading={describe.isPending} onClick={() => void handleDescribe()}>
+                  Generar contenido
+                </Button>
+              </div>
+              {contentResult && (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-neutral-200 p-4 dark:border-neutral-800">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-semibold">{contentResult.title}</h3>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        leftIcon={<Copy className="h-3.5 w-3.5" />}
+                        onClick={() => void navigator.clipboard.writeText(contentResult.whatsapp || contentResult.description)}
+                      >
+                        Copiar
+                      </Button>
+                    </div>
+                    <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-300">{contentResult.description}</p>
+                    {contentResult.features.length > 0 && (
+                      <ul className="mt-3 list-inside list-disc text-xs text-neutral-600 dark:text-neutral-400">
+                        {contentResult.features.map((f, i) => <li key={i}>{f}</li>)}
+                      </ul>
+                    )}
+                  </div>
+                  <div className="rounded-xl bg-emerald-50 p-4 text-sm whitespace-pre-wrap text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-100">
+                    <div className="mb-2 text-xs font-bold uppercase tracking-wide">Mensaje WhatsApp</div>
+                    {contentResult.whatsapp}
+                  </div>
+                  {contentResult.tips && (
+                    <p className="text-xs text-neutral-500"><strong>Consejo:</strong> {contentResult.tips}</p>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="sala">
+          <Card>
+            <CardHeader
+              title="Asistente de distribución de sala"
+              description="La IA sugiere dónde colocar los muebles del catálogo según las dimensiones del espacio"
+              action={<LayoutGrid className="h-5 w-5 text-primary-700" />}
+            />
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="text-sm">
+                  <span className="block text-xs font-medium text-neutral-500">Ancho (m)</span>
+                  <input type="number" min={2} max={12} step={0.5} value={roomW} onChange={(e) => setRoomW(Number(e.target.value))} className="mt-1 w-28 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900" />
+                </label>
+                <label className="text-sm">
+                  <span className="block text-xs font-medium text-neutral-500">Fondo (m)</span>
+                  <input type="number" min={2} max={12} step={0.5} value={roomD} onChange={(e) => setRoomD(Number(e.target.value))} className="mt-1 w-28 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900" />
+                </label>
+                <Button type="button" leftIcon={<Wand2 className="h-4 w-4" />} loading={roomLayout.isPending} onClick={() => void handleRoomLayout()}>
+                  Sugerir distribución
+                </Button>
+              </div>
+              <div className="overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-800">
+                <RoomPlanner3D
+                  roomWidthM={roomW}
+                  roomDepthM={roomD}
+                  finishKey="roble-claro"
+                  items={placed}
+                  selectedUid={selectedUid}
+                  onSelectUid={setSelectedUid}
+                  onMoveItem={(uid, x, z) => setPlaced((prev) => prev.map((it) => it.uid === uid ? { ...it, x, z } : it))}
+                />
+              </div>
+              {placed.length === 0 && (
+                <p className="text-center text-xs text-neutral-500">
+                  Aún no hay muebles colocados. Pulsa «Sugerir distribución» para que la IA proponga una.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}

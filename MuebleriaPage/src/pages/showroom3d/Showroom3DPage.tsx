@@ -20,7 +20,7 @@ import { Warehouse3DScene } from '@components/three/Warehouse3DScene';
 import { RoomPlanner3D, type PlacedRoomItem } from '@components/three/RoomPlanner3D';
 import { inferShape3D, resolveDimensionsCm } from '@components/three/furnitureBuilder';
 import { checkRoomItemIssues } from '@components/three/software3DRenderer';
-import { useProducts, useSeedDemo, useSettings, useUpdateProduct } from '@hooks/useApi';
+import { useAnalyzeFurniturePhoto, useProducts, useSeedDemo, useSettings, useUpdateProduct } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
 import { mxn } from '@lib/utils/format';
 import { formatProductWhatsApp } from '@lib/utils/whatsapp';
@@ -115,6 +115,7 @@ export function Showroom3DPage() {
   const { data: products = [], isLoading } = useProducts();
   const { data: settings } = useSettings();
   const updateProduct = useUpdateProduct();
+  const analyzePhoto = useAnalyzeFurniturePhoto();
   const seedDemo = useSeedDemo();
 
   const [tab, setTab] = useState('visor');
@@ -189,6 +190,38 @@ export function Showroom3DPage() {
       }
     } catch {
       toastHelpers.error('No se pudo procesar la imagen');
+    }
+  };
+
+  const handleAnalyzePhoto = async (file?: File) => {
+    if (!activeProduct) return;
+    try {
+      const dataUrl = file ? await compressImageToDataUrl(file) : localPhotoOverride[activeProduct.id] ?? activeProduct.image_url;
+      if (!dataUrl) {
+        toastHelpers.error('Sube primero una foto del mueble');
+        return;
+      }
+      const spec = await analyzePhoto.mutateAsync({ image_url: dataUrl, name: activeProduct.name });
+      setLocalPhotoOverride((prev) => ({ ...prev, [activeProduct.id]: dataUrl }));
+      setLocalColorOverride((prev) => ({ ...prev, [activeProduct.id]: spec.color_hex }));
+      if (isAdmin) {
+        await updateProduct.mutateAsync({
+          id: activeProduct.id,
+          sku: activeProduct.sku,
+          name: activeProduct.name,
+          price_cash: activeProduct.price_cash,
+          price_credit: activeProduct.price_credit,
+          shape_3d: spec.shape_3d,
+          width_cm: spec.width_cm,
+          height_cm: spec.height_cm,
+          depth_cm: spec.depth_cm,
+          color_hex: spec.color_hex,
+          image_url: dataUrl,
+        });
+      }
+      toastHelpers.success(`IA detectó ${spec.shape_3d} (${spec.width_cm}×${spec.height_cm}×${spec.depth_cm} cm, ${spec.parts.length} piezas). Abre «Estudio IA 3D» para el modelo completo.`);
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo analizar la foto');
     }
   };
 
@@ -507,11 +540,31 @@ export function Showroom3DPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <label className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:bg-neutral-50 cursor-pointer">
-                          <Upload className="h-3.5 w-3.5 text-primary-700" />
-                          <span>Subir foto del mueble</span>
-                          <input type="file" accept="image/*" className="hidden" onChange={(e) => void handlePhotoUpload(e)} />
-                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:bg-neutral-50 cursor-pointer">
+                            <Upload className="h-3.5 w-3.5 text-primary-700" />
+                            <span>Subir foto del mueble</span>
+                            <input type="file" accept="image/*" className="hidden" onChange={(e) => void handlePhotoUpload(e)} />
+                          </label>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            loading={analyzePhoto.isPending}
+                            leftIcon={<Sparkles className="h-3.5 w-3.5" />}
+                            onClick={() => void handleAnalyzePhoto()}
+                          >
+                            Analizar con IA
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => navigate('/estudio-ia')}
+                          >
+                            Estudio IA 3D →
+                          </Button>
+                        </div>
 
                         <div className="flex flex-wrap items-center gap-2">
                           <Button

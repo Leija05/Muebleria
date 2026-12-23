@@ -20,6 +20,7 @@ import { PageHeader } from '@components/layout';
 import { Furniture3DViewer } from '@components/three/Furniture3DViewer';
 import {
   useAdjustStock,
+  useAnalyzeFurniturePhoto,
   useCreateProduct,
   useMovements,
   useProducts,
@@ -30,7 +31,7 @@ import { useAuth } from '@lib/auth';
 import { dayTime, downloadCsv, mxn } from '@lib/utils/format';
 import type { ProductRecord, StockMovement } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
-import { Plus, Package, Edit, Download, ArrowUpDown, History, Box, Upload } from 'lucide-react';
+import { Plus, Package, Edit, Download, ArrowUpDown, History, Box, Upload, Sparkles } from 'lucide-react';
 
 interface ProductFormValues {
   sku: string;
@@ -100,6 +101,7 @@ export function ProductsPage() {
   const { data: movements = [], isLoading: loadingMovements } = useMovements(canAdjust && tab === 'movements');
   const createProduct = useCreateProduct();
   const updateProduct = useUpdateProduct();
+  const analyzePhoto = useAnalyzeFurniturePhoto();
   const adjustStock = useAdjustStock();
 
   const [showProductModal, setShowProductModal] = useState(false);
@@ -213,6 +215,28 @@ export function ProductsPage() {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo ajustar el stock');
     }
   });
+
+  const handleAnalyzeWithAI = async () => {
+    const image = productForm.getValues('image_url');
+    if (!image) {
+      toastHelpers.error('Sube una foto primero para analizarla con IA');
+      return;
+    }
+    try {
+      const spec = await analyzePhoto.mutateAsync({ image_url: image, name: productForm.getValues('name') });
+      productForm.setValue('shape_3d', spec.shape_3d);
+      productForm.setValue('width_cm', spec.width_cm);
+      productForm.setValue('height_cm', spec.height_cm);
+      productForm.setValue('depth_cm', spec.depth_cm);
+      productForm.setValue('color_hex', spec.color_hex);
+      productForm.setValue('material', spec.material);
+      productForm.setValue('category', spec.category);
+      if (!productForm.getValues('name')) productForm.setValue('name', spec.name);
+      toastHelpers.success(`IA completó ${spec.parts.length} piezas y ${spec.shape_3d} (${Math.round(spec.confidence * 100)}%)`);
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo analizar la foto');
+    }
+  };
 
   const handlePhotoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -526,12 +550,22 @@ export function ProductsPage() {
               <div className="sm:col-span-7">
                 <FormField control={productForm.control} name="image_url" label="URL o foto del mueble" placeholder="https://... o sube una foto" />
               </div>
-              <div className="sm:col-span-3">
-                <label className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:bg-neutral-100 cursor-pointer">
+              <div className="sm:col-span-3 flex gap-2">
+                <label className="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:bg-neutral-100 cursor-pointer">
                   <Upload className="h-4 w-4 text-primary-700" />
                   <span>Subir foto</span>
                   <input type="file" accept="image/*" className="hidden" onChange={(e) => void handlePhotoFile(e)} />
                 </label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  loading={analyzePhoto.isPending}
+                  leftIcon={<Sparkles className="h-3.5 w-3.5" />}
+                  onClick={() => void handleAnalyzeWithAI()}
+                >
+                  IA
+                </Button>
               </div>
               {watchedPhoto && (
                 <div className="sm:col-span-2 flex justify-end">

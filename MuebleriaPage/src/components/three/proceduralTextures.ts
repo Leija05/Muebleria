@@ -267,7 +267,6 @@ export function getLeatherTextures(hexColor: string): MaterialTextureSet {
 
   const mCtx = mapCanvas.getContext('2d');
   const bCtx = bumpCanvas.getContext('2d');
-  const rand = seededRand(r * 13 + g * 29 + b);
 
   if (mCtx && bCtx) {
     mCtx.fillStyle = `rgb(${r}, ${g}, ${b})`;
@@ -340,7 +339,6 @@ export function getMetalTextures(hexColor: string): MaterialTextureSet {
 
   const mCtx = mapCanvas.getContext('2d');
   const bCtx = bumpCanvas.getContext('2d');
-  const rand = seededRand(r * 31 + g * 17 + b);
 
   if (mCtx && bCtx) {
     mCtx.fillStyle = `rgb(${r}, ${g}, ${b})`;
@@ -401,7 +399,6 @@ export function getCeramicTextures(hexColor: string): THREE.CanvasTexture {
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
-  const rand = seededRand(hexColor.length * 101 + (hexColor.charCodeAt(0) || 0));
 
   if (ctx) {
     ctx.fillStyle = '#f0ebe2';
@@ -492,7 +489,7 @@ export function getGlassTextures(hexColor: string): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 3);
   tex.colorSpace = THREE.SRGBColorSpace;
-  floorCache.set(finishKey, tex);
+  glassCache.set(key, tex);
   return tex;
 }
 
@@ -509,32 +506,35 @@ export interface PhotoAnalysisResult {
   notes: string[];
 }
 
-/** Analyze a product photo to detect furniture type and dimensions */
-export function analyzeProductPhoto(
+/** Analyze a product photo with the configured AI provider and map to PhotoAnalysisResult */
+export async function analyzeProductPhoto(
   imageUrl: string,
-  onProgress?: (progress: number) => void // TODO: Implement progress tracking
+  onProgress?: (progress: number) => void
 ): Promise<PhotoAnalysisResult> {
-  /** TODO: Integrate with AI services:
-   *  - Google Vision AI / Product Search
-   *  - CLIP (OpenAI) for image-text matching
-   *  - Custom furniture detection models
-   *  - Photogrammetry services (Polyline, etc.)
-   */
-  return new Promise(resolve => {
-    setTimeout(() => {
-      resolve({
-        detectedShape: null,
-        suggestedDimensions: null,
-        confidence: 0,
-        furnitureType: 'unknown',
-        notes: [
-          'AI analysis not yet integrated',
-          'Please upload a clear photo of the furniture',
-          'Ensure the photo shows the full product from multiple angles',
-        ],
-      });
-    }, 500);
-  });
+  onProgress?.(15);
+  const { api } = await import('../../lib/api');
+  const spec = await api.post<{
+    shape_3d: string;
+    name?: string;
+    width_cm: number;
+    height_cm: number;
+    depth_cm: number;
+    confidence?: number;
+    notes?: string[];
+    description?: string;
+  }>('/ai/analyze-photo', { image_url: imageUrl });
+  onProgress?.(100);
+  return {
+    detectedShape: spec.shape_3d,
+    suggestedDimensions: {
+      widthCm: spec.width_cm,
+      heightCm: spec.height_cm,
+      depthCm: spec.depth_cm,
+    },
+    confidence: spec.confidence ?? 0,
+    furnitureType: spec.name ?? spec.shape_3d,
+    notes: spec.notes ?? (spec.description ? [spec.description] : []),
+  };
 }
 
 export function getRoomFloorTexture(finishKey: string): THREE.CanvasTexture {

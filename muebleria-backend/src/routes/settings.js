@@ -21,15 +21,41 @@ const DEFAULT_SETTINGS = {
   quote_valid_days: 15,
   brand_color: 'terracota',
   whatsapp_prefix: '52',
+  ai_provider: 'auto',
+  ai_model: '',
+  ai_api_key: '',
+};
+
+const maskKey = (key) => (key ? '••••••••' + String(key).slice(-4) : '');
+
+export const envProviders = () => ({
+  groq: Boolean(process.env.GROQ_API_KEY),
+  cohere: Boolean(process.env.COHERE_API_KEY),
+  gemini: Boolean(process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY),
+  openai: Boolean(process.env.OPENAI_API_KEY),
+});
+
+export const availableProviders = (stored = {}) => {
+  const env = envProviders();
+  if (stored.ai_api_key) env[stored.ai_provider || 'gemini'] = true;
+  return Object.keys(env).filter((k) => env[k]);
 };
 
 r.get('/settings', h(async () => {
-  const stored = out(await col('settings').findOne({ _id: 1 }));
-  return { ...DEFAULT_SETTINGS, ...(stored || {}), id: 1 };
+  const stored = out(await col('settings').findOne({ _id: 1 })) || {};
+  return {
+    ...DEFAULT_SETTINGS,
+    ...(stored || {}),
+    id: 1,
+    ai_api_key: maskKey(stored?.ai_api_key),
+    has_ai_api_key: Boolean(stored?.ai_api_key),
+    ai_providers_available: availableProviders(stored),
+  };
 }));
 
 r.put('/settings', allow(), h(async (req) => {
   const b = req.body || {};
+  const stored = out(await col('settings').findOne({ _id: 1 })) || {};
   const next = {
     name: opt(b.name) || DEFAULT_SETTINGS.name,
     legalName: opt(b.legalName) || DEFAULT_SETTINGS.legalName,
@@ -49,10 +75,25 @@ r.put('/settings', allow(), h(async (req) => {
       : DEFAULT_SETTINGS.quote_valid_days,
     brand_color: opt(b.brand_color) || DEFAULT_SETTINGS.brand_color,
     whatsapp_prefix: opt(b.whatsapp_prefix) || DEFAULT_SETTINGS.whatsapp_prefix,
+    ai_provider: ['auto', 'groq', 'cohere', 'gemini', 'openai'].includes(b.ai_provider)
+      ? b.ai_provider
+      : (stored.ai_provider || DEFAULT_SETTINGS.ai_provider),
+    ai_model: opt(b.ai_model) || stored.ai_model || DEFAULT_SETTINGS.ai_model,
+    ai_api_key: b.ai_api_key_clear
+      ? ''
+      : (b.ai_api_key && !b.ai_api_key.startsWith('••••')
+          ? String(b.ai_api_key).trim()
+          : stored.ai_api_key || ''),
     updated_at: new Date(),
   };
   await col('settings').updateOne({ _id: 1 }, { $set: next }, { upsert: true });
-  return { id: 1, ...next };
+  return {
+    id: 1,
+    ...next,
+    ai_api_key: maskKey(next.ai_api_key),
+    has_ai_api_key: Boolean(next.ai_api_key),
+    ai_providers_available: availableProviders(next),
+  };
 }));
 
 r.put('/auth/password', h(async (req) => {

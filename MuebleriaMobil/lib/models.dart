@@ -1,0 +1,357 @@
+import 'package:flutter/material.dart';
+import 'design_system.dart';
+
+num _num(dynamic v) => v is num ? v : num.tryParse('$v') ?? 0;
+int _int(dynamic v) => _num(v).toInt();
+String _str(dynamic v) => v == null ? '' : '$v';
+Map<String, dynamic> _map(dynamic v) =>
+    v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
+
+class SaleSummary {
+  final int id;
+  final String customer;
+  final String phone;
+  final String seller;
+  final String day;
+  final String status;
+  final String type;
+  final double total;
+  final double paid;
+  final double balance;
+  final double overdue;
+  final double cashPrice;
+  final List<Map<String, dynamic>> items;
+
+  SaleSummary.fromJson(Map<String, dynamic> j)
+      : id = _int(j['id']),
+        customer = _str(j['customer']).isEmpty ? 'Sin cliente' : _str(j['customer']),
+        phone = _str(j['phone']),
+        seller = _str(j['seller']),
+        day = _str(j['day']),
+        status = _str(j['status']),
+        type = _str(j['type']),
+        total = _num(j['total']).toDouble(),
+        paid = _num(j['paid']).toDouble(),
+        balance = _num(j['balance']).toDouble(),
+        overdue = _num(j['overdue']).toDouble(),
+        cashPrice = _num(j['cash_price']).toDouble(),
+        items = (j['items'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+
+  double get progress => total > 0 ? (paid / total).clamp(0.0, 1.0) : 1.0;
+
+  String get statusLabel {
+    switch (status) {
+      case 'liquidada':
+        return 'Liquidada';
+      case 'cancelada':
+        return 'Cancelada';
+      case 'activa':
+        return 'Activa';
+      default:
+        return status;
+    }
+  }
+
+  Color get statusColor {
+    switch (status) {
+      case 'liquidada':
+        return AppColors.success;
+      case 'cancelada':
+        return AppColors.outline;
+      default:
+        return overdue > 0 ? AppColors.error : AppColors.info;
+    }
+  }
+
+  IconData get statusIcon {
+    switch (status) {
+      case 'liquidada':
+        return Icons.check_circle_outline;
+      case 'cancelada':
+        return Icons.block_outlined;
+      default:
+        return overdue > 0 ? Icons.warning_amber_outlined : Icons.schedule_outlined;
+    }
+  }
+}
+
+class Product {
+  final int id;
+  final String sku;
+  final String name;
+  final String category;
+  final String zone;
+  final String material;
+  final String colorHex;
+  final String size;
+  final double priceCash;
+  final double priceCredit;
+  final double? cost;
+  final int stock;
+  final int reserved;
+  final int available;
+  final int minStock;
+  final bool active;
+
+  Product.fromJson(Map<String, dynamic> j)
+      : id = _int(j['id']),
+        sku = _str(j['sku']),
+        name = _str(j['name']),
+        category = _str(j['category']),
+        zone = _str(j['zone']),
+        material = _str(j['material']),
+        colorHex = _str(j['color_hex']),
+        size = _str(j['size']),
+        priceCash = _num(j['price_cash']).toDouble(),
+        priceCredit = _num(j['price_credit']).toDouble(),
+        cost = j.containsKey('cost') && j['cost'] != null
+            ? _num(j['cost']).toDouble()
+            : null,
+        stock = _int(j['stock']),
+        reserved = _int(j['reserved']),
+        available = _int(j['available']),
+        minStock = _int(j['min_stock']),
+        active = j['active'] != false;
+
+  Color get stockColor {
+    if (available <= 0) return AppColors.error;
+    if (available <= minStock) return AppColors.warning;
+    return AppColors.success;
+  }
+
+  String get stockLabel {
+    if (available <= 0) return 'Agotado';
+    if (available <= minStock) return 'Stock bajo';
+    return 'Disponible';
+  }
+}
+
+class Delivery {
+  final int id;
+  final int saleId;
+  final int? driverId;
+  final String scheduledDate;
+  final String status;
+  final String route;
+  final int stopOrder;
+  final String? notes;
+  final String driver;
+  final String customer;
+  final String phone;
+  final String address;
+  final String detail;
+  final String? receivedBy;
+  final bool paidReported;
+  final String? deliveredAt;
+
+  Delivery.fromJson(Map<String, dynamic> j)
+      : id = _int(j['id']),
+        saleId = _int(j['sale_id']),
+        driverId = (j['driver_id'] as num?)?.toInt(),
+        scheduledDate = _str(j['scheduled_date']),
+        status = _str(j['status']),
+        route = _str(j['route']),
+        stopOrder = _int(j['stop_order']),
+        notes = j['notes'] == null ? null : _str(j['notes']),
+        driver = _str(j['driver']),
+        customer = _str(j['customer']),
+        phone = _str(j['phone']),
+        address = _str(j['address']),
+        detail = _str(j['detail']),
+        receivedBy = j['received_by'] == null ? null : _str(j['received_by']),
+        paidReported = j['paid_reported'] == true,
+        deliveredAt = j['delivered_at'] == null ? null : _str(j['delivered_at']);
+
+  String get statusLabel {
+    switch (status) {
+      case 'programada':
+        return 'Programada';
+      case 'en_ruta':
+        return 'En ruta';
+      case 'entregada':
+        return 'Entregada';
+      case 'fallida':
+        return 'Fallida';
+      case 'cancelada':
+        return 'Cancelada';
+      default:
+        return status;
+    }
+  }
+
+  Color get statusColor {
+    switch (status) {
+      case 'entregada':
+        return AppColors.success;
+      case 'en_ruta':
+        return AppColors.info;
+      case 'fallida':
+      case 'cancelada':
+        return AppColors.error;
+      default:
+        return AppColors.warning;
+    }
+  }
+
+  IconData get statusIcon {
+    switch (status) {
+      case 'entregada':
+        return Icons.check_circle_outline;
+      case 'en_ruta':
+        return Icons.local_shipping_outlined;
+      case 'fallida':
+        return Icons.error_outline;
+      default:
+        return Icons.event_outlined;
+    }
+  }
+}
+
+class PendingPayment {
+  final int id;
+  final int saleId;
+  final String deliveredAt;
+  final double reportedAmount;
+  final String driver;
+  final String customer;
+
+  PendingPayment.fromJson(Map<String, dynamic> j)
+      : id = _int(j['id']),
+        saleId = _int(j['sale_id']),
+        deliveredAt = _str(j['delivered_at']),
+        reportedAmount = _num(j['reported_amount']).toDouble(),
+        driver = _str(j['driver']),
+        customer = _str(j['customer']);
+}
+
+class Customer {
+  final int id;
+  final String name;
+  final String phone;
+  final String address;
+  final bool creditApproved;
+  final double creditLimit;
+
+  Customer.fromJson(Map<String, dynamic> j)
+      : id = _int(j['id']),
+        name = _str(j['name']),
+        phone = _str(j['phone']),
+        address = [
+          _str(j['address']),
+          _str(j['neighborhood']),
+          _str(j['city']),
+        ].where((s) => s.isNotEmpty).join(', '),
+        creditApproved = j['credit_approved'] == true,
+        creditLimit = _num(j['credit_limit']).toDouble();
+}
+
+class Movement {
+  final int id;
+  final int productId;
+  final int qty;
+  final String reason;
+  final String product;
+  final String userName;
+  final String createdAt;
+
+  Movement.fromJson(Map<String, dynamic> j)
+      : id = _int(j['id']),
+        productId = _int(j['product_id']),
+        qty = _int(j['qty']),
+        reason = _str(j['reason']),
+        product = _str(j['product']),
+        userName = _str(j['user_name']),
+        createdAt = _str(j['created_at']);
+}
+
+class Purchase {
+  final int id;
+  final String supplier;
+  final String status;
+  final double total;
+  final double paid;
+  final String expectedDate;
+  final String detail;
+  final String createdAt;
+
+  Purchase.fromJson(Map<String, dynamic> j)
+      : id = _int(j['id']),
+        supplier = _str(j['supplier']),
+        status = _str(j['status']),
+        total = _num(j['total']).toDouble(),
+        paid = _num(j['paid']).toDouble(),
+        expectedDate = _str(j['expected_date']),
+        detail = _str(j['detail']),
+        createdAt = _str(j['created_at']);
+}
+
+class DashboardData {
+  final double salesToday;
+  final double collectedToday;
+  final int pendingDeliveries;
+  final double receivable;
+  final double overdue;
+  final double payable;
+  final double inventoryValue;
+  final List<Product> lowStock;
+  final List<Map<String, dynamic>> bySeller;
+
+  DashboardData.fromJson(Map<String, dynamic> j)
+      : salesToday = _num(j['sales_today']).toDouble(),
+        collectedToday = _num(j['collected_today']).toDouble(),
+        pendingDeliveries = _int(j['pending_deliveries']),
+        receivable = _num(j['receivable']).toDouble(),
+        overdue = _num(j['overdue']).toDouble(),
+        payable = _num(j['payable']).toDouble(),
+        inventoryValue = _num(j['inventory_value']).toDouble(),
+        lowStock = (j['low_stock'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => Product.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+        bySeller = (j['by_seller'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+}
+
+class AlertsData {
+  final int lowStock;
+  final int pendingPayments;
+  final int overdue;
+  final int pendingDeliveries;
+
+  AlertsData.fromJson(Map<String, dynamic> j)
+      : lowStock = _int(j['low_stock_count']),
+        pendingPayments = _int(j['pending_payments_count']),
+        overdue = _int(j['overdue_count']),
+        pendingDeliveries = _int(j['pending_deliveries_count']);
+
+  int get total => lowStock + pendingPayments + overdue + pendingDeliveries;
+}
+
+String formatDay(String value) {
+  if (value.isEmpty) return '—';
+  final date = DateTime.tryParse(value);
+  if (date == null) return value.length > 10 ? value.substring(0, 10) : value;
+  final d = date.day.toString().padLeft(2, '0');
+  final m = date.month.toString().padLeft(2, '0');
+  return '$d/$m/${date.year}';
+}
+
+String formatDateTime(String value) {
+  if (value.isEmpty) return '—';
+  final date = DateTime.tryParse(value);
+  if (date == null) return formatDay(value);
+  return '${formatDay(value)} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+}
+
+Color stockColor(int available, int minStock) {
+  if (available <= 0) return AppColors.error;
+  if (available <= minStock) return AppColors.warning;
+  return AppColors.success;
+}
+
+Map<String, dynamic> asMap(dynamic v) => _map(v);

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import type { ProductRecord } from '@lib/types';
+import type { FurnitureSpec3D, ProductRecord } from '@lib/types';
+import { buildAIFurnitureGroup } from './aiFurnitureBuilder';
 import {
   buildDimensionOverlay,
   buildFurnitureGroup,
@@ -33,6 +34,8 @@ interface Furniture3DViewerEnhancedProps {
   enableAnimations?: boolean;
   enableExplodedView?: boolean;
   initialDetailLevel?: 'low' | 'medium' | 'high' | 'ultra';
+  aiSpec?: FurnitureSpec3D | null;
+  styleOverrides?: Partial<FurnitureBuildOptions>;
 }
 
 interface CameraState {
@@ -66,6 +69,8 @@ export function Furniture3DViewerEnhanced({
   enableAnimations = true,
   enableExplodedView = true,
   initialDetailLevel = 'high',
+  aiSpec = null,
+  styleOverrides,
 }: Furniture3DViewerEnhancedProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -134,7 +139,8 @@ export function Furniture3DViewerEnhanced({
     legStyle: 'tapered',
     armStyle: 'rolled',
     backStyle: 'tight',
-  }), [product.color_hex, detailLevel]);
+    ...styleOverrides,
+  }), [product.color_hex, detailLevel, styleOverrides]);
 
   // Animation loop
   useEffect(() => {
@@ -434,7 +440,9 @@ export function Furniture3DViewerEnhanced({
         ...buildOptions,
         colorHex: product.color_hex,
       };
-      if (showExploded) {
+      if (aiSpec?.parts?.length) {
+        furnitureGroupRef.current = buildAIFurnitureGroup(aiSpec);
+      } else if (showExploded) {
         furnitureGroupRef.current = buildExplodedView(shape, dims, buildOpts);
       } else {
         furnitureGroupRef.current = buildFurnitureGroup(shape, dims, buildOpts);
@@ -582,6 +590,7 @@ export function Furniture3DViewerEnhanced({
     splitPhotoView,
     showExploded,
     buildOptions,
+    aiSpec,
     lightingPreset,
     notifyCameraChange,
     cleanupWebGL,

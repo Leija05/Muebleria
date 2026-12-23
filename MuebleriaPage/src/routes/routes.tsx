@@ -19,6 +19,7 @@ const WarrantiesPage = lazy(() => import('@pages/warranties/WarrantiesPage').the
 const PurchasesPage = lazy(() => import('@pages/purchases/PurchasesPage').then((m) => ({ default: m.PurchasesPage })));
 const UsersPage = lazy(() => import('@pages/users/UsersPage').then((m) => ({ default: m.UsersPage })));
 const SettingsPage = lazy(() => import('@pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const AIStudioPage = lazy(() => import('@pages/ai/AIStudioPage').then((m) => ({ default: m.AIStudioPage })));
 
 export const routes = [
   {
@@ -189,6 +190,16 @@ export const routes = [
           <ProtectedRoute allowedRoles={['admin']}>
             <PageWrapper>
               <UsersPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'estudio-ia',
+        element: (
+          <ProtectedRoute allowedRoles={['admin', 'vendedor', 'bodega', 'cobrador', 'repartidor']}>
+            <PageWrapper>
+              <AIStudioPage />
             </PageWrapper>
           </ProtectedRoute>
         ),

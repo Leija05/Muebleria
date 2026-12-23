@@ -1,160 +1,242 @@
 import 'package:flutter/material.dart';
-import 'package:muebleria_mobil/design_system.dart';
+
+import '../api.dart';
+import '../design_system.dart';
 
 class Login extends StatefulWidget {
   const Login({super.key});
+
   @override
   State<Login> createState() => _LoginState();
 }
 
 class _LoginState extends State<Login> {
-  final userController = TextEditingController();
-  final passwordController = TextEditingController();
-  bool _isLoading = false;
+  final _formKey = GlobalKey<FormState>();
+  final _user = TextEditingController();
+  final _password = TextEditingController();
+  bool _obscure = true;
+  bool _loading = false;
+  String? _error;
 
-  Future<void> _login() async {
-    if (userController.text.trim().isEmpty || passwordController.text.trim().isEmpty) {
-      _showError('Por favor completa todos los campos');
-      return;
-    }
-
-    setState(() => _isLoading = true);
-    try {
-      final result = await api('/login', body: {
-        'username': userController.text.trim(),
-        'password': passwordController.text,
-      });
-      await Session.save(result);
-      if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const Home()));
-    } catch (e) {
-      _showError(e is Exception ? e.message : 'Error desconocido');
-    }
-    setState(() => _isLoading = false);
+  @override
+  void dispose() {
+    _user.dispose();
+    _password.dispose();
+    super.dispose();
   }
 
-  void _showError(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: AppColors.error,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.borderRadius8)),
-      ),
-    );
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await Api.post('/login', {
+        'username': _user.text.trim(),
+        'password': _password.text,
+      });
+      await Session.save(Map<String, dynamic>.from(data as Map));
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    } catch (e) {
+      setState(() => _error = cleanError(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: Center(
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.padding24),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Brand icon/logo
-                Icon(
-                  Icons.bed,
-                  size: 80,
-                  color: AppColors.primaryBrown,
-                  semanticLabel: 'Mueblería',
-                ),
-                const SizedBox(height: AppSpacing.padding32),
-
-                // App name
-                Text(
-                  'Mueblería',
-                  style: Theme.of(context).textTheme.displayMedium?.copyWith(
-                        color: AppColors.primaryBrown,
-                        fontWeight: FontWeight.w300,
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 24),
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [scheme.primary, AppColors.brandDark],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                       ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: AppSpacing.padding8),
-
-                // Description
-                Text(
-                  'Sistema de gestión de muebleria',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: AppColors.outline,
-                      ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: AppSpacing.padding32),
-
-                // Login form
-                Card(
-                  elevation: AppSpacing.elevation1,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppSpacing.borderRadius12),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.padding24),
-                    child: Column(
-                      children: [
-                        _buildTextField(
-                          controller: userController,
-                          label: 'Usuario',
-                          hint: 'Ingresa tu usuario',
-                          icon: Icons.person_outline,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: scheme.primary.withValues(alpha: .25),
+                          blurRadius: 24,
+                          offset: const Offset(0, 10),
                         ),
-                        const SizedBox(height: AppSpacing.padding16),
-                        _buildTextField(
-                          controller: passwordController,
-                          label: 'Contraseña',
-                          hint: 'Ingresa tu contraseña',
-                          icon: Icons.lock_outline,
-                          obscureText: true,
-                        ),
-                        const SizedBox(height: AppSpacing.padding24),
-                        _isLoading
-                            ? const CircularProgressIndicator()
-                            : FilledButton(
-                                onPressed: _login,
-                                child: const Text('Entrar al sistema'),
-                              ),
                       ],
                     ),
+                    child: const Icon(Icons.bed_outlined, size: 48, color: Colors.white),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 24),
+                  Text(
+                    'Nova Furniture',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.5,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Gestión móvil · Ventas, cobranza y entregas',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: const [
+                      StatusChip(
+                          label: 'Foto → Modelo 3D',
+                          color: AppColors.brand,
+                          icon: Icons.view_in_ar_outlined,
+                          compact: true),
+                      StatusChip(
+                          label: 'Asistente IA',
+                          color: AppColors.info,
+                          icon: Icons.auto_awesome,
+                          compact: true),
+                      StatusChip(
+                          label: 'Ventas y cobranza',
+                          color: AppColors.success,
+                          icon: Icons.payments_outlined,
+                          compact: true),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  AppCard(
+                    padding: const EdgeInsets.all(24),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Iniciar sesión',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          TextFormField(
+                            controller: _user,
+                            textInputAction: TextInputAction.next,
+                            autocorrect: false,
+                            enableSuggestions: false,
+                            decoration: fieldDecoration(
+                              'Usuario',
+                              hint: 'Tu usuario',
+                              prefix: const Icon(Icons.person_outline),
+                            ),
+                            validator: (v) => (v == null || v.trim().isEmpty)
+                                ? 'Ingresa tu usuario'
+                                : null,
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _password,
+                            obscureText: _obscure,
+                            textInputAction: TextInputAction.done,
+                            onFieldSubmitted: (_) => _submit(),
+                            decoration: fieldDecoration(
+                              'Contraseña',
+                              hint: 'Tu contraseña',
+                              prefix: const Icon(Icons.lock_outline),
+                            ).copyWith(
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  _obscure
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                ),
+                                onPressed: () =>
+                                    setState(() => _obscure = !_obscure),
+                              ),
+                            ),
+                            validator: (v) => (v == null || v.isEmpty)
+                                ? 'Ingresa tu contraseña'
+                                : null,
+                          ),
+                          if (_error != null) ...[
+                            const SizedBox(height: 14),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: scheme.errorContainer,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.error_outline,
+                                      size: 18, color: scheme.onErrorContainer),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      _error!,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: scheme.onErrorContainer,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 20),
+                          FilledButton.icon(
+                            onPressed: _loading ? null : _submit,
+                            icon: _loading
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.login),
+                            label: Text(_loading ? 'Ingresando...' : 'Entrar'),
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text(
+                    'Servidor: $apiUrl',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: scheme.onSurfaceVariant.withValues(alpha: .8),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      );
-
-  Widget _buildTextField({
-    required TextEditingController controller,
-    required String label,
-    required String hint,
-    required IconData icon,
-    bool obscureText = false,
-  }) {
-    return TextField(
-      controller: controller,
-      obscureText: obscureText,
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        prefixIcon: Icon(icon, color: AppColors.outline),
-        filled: true,
-        fillColor: AppColors.primaryContainer.withOpacity(0.1),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppSpacing.borderRadius8),
-          borderSide: BorderSide(color: AppColors.outline),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppSpacing.borderRadius8),
-          borderSide: BorderSide(color: AppColors.outline),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppSpacing.borderRadius8),
-          borderSide: const BorderSide(color: AppColors.primaryBrown, width: 2),
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.padding12,
-          vertical: AppSpacing.padding14,
         ),
       ),
     );

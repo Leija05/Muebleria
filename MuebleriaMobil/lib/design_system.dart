@@ -1,444 +1,811 @@
 import 'package:flutter/material.dart';
 
-/// Color palette based on furniture store brand #B4532A (warm wood tone)
 class AppColors {
-  // Primary brand color
-  static const Color primaryBrown = Color(0xFFB4532A);
-  static const Color primaryBrownDark = Color(0xFF8C4222);
-  static const Color primaryBrownLight = Color(0xFFD47B54);
-  static const Color success = Color(0xFF4CAF50);
-  static const Color warning = Color(0xFFFFC107);
+  static const Color brand = Color(0xFFB4532A);
+  static const Color brandDark = Color(0xFF8C4222);
+  static const Color brandLight = Color(0xFFD47B54);
+  static const Color brandPale = Color(0xFFF5E8E0);
 
-  // Material 3 color scheme derived from brand
-  static ColorScheme get colorScheme => ColorScheme(
+  static const Color success = Color(0xFF2E7D4F);
+  static const Color warning = Color(0xFFC98A00);
+  static const Color error = Color(0xFFC43E38);
+  static const Color info = Color(0xFF35689A);
+
+  static const Color primaryBrown = brand;
+  static const Color primaryBrownDark = brandDark;
+  static const Color primaryBrownLight = brandLight;
+  static const Color primaryContainer = brandPale;
+  static const Color surface = Color(0xFFFFFBFF);
+  static const Color outline = Color(0xFF8A7F78);
+  static const Color shadow = Color(0xFF1C1410);
+
+  static const Color cream = Color(0xFFFBF7F3);
+  static const Color sand = Color(0xFFF1E9E2);
+  static const Color ink = Color(0xFF2B211B);
+  static const Color muted = Color(0xFF756962);
+  static const Color darkBackground = Color(0xFF191512);
+  static const Color darkSurface = Color(0xFF241E1A);
+
+  static ColorScheme get lightScheme => ColorScheme(
         brightness: Brightness.light,
-        primary: primaryBrown,
+        primary: brand,
         onPrimary: Colors.white,
-        primaryContainer: Color(0xFFF5E8E0),
-        onPrimaryContainer: primaryBrown,
-        secondary: Color(0xFF6B4B3A),
+        primaryContainer: brandPale,
+        onPrimaryContainer: brandDark,
+        secondary: const Color(0xFF6B4B3A),
         onSecondary: Colors.white,
-        secondaryContainer: Color(0xFFE8E0D8),
-        onSecondaryContainer: Color(0xFF3E2F25),
-        tertiary: Color(0xFFD47B54),
+        secondaryContainer: const Color(0xFFEDE2D8),
+        onSecondaryContainer: const Color(0xFF3E2F25),
+        tertiary: brandLight,
         onTertiary: Colors.white,
-        tertiaryContainer: Color(0xFFF0E0D0),
-        onTertiaryContainer: primaryBrown,
-        error: Color(0xFFCF6679),
+        tertiaryContainer: const Color(0xFFF7E4DA),
+        onTertiaryContainer: brandDark,
+        error: error,
         onError: Colors.white,
-        errorContainer: Color(0xFFFDEDF0),
-        onErrorContainer: Color(0xFF933A50),
-        background: Color(0xFFFEF6F0),
-        onBackground: Color(0xFF212121),
-        surface: Color(0xFFFFFBFF),
-        onSurface: Color(0xFF212121),
-        surfaceVariant: Color(0xFFE8DCD4),
-        onSurfaceVariant: Color(0xFF525252),
-        outline: Color(0xFF7E7E7E),
-        outlineVariant: Color(0xFFB0B0B0),
-        shadow: Color(0xFF000000),
+        errorContainer: const Color(0xFFFDECEA),
+        onErrorContainer: const Color(0xFF8C1D18),
+        surface: surface,
+        onSurface: ink,
+        surfaceContainerLowest: Colors.white,
+        surfaceContainerLow: cream,
+        surfaceContainer: sand,
+        surfaceContainerHigh: const Color(0xFFE8DDD4),
+        surfaceContainerHighest: const Color(0xFFDDD0C5),
+        onSurfaceVariant: muted,
+        outline: const Color(0xFF9A8E86),
+        outlineVariant: const Color(0xFFDDD2C9),
+        shadow: shadow,
+        scrim: shadow,
+        inverseSurface: ink,
+        onInverseSurface: cream,
+        inversePrimary: brandLight,
       );
 
-  // Dark color scheme
-  static ColorScheme get darkColorScheme => ColorScheme(
+  static ColorScheme get darkScheme => ColorScheme(
         brightness: Brightness.dark,
-        primary: primaryBrown,
-        onPrimary: Colors.white,
-        primaryContainer: Color(0xFF4A301E),
-        onPrimaryContainer: Color(0xFFD47B54),
-        secondary: Color(0xFFB8A99E),
-        onSecondary: Color(0xFF3E2F25),
-        secondaryContainer: Color(0xFF4A3B31),
-        onSecondaryContainer: Colors.white,
-        tertiary: Color(0xFFE49A91),
-        onTertiary: primaryBrown,
-        tertiaryContainer: Color(0xFF5D2F21),
-        onTertiaryContainer: Color(0xFFF5E0D5),
-        error: Color(0xFFD94A65),
-        onError: Colors.white,
-        errorContainer: Color(0xFF4F2335),
-        onErrorContainer: Colors.white,
-        background: Color(0xFF1E1E1E),
-        onBackground: Color(0xFFE0E0E0),
-        surface: Color(0xFF1E1E1E),
-        onSurface: Color(0xFFE0E0E0),
-        surfaceVariant: Color(0xFF3A3A3A),
-        onSurfaceVariant: Color(0xFFB0B0B0),
-        outline: Color(0xFF7E7E7E),
-        outlineVariant: Color(0xFF5A5A5A),
-        shadow: Color(0xFF000000),
+        primary: brandLight,
+        onPrimary: const Color(0xFF3A1A0C),
+        primaryContainer: const Color(0xFF5C2E19),
+        onPrimaryContainer: const Color(0xFFFFE3D4),
+        secondary: const Color(0xFFCBB6A8),
+        onSecondary: const Color(0xFF3A2A20),
+        secondaryContainer: const Color(0xFF46372E),
+        onSecondaryContainer: const Color(0xFFF2E8E0),
+        tertiary: const Color(0xFFE5A48A),
+        onTertiary: const Color(0xFF4A2414),
+        tertiaryContainer: const Color(0xFF5D2F21),
+        onTertiaryContainer: const Color(0xFFFFE3D4),
+        error: const Color(0xFFF2A29B),
+        onError: const Color(0xFF601410),
+        errorContainer: const Color(0xFF8C1D18),
+        onErrorContainer: const Color(0xFFFFE3D4),
+        surface: darkSurface,
+        onSurface: const Color(0xFFF3EBE4),
+        surfaceContainerLowest: darkBackground,
+        surfaceContainerLow: const Color(0xFF221C18),
+        surfaceContainer: darkSurface,
+        surfaceContainerHigh: const Color(0xFF302823),
+        surfaceContainerHighest: const Color(0xFF3B312B),
+        onSurfaceVariant: const Color(0xFFC4B6AC),
+        outline: const Color(0xFF8D8077),
+        outlineVariant: const Color(0xFF4A3F38),
+        shadow: Colors.black,
+        scrim: Colors.black,
+        inverseSurface: const Color(0xFFF3EBE4),
+        onInverseSurface: ink,
+        inversePrimary: brand,
       );
 }
 
-/// Text themes
-class AppTexts {
-  static const TextTheme lightTextTheme = TextTheme(
-    displayLarge: TextStyle(
-      fontSize: 57,
-      fontWeight: FontWeight.w400,
-      letterSpacing: -0.5,
-      color: Color(0xFF212121),
-    ),
-    displayMedium: TextStyle(
-      fontSize: 45,
-      fontWeight: FontWeight.w400,
-      letterSpacing: -0.5,
-      color: Color(0xFF212121),
-    ),
-    displaySmall: TextStyle(
-      fontSize: 36,
-      fontWeight: FontWeight.w400,
-      letterSpacing: -0.5,
-      color: Color(0xFF212121),
-    ),
-    headlineLarge: TextStyle(
-      fontSize: 32,
-      fontWeight: FontWeight.w400,
-      letterSpacing: -0.5,
-      color: Color(0xFF212121),
-    ),
-    headlineMedium: TextStyle(
-      fontSize: 28,
-      fontWeight: FontWeight.w400,
-      letterSpacing: -0.25,
-      color: Color(0xFF212121),
-    ),
-    headlineSmall: TextStyle(
-      fontSize: 24,
-      fontWeight: FontWeight.w400,
-      letterSpacing: -0.25,
-      color: Color(0xFF212121),
-    ),
-    titleLarge: TextStyle(
-      fontSize: 22,
-      fontWeight: FontWeight.w500,
-      letterSpacing: -0.1,
-      color: Color(0xFF212121),
-    ),
-    titleMedium: TextStyle(
-      fontSize: 16,
-      fontWeight: FontWeight.w500,
-      letterSpacing: 0.1,
-      color: Color(0xFF212121),
-    ),
-    titleSmall: TextStyle(
-      fontSize: 14,
-      fontWeight: FontWeight.w500,
-      letterSpacing: 0.1,
-      color: Color(0xFF212121),
-    ),
-    bodyLarge: TextStyle(
-      fontSize: 16,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.5,
-      color: Color(0xFF212121),
-    ),
-    bodyMedium: TextStyle(
-      fontSize: 14,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.25,
-      color: Color(0xFF212121),
-    ),
-    bodySmall: TextStyle(
-      fontSize: 12,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.4,
-      color: Color(0xFF525252),
-    ),
-    labelLarge: TextStyle(
-      fontSize: 13,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.5,
-      color: Color(0xFF212121),
-    ),
-    labelMedium: TextStyle(
-      fontSize: 11,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.5,
-      color: Color(0xFF757575),
-    ),
-    labelSmall: TextStyle(
-      fontSize: 10,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.7,
-      color: Color(0xFF9E9E9E),
-    ),
-    headline6: TextStyle(
-      fontSize: 18,
-      fontWeight: FontWeight.w400,
-      letterSpacing: -0.3,
-      color: Color(0xFF212121),
-    ),
-    subtitle1: TextStyle(
-      fontSize: 16,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.5,
-      color: Color(0xFF212121),
-    ),
-    subtitle2: TextStyle(
-      fontSize: 14,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.25,
-      color: Color(0xFF212121),
-    ),
-    button: TextStyle(
-      fontSize: 14,
-      fontWeight: FontWeight.w500,
-      letterSpacing: 0.5,
-      color: Colors.white,
-    ),
-    caption: TextStyle(
-      fontSize: 12,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.5,
-      color: Color(0xFF757575),
-    ),
-    overline: TextStyle(
-      fontSize: 10,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 1.5,
-      color: Color(0xFF9E9E9E),
-    ),
-  );
+class AppTheme {
+  static ThemeData light() => _build(AppColors.lightScheme);
+  static ThemeData dark() => _build(AppColors.darkScheme);
 
-  static const TextTheme darkTextTheme = TextTheme(
-    displayLarge: TextStyle(
-      fontSize: 57,
-      fontWeight: FontWeight.w400,
-      letterSpacing: -0.5,
-      color: Color(0xFFE0E0E0),
-    ),
-    displayMedium: TextStyle(
-      fontSize: 45,
-      fontWeight: FontWeight.w400,
-      letterSpacing: -0.5,
-      color: Color(0xFFE0E0E0),
-    ),
-    displaySmall: TextStyle(
-      fontSize: 36,
-      fontWeight: FontWeight.w400,
-      letterSpacing: -0.5,
-      color: Color(0xFFE0E0E0),
-    ),
-    headlineLarge: TextStyle(
-      fontSize: 32,
-      fontWeight: FontWeight.w400,
-      letterSpacing: -0.5,
-      color: Color(0xFFE0E0E0),
-    ),
-    headlineMedium: TextStyle(
-      fontSize: 28,
-      fontWeight: FontWeight.w400,
-      letterSpacing: -0.25,
-      color: Color(0xFFE0E0E0),
-    ),
-    headlineSmall: TextStyle(
-      fontSize: 24,
-      fontWeight: FontWeight.w400,
-      letterSpacing: -0.25,
-      color: Color(0xFFE0E0E0),
-    ),
-    titleLarge: TextStyle(
-      fontSize: 22,
-      fontWeight: FontWeight.w500,
-      letterSpacing: -0.1,
-      color: Color(0xFFE0E0E0),
-    ),
-    titleMedium: TextStyle(
-      fontSize: 16,
-      fontWeight: FontWeight.w500,
-      letterSpacing: 0.1,
-      color: Color(0xFFE0E0E0),
-    ),
-    titleSmall: TextStyle(
-      fontSize: 14,
-      fontWeight: FontWeight.w500,
-      letterSpacing: 0.1,
-      color: Color(0xFFE0E0E0),
-    ),
-    bodyLarge: TextStyle(
-      fontSize: 16,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.5,
-      color: Color(0xFFE0E0E0),
-    ),
-    bodyMedium: TextStyle(
-      fontSize: 14,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.25,
-      color: Color(0xFFE0E0E0),
-    ),
-    bodySmall: TextStyle(
-      fontSize: 12,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.4,
-      color: Color(0xFFB0B0B0),
-    ),
-    labelLarge: TextStyle(
-      fontSize: 13,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.5,
-      color: Color(0xFFE0E0E0),
-    ),
-    labelMedium: TextStyle(
-      fontSize: 11,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.5,
-      color: Color(0xFF9E9E9E),
-    ),
-    labelSmall: TextStyle(
-      fontSize: 10,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.7,
-      color: Color(0xFFA0A0A0),
-    ),
-    headline6: TextStyle(
-      fontSize: 18,
-      fontWeight: FontWeight.w400,
-      letterSpacing: -0.3,
-      color: Color(0xFFE0E0E0),
-    ),
-    subtitle1: TextStyle(
-      fontSize: 16,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.5,
-      color: Color(0xFFE0E0E0),
-    ),
-    subtitle2: TextStyle(
-      fontSize: 14,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.25,
-      color: Color(0xFFE0E0E0),
-    ),
-    button: TextStyle(
-      fontSize: 14,
-      fontWeight: FontWeight.w500,
-      letterSpacing: 0.5,
-      color: Colors.white,
-    ),
-    caption: TextStyle(
-      fontSize: 12,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 0.5,
-      color: Color(0xFF9E9E9E),
-    ),
-    overline: TextStyle(
-      fontSize: 10,
-      fontWeight: FontWeight.normal,
-      letterSpacing: 1.5,
-      color: Color(0xFF9E9E9E),
-    ),
-  );
+  static ThemeData _build(ColorScheme scheme) {
+    final dark = scheme.brightness == Brightness.dark;
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: scheme.surfaceContainerLow,
+      visualDensity: VisualDensity.comfortable,
+      appBarTheme: AppBarTheme(
+        backgroundColor: scheme.surfaceContainerLow,
+        foregroundColor: scheme.onSurface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        centerTitle: false,
+        titleTextStyle: TextStyle(
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+          color: scheme.onSurface,
+        ),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: scheme.surface,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: scheme.primaryContainer,
+        elevation: 0,
+        height: 72,
+        labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
+              fontSize: 12,
+              fontWeight: states.contains(WidgetState.selected)
+                  ? FontWeight.w700
+                  : FontWeight.w500,
+              color: states.contains(WidgetState.selected)
+                  ? scheme.onPrimaryContainer
+                  : scheme.onSurfaceVariant,
+            )),
+        iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+              size: 24,
+              color: states.contains(WidgetState.selected)
+                  ? scheme.onPrimaryContainer
+                  : scheme.onSurfaceVariant,
+            )),
+      ),
+      cardTheme: CardThemeData(
+        color: scheme.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: .55)),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: scheme.surfaceContainerHighest.withValues(alpha: dark ? .35 : .38),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: scheme.outlineVariant),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: scheme.outlineVariant),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: scheme.primary, width: 2),
+        ),
+        labelStyle: TextStyle(color: scheme.onSurfaceVariant),
+        hintStyle: TextStyle(color: scheme.onSurfaceVariant.withValues(alpha: .75)),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        side: BorderSide.none,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      ),
+      dividerTheme: DividerThemeData(
+        color: scheme.outlineVariant.withValues(alpha: .7),
+        space: 1,
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      dialogTheme: DialogThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: scheme.surface,
+        surfaceTintColor: Colors.transparent,
+        showDragHandle: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+      ),
+      listTileTheme: ListTileThemeData(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
 }
 
-/// Dimensions and spacing
 class AppSpacing {
-  static const double padding16 = 16.0;
-  static const double padding12 = 12.0;
-  static const double padding8 = 8.0;
-  static const double padding6 = 6.0;
-  static const double padding4 = 4.0;
-  static const double padding2 = 2.0;
+  static const double xs = 4;
+  static const double sm = 8;
+  static const double md = 12;
+  static const double lg = 16;
+  static const double xl = 20;
+  static const double xxl = 24;
+  static const double xxxl = 32;
 
-  static const double margin16 = 16.0;
-  static const double margin12 = 12.0;
-  static const double margin8 = 8.0;
-  static const double margin6 = 6.0;
-  static const double margin4 = 4.0;
+  static const double padding2 = 2;
+  static const double padding4 = 4;
+  static const double padding6 = 6;
+  static const double padding8 = 8;
+  static const double padding10 = 10;
+  static const double padding12 = 12;
+  static const double padding14 = 14;
+  static const double padding16 = 16;
+  static const double padding24 = 24;
+  static const double padding32 = 32;
 
-  static const double borderRadius8 = 8.0;
-  static const double borderRadius12 = 12.0;
-  static const double borderRadius16 = 16.0;
-
-  static const double elevation1 = 1.0;
-  static const double elevation2 = 2.0;
-  static const double elevation4 = 4.0;
-  static const double elevation8 = 8.0;
+  static const double radius8 = 8;
+  static const double radius12 = 12;
+  static const double radius16 = 16;
+  static const double radius20 = 20;
 }
 
-/// Common decorative elements
-class AppDecoration {
-  // Box decorations with consistent styling
-  static BoxDecoration cardDecoration(BuildContext context, {double elevation = 1}) => BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(AppSpacing.borderRadius8),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow.withOpacity(0.05),
-            spreadRadius: 1,
-            blurRadius: elevation * 4,
-            offset: const Offset(0, 2),
+class AppCard extends StatelessWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final EdgeInsetsGeometry padding;
+  final Color? backgroundColor;
+  final BorderSide? borderSide;
+
+  const AppCard({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.padding = const EdgeInsets.all(16),
+    this.backgroundColor,
+    this.borderSide,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final card = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: backgroundColor ?? scheme.surface,
+        borderRadius: BorderRadius.circular(AppSpacing.radius16),
+        border: Border.fromBorderSide(
+          borderSide ??
+              BorderSide(color: scheme.outlineVariant.withValues(alpha: .55)),
+        ),
+      ),
+      child: child,
+    );
+    if (onTap == null) return card;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppSpacing.radius16),
+        child: card,
+      ),
+    );
+  }
+}
+
+class StatusChip extends StatelessWidget {
+  final String label;
+  final Color color;
+  final IconData? icon;
+  final bool compact;
+
+  const StatusChip({
+    super.key,
+    required this.label,
+    required this.color,
+    this.icon,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 8 : 10,
+        vertical: compact ? 3 : 5,
+      ),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .13),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: compact ? 12 : 14, color: color),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: compact ? 11 : 12,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ],
-      );
+      ),
+    );
+  }
+}
 
-  static BoxDecoration elevatedCard({double elevation = 2}) => BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppSpacing.borderRadius12),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow.withOpacity(0.15),
-            spreadRadius: 1,
-            blurRadius: elevation * 4,
-            offset: const Offset(0, 4),
+class SectionHeader extends StatelessWidget {
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+
+  const SectionHeader({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurface,
+                ),
+              ),
+              if (subtitle != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  subtitle!,
+                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (trailing != null) trailing!,
+      ],
+    );
+  }
+}
+
+class StatTile extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+  final Color color;
+  final String? caption;
+  final bool wide;
+
+  const StatTile({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.color,
+    this.caption,
+    this.wide = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AppCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: .13),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 18, color: color),
+          ),
+          const SizedBox(height: 10),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: wide ? 22 : 19,
+                fontWeight: FontWeight.w800,
+                color: scheme.onSurface,
+              ),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          if (caption != null)
+            Text(
+              caption!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class EmptyState extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String? message;
+  final Widget? action;
+
+  const EmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.message,
+    this.action,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer.withValues(alpha: .5),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 36, color: scheme.primary),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: scheme.onSurface,
+              ),
+            ),
+            if (message != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                message!,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+              ),
+            ],
+            if (action != null) ...[
+              const SizedBox(height: 18),
+              action!,
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class ErrorState extends StatelessWidget {
+  final Object error;
+  final VoidCallback onRetry;
+
+  const ErrorState({super.key, required this.error, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return EmptyState(
+      icon: Icons.cloud_off_outlined,
+      title: 'No se pudo cargar',
+      message: '$error'.replaceFirst('Exception: ', ''),
+      action: OutlinedButton.icon(
+        onPressed: onRetry,
+        icon: const Icon(Icons.refresh),
+        label: const Text('Reintentar'),
+      ),
+    );
+  }
+}
+
+class LoadingView extends StatelessWidget {
+  final String? message;
+
+  const LoadingView({super.key, this.message});
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            if (message != null) ...[
+              const SizedBox(height: 14),
+              Text(
+                message!,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+}
+
+class AsyncData<T> extends StatelessWidget {
+  final Future<T> future;
+  final Widget Function(BuildContext context, T data) builder;
+  final VoidCallback? onRetry;
+  final String? loadingMessage;
+
+  const AsyncData({
+    super.key,
+    required this.future,
+    required this.builder,
+    this.onRetry,
+    this.loadingMessage,
+  });
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<T>(
+        future: future,
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done || !snap.hasData) {
+            return LoadingView(message: loadingMessage);
+          }
+          return builder(context, snap.data as T);
+        },
+      );
+}
+
+class DetailRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final TextStyle? valueStyle;
+
+  const DetailRow({
+    super.key,
+    required this.label,
+    required this.value,
+    this.valueStyle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 112,
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: valueStyle ??
+                  TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
+            ),
           ),
         ],
-      );
+      ),
+    );
+  }
+}
 
-  static BoxDecoration elevatedCardDark({double elevation = 2}) => BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppSpacing.borderRadius12),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow.withOpacity(0.3),
-            spreadRadius: 1,
-            blurRadius: elevation * 4,
-            offset: const Offset(0, 4),
+class ProgressLine extends StatelessWidget {
+  final double value;
+  final Color color;
+
+  const ProgressLine({super.key, required this.value, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final clamped = value.clamp(0.0, 1.0);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(99),
+      child: LinearProgressIndicator(
+        value: clamped,
+        minHeight: 6,
+        backgroundColor:
+            Theme.of(context).colorScheme.outlineVariant.withValues(alpha: .6),
+        color: color,
+      ),
+    );
+  }
+}
+
+class HeroBanner extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final Widget? trailing;
+  final List<Color>? colors;
+  final Widget? child;
+
+  const HeroBanner({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    this.trailing,
+    this.colors,
+    this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: colors ?? [scheme.primary, AppColors.brandDark],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            right: -30,
+            top: -40,
+            child: Container(
+              width: 150,
+              height: 150,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: .08),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 40,
+            bottom: -55,
+            child: Container(
+              width: 110,
+              height: 110,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: .06),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: child ?? Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                            color: Colors.white70, fontSize: 13),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w800),
+                      ),
+                    ],
+                  ),
+                ),
+                if (trailing != null) trailing!,
+              ],
+            ),
           ),
         ],
-      );
+      ),
+    );
+  }
 }
 
-/// Common buttons style
-class AppButtons {
-  static OutlinedButtonStyleData outlinedButtonStyle = OutlinedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.padding12, vertical: AppSpacing.padding8),
-        foregroundColor: AppColors.primaryBrown,
-        side: BorderSide(color: AppColors.primaryBrown, width: 1.5),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.borderRadius8)),
-      );
+class QuickActionTile extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
 
-  static ButtonStyle filledButtonStyle = ElevatedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.padding16, vertical: AppSpacing.padding12),
-        foregroundColor: Colors.white,
-        backgroundColor: AppColors.primaryBrown,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.borderRadius8)),
-      );
+  const QuickActionTile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
 
-  static ButtonStyle filledButtonStyleDark = ElevatedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.padding16, vertical: AppSpacing.padding12),
-        foregroundColor: Colors.white,
-        backgroundColor: AppColors.primaryBrown,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.borderRadius8)),
-      );
-
-  static ButtonStyle outlinedButtonStyleDark = OutlinedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.padding12, vertical: AppSpacing.padding8),
-        foregroundColor: AppColors.primaryBrownLight,
-        side: BorderSide(color: AppColors.primaryBrownLight, width: 1.5),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.borderRadius8)),
-      );
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+                color: Theme.of(context)
+                    .colorScheme
+                    .outlineVariant
+                    .withValues(alpha: .6)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: .14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: color, size: 22),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 11, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-/// Common icons and their colors
-class AppIcons {
-  static IconThemeData lightIconTheme = IconThemeData(
-    size: 24,
-    color: AppColors.primaryBrown,
-  );
-
-  static IconThemeData darkIconTheme = IconThemeData(
-    size: 24,
-    color: AppColors.primaryBrownLight,
-  );
-}
+InputDecoration fieldDecoration(String label, {String? hint, Widget? prefix}) =>
+    InputDecoration(
+      labelText: label,
+      hintText: hint,
+      prefixIcon: prefix,
+      border: const OutlineInputBorder(),
+    );

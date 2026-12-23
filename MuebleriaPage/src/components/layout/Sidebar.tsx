@@ -23,6 +23,7 @@ import {
   Box,
   BarChart3,
   Sliders,
+  Sparkles,
 } from 'lucide-react';
 import { useAuth } from '@lib/auth';
 import { canAccessPage, getRoleLabel } from '@lib/auth/permissions';
@@ -51,6 +52,7 @@ const NAV_ITEMS: NavItem[] = [
   { path: '/caja', label: 'Caja', icon: <Wallet className="h-4 w-4" />, section: 'Finanzas' },
   { path: '/reportes', label: 'Reportes', icon: <BarChart3 className="h-4 w-4" />, section: 'Finanzas' },
   { path: '/garantias', label: 'Garantías', icon: <Shield className="h-4 w-4" />, section: 'Postventa' },
+  { path: '/estudio-ia', label: 'Estudio IA 3D', icon: <Sparkles className="h-4 w-4" />, section: 'Inteligencia' },
   { path: '/usuarios', label: 'Usuarios', icon: <Settings className="h-4 w-4" />, section: 'Administración' },
   { path: '/configuracion', label: 'Configuración', icon: <Sliders className="h-4 w-4" />, section: 'Administración' },
 ];

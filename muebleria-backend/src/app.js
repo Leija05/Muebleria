@@ -8,6 +8,7 @@ import catalog from './routes/catalog.js';
 import sales from './routes/sales.js';
 import ops from './routes/ops.js';
 import settings from './routes/settings.js';
+import ai from './routes/ai.js';
 
 export const app = express();
 const origins = process.env.CORS_ORIGINS || '*';
@@ -34,7 +35,7 @@ app.post('/api/login', h(async (req) => {
   };
 }));
 
-app.use('/api', auth, catalog, sales, ops, settings);
+app.use('/api', auth, catalog, sales, ops, settings, ai);
 
 app.use((err, req, res, next) => {
   if (err.status) return res.status(err.status).json({ error: err.message });

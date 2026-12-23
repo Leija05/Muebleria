@@ -20,3 +20,4 @@ export * from './software3DRenderer';
 export * from './furnitureBuilderEnhanced';
 export * from './proceduralTexturesEnhanced';
 export * from './software3DRendererEnhanced';
+export * from './aiFurnitureBuilder';

@@ -307,6 +307,41 @@ export interface BusinessSettings {
   quote_valid_days: number;
   brand_color: string;
   whatsapp_prefix: string;
+  ai_provider?: 'gemini' | 'openai' | string;
+  ai_model?: string;
+  ai_api_key?: string;
+  has_ai_api_key?: boolean;
+}
+
+export interface AIPart3D {
+  kind: 'box' | 'cylinder' | 'sphere';
+  label?: string;
+  position: [number, number, number];
+  size: [number, number, number];
+  rotation?: [number, number, number];
+  color_hex: string;
+  material: 'wood' | 'fabric' | 'leather' | 'metal' | 'glass' | 'ceramic' | 'plastic';
+}
+
+export interface FurnitureSpec3D {
+  shape_3d: string;
+  category: string;
+  name: string;
+  width_cm: number;
+  height_cm: number;
+  depth_cm: number;
+  color_hex: string;
+  material: string;
+  style?: {
+    upholsteryStyle?: string;
+    legStyle?: string;
+    armStyle?: string;
+    backStyle?: string;
+  };
+  confidence: number;
+  description: string;
+  notes: string[];
+  parts: AIPart3D[];
 }
 
 export interface AlertsSummary {

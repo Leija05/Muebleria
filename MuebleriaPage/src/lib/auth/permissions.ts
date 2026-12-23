@@ -57,6 +57,7 @@ const PAGE_PERMISSIONS: Record<string, string[]> = {
   '/garantias': ['warranties:read'],
   '/reportes': ['reports:read'],
   '/usuarios': ['users:manage'],
+  '/estudio-ia': ['showroom:read'],
   '/configuracion': ['settings:manage'],
 };
 
