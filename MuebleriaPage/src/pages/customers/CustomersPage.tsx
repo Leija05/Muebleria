@@ -38,6 +38,12 @@ interface CustomerFormValues {
   neighborhood: string;
   city: string;
   references_text: string;
+  rfc: string;
+  razon_social: string;
+  regimen_fiscal: string;
+  codigo_postal: string;
+  uso_cfdi: string;
+  email: string;
 }
 
 interface CreditFormValues {
@@ -81,7 +87,10 @@ export function CustomersPage() {
 
   const openNewModal = () => {
     setEditingCustomer(null);
-    customerForm.reset({ name: '', phone: '', address: '', neighborhood: '', city: '', references_text: '' });
+    customerForm.reset({
+      name: '', phone: '', address: '', neighborhood: '', city: '', references_text: '',
+      rfc: '', razon_social: '', regimen_fiscal: '616', codigo_postal: '', uso_cfdi: 'G03', email: '',
+    });
     setShowModal(true);
   };
 
@@ -94,6 +103,12 @@ export function CustomersPage() {
       neighborhood: customer.neighborhood ?? '',
       city: customer.city ?? '',
       references_text: customer.references_text ?? '',
+      rfc: customer.rfc ?? '',
+      razon_social: customer.razon_social ?? '',
+      regimen_fiscal: customer.regimen_fiscal ?? '616',
+      codigo_postal: customer.codigo_postal ?? '',
+      uso_cfdi: customer.uso_cfdi ?? 'G03',
+      email: customer.email ?? '',
     });
     creditForm.reset({
       id_checked: customer.id_checked,
@@ -259,6 +274,20 @@ export function CustomersPage() {
             </div>
             <FormField control={customerForm.control} name="city" label="Ciudad" />
             <FormField control={customerForm.control} name="references_text" label="Referencias / entre calles" type="textarea" />
+            <div className="p-3.5 rounded-xl bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-800 space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-wider text-primary-700 dark:text-primary-300">
+                Datos fiscales CFDI 4.0 (opcional)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <FormField control={customerForm.control} name="rfc" label="RFC" placeholder="XAXX010101000" />
+                <FormField control={customerForm.control} name="codigo_postal" label="CP Fiscal" placeholder="88000" />
+                <FormField control={customerForm.control} name="uso_cfdi" label="Uso CFDI" placeholder="G03" />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FormField control={customerForm.control} name="razon_social" label="Razón social" />
+                <FormField control={customerForm.control} name="email" label="Correo factura" type="email" />
+              </div>
+            </div>
             <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
               <Button type="button" variant="secondary" onClick={() => setShowModal(false)}>
                 Cancelar
@@ -331,10 +360,17 @@ export function CustomersPage() {
               })()}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <KpiCard label="Total comprado" value={mxn(summary.total_spent)} icon={Wallet} tone="primary" />
               <KpiCard label="Crédito disponible" value={mxn(summary.available_credit)} subtitle={`Usado: ${mxn(summary.used_credit)}`} icon={CreditCard} tone="info" />
               <KpiCard label="Saldo atrasado" value={mxn(summary.overdue_total)} icon={AlertTriangle} tone={summary.overdue_total > 0 ? 'error' : 'success'} />
+              <KpiCard
+                label="Score crediticio"
+                value={`${summary.credit_score ?? 80}/100`}
+                subtitle={(summary.credit_score ?? 80) >= 75 ? 'Confiable' : 'Revisar atrasos'}
+                icon={ShieldCheck}
+                tone={(summary.credit_score ?? 80) >= 75 ? 'success' : 'warning'}
+              />
             </div>
 
             {summary.customer.credit_approved && summary.customer.credit_limit > 0 && (

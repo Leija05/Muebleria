@@ -21,10 +21,13 @@ import {
   type Column,
 } from '@components/ui';
 import { PrintDocs } from '@components/print/PrintDocs';
+import { downloadPreCfdiXml } from '@lib/utils/cfdi';
 import {
+  useAddCollectionNote,
   useCancelSale,
   useCaptureSalePayment,
   useCreateDelivery,
+  useCreateInvoice,
   useCreateWarranty,
   useSale,
   useSettings,
@@ -76,9 +79,14 @@ export function SaleDetailPage() {
   const cancelSale = useCancelSale(id ?? '');
   const createDelivery = useCreateDelivery();
   const createWarranty = useCreateWarranty();
+  const addCollectionNote = useAddCollectionNote(id ?? '');
+  const createInvoice = useCreateInvoice(id ?? '');
 
   const [activeTab, setActiveTab] = useState('detalle');
   const [selectedDoc, setSelectedDoc] = useState('nota');
+  const [collectionNoteText, setCollectionNoteText] = useState('');
+  const [promisedDate, setPromisedDate] = useState('');
+  const [promisedAmount, setPromisedAmount] = useState('');
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [voidTarget, setVoidTarget] = useState<SalePaymentRecord | null>(null);
   const [voidReason, setVoidReason] = useState('');
@@ -436,8 +444,72 @@ export function SaleDetailPage() {
             {sale.installments.length > 0 && (
               <Card>
                 <CardHeader title="Calendario de pagos" description="Aplicación de abonos al plan de crédito" />
-                <CardContent>
+                <CardContent className="space-y-4">
                   <Table columns={installmentColumns} data={sale.installments} keyExtractor={(r) => String(r.number)} density="compact" />
+                  <div className="pt-3 border-t border-neutral-200 dark:border-neutral-800 space-y-3">
+                    <p className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                      Bitácora de cobranza y promesas de pago
+                    </p>
+                    {sale.collection_notes && sale.collection_notes.length > 0 && (
+                      <div className="space-y-1.5">
+                        {sale.collection_notes.map((cn, idx) => (
+                          <div key={idx} className="p-2.5 rounded-lg bg-neutral-50 dark:bg-neutral-800/50 text-xs flex flex-wrap justify-between gap-2">
+                            <span>
+                              <strong>{cn.user_name ?? 'Gestor'}:</strong> {cn.note}
+                              {cn.promised_date ? ` · Promesa: ${day(cn.promised_date)}` : ''}
+                              {cn.promised_amount ? ` (${mxn(cn.promised_amount)})` : ''}
+                            </span>
+                            <span className="text-neutral-400">{day(cn.day)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {canCapturePayment && sale.status === 'activa' && (
+                      <form
+                        className="flex flex-wrap gap-2 items-center"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!collectionNoteText.trim()) return;
+                          void addCollectionNote
+                            .mutateAsync({
+                              note: collectionNoteText.trim(),
+                              promised_date: promisedDate || undefined,
+                              promised_amount: promisedAmount ? Number(promisedAmount) : undefined,
+                            })
+                            .then(() => {
+                              toastHelpers.success('Gestión de cobranza registrada');
+                              setCollectionNoteText('');
+                              setPromisedDate('');
+                              setPromisedAmount('');
+                            })
+                            .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'Error'));
+                        }}
+                      >
+                        <input
+                          value={collectionNoteText}
+                          onChange={(e) => setCollectionNoteText(e.target.value)}
+                          placeholder="Registrar llamada / promesa de pago..."
+                          className="flex-1 min-w-[200px] px-3 py-1.5 text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900"
+                        />
+                        <input
+                          type="date"
+                          value={promisedDate}
+                          onChange={(e) => setPromisedDate(e.target.value)}
+                          className="px-2.5 py-1.5 text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900"
+                        />
+                        <input
+                          type="number"
+                          min={1}
+                          step={1}
+                          value={promisedAmount}
+                          onChange={(e) => setPromisedAmount(e.target.value)}
+                          placeholder="Monto ($)"
+                          className="w-28 px-2.5 py-1.5 text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900"
+                        />
+                        <Button type="submit" size="xs" loading={addCollectionNote.isPending}>Guardar nota</Button>
+                      </form>
+                    )}
+                  </div>
                 </CardContent>
               </Card>
             )}
@@ -518,18 +590,46 @@ export function SaleDetailPage() {
           <TabsContent value="docs" className="space-y-4">
             <Card>
               <CardHeader
-                title="Documentos imprimibles"
-                description="Selecciona el documento para previsualizar e imprimir"
+                title="Documentos estructurados y Pre-Factura CFDI"
+                description="Selecciona el documento para previsualizar, descargar XML o imprimir"
                 action={
-                  <Button type="button" leftIcon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>
-                    Imprimir
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    {sale.status !== 'cancelada' && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        loading={createInvoice.isPending}
+                        onClick={() => {
+                          if (sale.invoices?.[0]) {
+                            downloadPreCfdiXml(sale.invoices[0]);
+                            return;
+                          }
+                          void createInvoice
+                            .mutateAsync({ iva_included: true })
+                            .then(() => {
+                              setSelectedDoc('factura');
+                              toastHelpers.success('Pre-Factura CFDI 4.0 generada');
+                            })
+                            .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'Error al facturar'));
+                        }}
+                      >
+                        {sale.invoices?.[0] ? 'Descargar XML 4.0' : 'Generar Pre-Factura CFDI'}
+                      </Button>
+                    )}
+                    <Button type="button" leftIcon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>
+                      Imprimir
+                    </Button>
+                  </div>
                 }
               />
               <CardContent>
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" size="sm" variant={selectedDoc === 'nota' ? 'primary' : 'outline'} onClick={() => setSelectedDoc('nota')}>
                     Nota de venta
+                  </Button>
+                  <Button type="button" size="sm" variant={selectedDoc === 'factura' ? 'primary' : 'outline'} onClick={() => setSelectedDoc('factura')}>
+                    Pre-Factura CFDI 4.0
                   </Button>
                   {sale.type === 'credito' && (
                     <>

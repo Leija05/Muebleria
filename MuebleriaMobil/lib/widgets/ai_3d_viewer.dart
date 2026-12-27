@@ -16,13 +16,15 @@ class AI3DViewer extends StatefulWidget {
 }
 
 class _AI3DViewerState extends State<AI3DViewer> {
-  double _yaw = 0.65;
-  double _pitch = 0.32;
+  double _yaw = 0.62;
+  double _pitch = 0.34;
   double _zoom = 1.0;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final hasModel = widget.spec != null && widget.spec!.parts.isNotEmpty;
+
     return Container(
       height: widget.height,
       decoration: BoxDecoration(
@@ -41,7 +43,7 @@ class _AI3DViewerState extends State<AI3DViewer> {
         borderRadius: BorderRadius.circular(20),
         child: Stack(
           children: [
-            if (widget.spec == null || widget.spec!.parts.isEmpty)
+            if (!hasModel)
               Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -70,8 +72,7 @@ class _AI3DViewerState extends State<AI3DViewer> {
                 onPanUpdate: (d) {
                   setState(() {
                     _yaw += d.delta.dx * 0.01;
-                    _pitch = (_pitch + d.delta.dy * 0.006)
-                        .clamp(-0.35, 1.05);
+                    _pitch = (_pitch + d.delta.dy * 0.007).clamp(0.05, 1.32);
                   });
                 },
                 child: CustomPaint(
@@ -85,34 +86,56 @@ class _AI3DViewerState extends State<AI3DViewer> {
                   ),
                 ),
               ),
-            if (widget.spec != null && widget.spec!.parts.isNotEmpty)
+            if (hasModel)
               Positioned(
-                left: 12,
-                bottom: 12,
+                top: 10,
+                left: 10,
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
-                    color: scheme.surface.withValues(alpha: .9),
-                    borderRadius: BorderRadius.circular(10),
-                    border:
-                        Border.all(color: scheme.outlineVariant.withValues(alpha: .6)),
+                    color: scheme.surface.withValues(alpha: .92),
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(color: scheme.outlineVariant.withValues(alpha: .6)),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.rotate_right, size: 14, color: scheme.primary),
-                      const SizedBox(width: 5),
-                      Text(
-                        'Arrastra para girar · ${widget.spec!.parts.length} piezas',
-                        style: const TextStyle(
-                            fontSize: 11, fontWeight: FontWeight.w600),
-                      ),
-                    ],
+                  child: Text(
+                    '${widget.spec!.widthCm} × ${widget.spec!.heightCm} × ${widget.spec!.depthCm} cm',
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                   ),
                 ),
               ),
-            if (widget.spec != null && widget.spec!.parts.isNotEmpty)
+            if (hasModel)
+              Positioned(
+                left: 10,
+                bottom: 10,
+                child: Wrap(
+                  spacing: 4,
+                  children: [
+                    _PresetPill(
+                      label: '3D',
+                      onTap: () => setState(() {
+                        _yaw = 0.62;
+                        _pitch = 0.34;
+                        _zoom = 1.0;
+                      }),
+                    ),
+                    _PresetPill(
+                      label: 'Frontal',
+                      onTap: () => setState(() {
+                        _yaw = 0;
+                        _pitch = 0.16;
+                      }),
+                    ),
+                    _PresetPill(
+                      label: 'Lateral',
+                      onTap: () => setState(() {
+                        _yaw = math.pi / 2;
+                        _pitch = 0.16;
+                      }),
+                    ),
+                  ],
+                ),
+              ),
+            if (hasModel)
               Positioned(
                 right: 10,
                 bottom: 10,
@@ -122,20 +145,45 @@ class _AI3DViewerState extends State<AI3DViewer> {
                       tooltip: 'Acercar',
                       icon: const Icon(Icons.add, size: 18),
                       onPressed: () =>
-                          setState(() => _zoom = (_zoom + 0.15).clamp(0.5, 2.2)),
+                          setState(() => _zoom = (_zoom + 0.15).clamp(0.55, 2.2)),
                     ),
                     const SizedBox(height: 6),
                     IconButton.filledTonal(
                       tooltip: 'Alejar',
                       icon: const Icon(Icons.remove, size: 18),
                       onPressed: () =>
-                          setState(() => _zoom = (_zoom - 0.15).clamp(0.5, 2.2)),
+                          setState(() => _zoom = (_zoom - 0.15).clamp(0.55, 2.2)),
                     ),
                   ],
                 ),
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _PresetPill extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+
+  const _PresetPill({required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        decoration: BoxDecoration(
+          color: scheme.surface.withValues(alpha: .9),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: scheme.outlineVariant.withValues(alpha: .6)),
+        ),
+        child: Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
       ),
     );
   }
@@ -170,43 +218,78 @@ class _AI3DPainter extends CustomPainter {
     required this.dark,
   });
 
-  _Vec3 _rotate(_Vec3 p) {
+  _Vec3 _rotateCamera(_Vec3 p) {
     final cy = math.cos(yaw);
     final sy = math.sin(yaw);
-    final x1 = p.x * cy + p.z * sy;
-    final z1 = -p.x * sy + p.z * cy;
     final cp = math.cos(pitch);
     final sp = math.sin(pitch);
+
+    final x1 = p.x * cy - p.z * sy;
+    final z1 = p.x * sy + p.z * cy;
     final y2 = p.y * cp - z1 * sp;
-    final z2 = p.y * sp + z1 * cp;
+    final z2 = -z1 * cp - p.y * sp;
     return _Vec3(x1, y2, z2);
   }
 
-  Offset _project(_Vec3 p, Size size, double scale) {
-    const fov = 3.2;
-    final perspective = fov / (fov + p.z + 1.4);
+  _Vec3 _rotateLocal(_Vec3 p, List<double> rot) {
+    var x = p.x;
+    var y = p.y;
+    var z = p.z;
+    final rx = rot.isNotEmpty ? rot[0] : 0.0;
+    final ry = rot.length > 1 ? rot[1] : 0.0;
+    final rz = rot.length > 2 ? rot[2] : 0.0;
+
+    if (rz != 0) {
+      final c = math.cos(rz), s = math.sin(rz);
+      final nx = x * c - y * s;
+      final ny = x * s + y * c;
+      x = nx;
+      y = ny;
+    }
+    if (rx != 0) {
+      final c = math.cos(rx), s = math.sin(rx);
+      final ny = y * c - z * s;
+      final nz = y * s + z * c;
+      y = ny;
+      z = nz;
+    }
+    if (ry != 0) {
+      final c = math.cos(ry), s = math.sin(ry);
+      final nx = x * c - z * s;
+      final nz = x * s + z * c;
+      x = nx;
+      z = nz;
+    }
+    return _Vec3(x, y, z);
+  }
+
+  Offset _project(_Vec3 cam, Size size, double scale) {
+    final perspective = 1.0 / math.max(0.35, 1.0 + cam.z * 0.075);
     return Offset(
-      size.width / 2 + p.x * scale * perspective,
-      size.height * 0.66 - p.y * scale * perspective + p.z * scale * 0.12,
+      size.width * 0.5 + cam.x * scale * perspective,
+      size.height * 0.66 - cam.y * scale * perspective,
     );
   }
 
   @override
   void paint(Canvas canvas, Size size) {
-    final scale = math.min(size.width, size.height) * 0.46 * zoom;
-    const light = _Vec3(-0.45, 0.82, 0.36);
+    final maxSpan = math.max(
+      1.2,
+      math.max(spec.widthCm, math.max(spec.heightCm, spec.depthCm)) / 100.0,
+    );
+    final scale = (math.min(size.width, size.height) * 0.44 * zoom) / maxSpan;
+    const light = _Vec3(0.45, 0.82, 0.36);
 
     final gridPaint = Paint()
-      ..color = (dark ? Colors.white : AppColors.brandDark)
-          .withValues(alpha: .12)
+      ..color = (dark ? Colors.white : AppColors.brandDark).withValues(alpha: .12)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
     for (var i = -2; i <= 2; i++) {
-      final a = _project(_rotate(_Vec3(i * 0.5, 0, -1.2)), size, scale);
-      final b = _project(_rotate(_Vec3(i * 0.5, 0, 1.2)), size, scale);
+      final a = _project(_rotateCamera(_Vec3(i * 0.5, 0, -1.2)), size, scale);
+      final b = _project(_rotateCamera(_Vec3(i * 0.5, 0, 1.2)), size, scale);
       canvas.drawLine(a, b, gridPaint);
-      final c = _project(_rotate(_Vec3(-1.2, 0, i * 0.5)), size, scale);
-      final d = _project(_rotate(_Vec3(1.2, 0, i * 0.5)), size, scale);
+      final c = _project(_rotateCamera(_Vec3(-1.2, 0, i * 0.5)), size, scale);
+      final d = _project(_rotateCamera(_Vec3(1.2, 0, i * 0.5)), size, scale);
       canvas.drawLine(c, d, gridPaint);
     }
 
@@ -230,20 +313,29 @@ class _AI3DPainter extends CustomPainter {
         _Vec3(w, h, d),
         _Vec3(-w, h, d),
       ];
-      final world = local
-          .map((p) => _Vec3(p.x + cx, p.y + cy, p.z + cz))
-          .toList();
-      final rotated = world.map(_rotate).toList();
+      final rotated = local.map((p) {
+        final r = _rotateLocal(p, part.rotation);
+        return _rotateCamera(_Vec3(r.x + cx, r.y + cy, r.z + cz));
+      }).toList();
+      final projected = rotated.map((c) => _project(c, size, scale)).toList();
 
+      // Strictly outward CCW faces
       const quads = <List<int>>[
         [4, 5, 6, 7],
         [1, 0, 3, 2],
-        [0, 4, 7, 3],
         [5, 1, 2, 6],
-        [3, 7, 6, 2],
+        [0, 4, 7, 3],
+        [7, 6, 2, 3],
         [0, 1, 5, 4],
       ];
       for (final q in quads) {
+        final p0 = projected[q[0]];
+        final p1 = projected[q[1]];
+        final p2 = projected[q[2]];
+        // Backface culling in screen space (only draw outward front faces)
+        final area2 = (p1.dx - p0.dx) * (p2.dy - p0.dy) - (p1.dy - p0.dy) * (p2.dx - p0.dx);
+        if (area2 >= 0.05) continue;
+
         final a = rotated[q[0]];
         final b = rotated[q[1]];
         final c = rotated[q[2]];
@@ -257,16 +349,16 @@ class _AI3DPainter extends CustomPainter {
         nx /= len;
         ny /= len;
         nz /= len;
-        final dot = nx * light.x + ny * light.y + nz * light.z;
-        final shade = 0.55 + 0.45 * dot.abs();
-        final depth = (rotated[q[0]].z +
-                rotated[q[1]].z +
-                rotated[q[2]].z +
-                rotated[q[3]].z) /
-            4;
+        final dot = (nx * light.x + ny * light.y + nz * light.z).clamp(0.0, 1.0);
+        final shade = 0.62 + 0.44 * dot;
+        final avgD = (rotated[q[0]].z + rotated[q[1]].z + rotated[q[2]].z + rotated[q[3]].z) / 4;
+        final maxD = math.max(
+          math.max(rotated[q[0]].z, rotated[q[1]].z),
+          math.max(rotated[q[2]].z, rotated[q[3]].z),
+        );
         faces.add(_Face(
-          q.map((i) => _project(rotated[i], size, scale)).toList(),
-          depth,
+          q.map((i) => projected[i]).toList(),
+          avgD * 0.78 + maxD * 0.22,
           baseColor,
           shade,
         ));
@@ -275,7 +367,7 @@ class _AI3DPainter extends CustomPainter {
 
     faces.sort((a, b) => b.depth.compareTo(a.depth));
     final stroke = Paint()
-      ..color = dark ? Colors.black.withValues(alpha: .35) : Colors.black.withValues(alpha: .12)
+      ..color = dark ? Colors.black.withValues(alpha: .3) : Colors.black.withValues(alpha: .1)
       ..style = PaintingStyle.stroke
       ..strokeWidth = .7;
 

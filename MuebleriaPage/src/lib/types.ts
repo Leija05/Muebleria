@@ -32,6 +32,12 @@ export interface CustomerRecord {
   id_checked: boolean;
   credit_approved: boolean;
   credit_limit: number;
+  rfc?: string | null;
+  razon_social?: string | null;
+  regimen_fiscal?: string | null;
+  codigo_postal?: string | null;
+  uso_cfdi?: string | null;
+  email?: string | null;
   created_at?: string;
 }
 
@@ -50,6 +56,7 @@ export interface ProductRecord {
   material?: string | null;
   color_hex?: string | null;
   image_url?: string | null;
+  spec_3d?: FurnitureSpec3D | null;
   zone?: string | null;
   cost?: number;
   price_cash: number;
@@ -79,6 +86,10 @@ export interface SupplierRecord {
   name: string;
   phone?: string | null;
   contact?: string | null;
+  rfc?: string | null;
+  credit_days?: number;
+  category?: string | null;
+  bank_info?: string | null;
 }
 
 export interface PurchaseItem {
@@ -86,6 +97,15 @@ export interface PurchaseItem {
   name: string;
   qty: number;
   cost: number;
+}
+
+export interface PurchasePaymentEntry {
+  amount: number;
+  method: PaymentMethod;
+  reference?: string | null;
+  day: string;
+  user_id?: number;
+  created_at?: string;
 }
 
 export interface PurchaseRecord {
@@ -97,6 +117,10 @@ export interface PurchaseRecord {
   status: 'pedida' | 'recibida' | 'parcial' | 'cancelada';
   total: number;
   paid: number;
+  invoice_ref?: string | null;
+  due_date?: string | null;
+  notes?: string | null;
+  payment_history?: PurchasePaymentEntry[];
   expected_date?: string | null;
   created_at: string;
 }
@@ -188,10 +212,64 @@ export interface SaleSummary {
   created_at: string;
 }
 
+export interface CollectionNoteRecord {
+  note: string;
+  promised_date?: string | null;
+  promised_amount?: number | null;
+  user_id: number;
+  user_name?: string;
+  day: string;
+  created_at: string;
+}
+
+export interface InvoiceItemRecord {
+  clave_prod_serv: string;
+  clave_unidad: string;
+  sku: string;
+  descripcion: string;
+  cantidad: number;
+  valor_unitario: number;
+  importe: number;
+}
+
+export interface InvoiceRecord {
+  id: number;
+  sale_id: number;
+  customer_id: number;
+  customer_name?: string;
+  serie: string;
+  emisor_rfc: string;
+  emisor_nombre: string;
+  emisor_regimen: string;
+  lugar_expedicion: string;
+  receptor_rfc: string;
+  receptor_nombre: string;
+  receptor_regimen: string;
+  receptor_cp: string;
+  uso_cfdi: string;
+  email?: string;
+  forma_pago: string;
+  metodo_pago: 'PUE' | 'PPD';
+  moneda: string;
+  subtotal: number;
+  iva: number;
+  total: number;
+  clave_prod_serv: string;
+  status: 'borrador_cfdi' | 'timbrada' | 'cancelada';
+  uuid?: string | null;
+  items: InvoiceItemRecord[];
+  day: string;
+  created_at: string;
+}
+
 export interface SaleDetail extends SaleSummary {
   customerData?: CustomerRecord | null;
   deliveries: SaleDeliverySummary[];
   payments: SalePaymentRecord[];
+  collection_notes?: CollectionNoteRecord[];
+  invoices?: InvoiceRecord[];
+  invoice_id?: number;
+  invoice_status?: string;
   cancel_reason?: string;
 }
 
@@ -235,11 +313,18 @@ export interface CashIncomeRow {
 export interface CashExpenseRow {
   id: number;
   concept: string;
+  category?: string;
   method: PaymentMethod;
   amount: number;
   user_id?: number;
   day?: string;
   created_at?: string;
+}
+
+export interface CashMethodBucket {
+  income: number;
+  expense: number;
+  net: number;
 }
 
 export interface CashClosingRecord {
@@ -255,6 +340,11 @@ export interface CashDayResponse {
   day: string;
   income: CashIncomeRow[];
   expenses: CashExpenseRow[];
+  totals_by_method?: {
+    efectivo: CashMethodBucket;
+    tarjeta: CashMethodBucket;
+    transferencia: CashMethodBucket;
+  };
   expected: number;
   closing: CashClosingRecord | null;
 }
@@ -286,6 +376,7 @@ export interface DashboardResponse {
   receivable: number;
   overdue: number;
   payable: number;
+  net_flow_cpp_cps?: number;
   inventory_value: number;
   low_stock: ProductRecord[];
   by_seller: DashboardSellerStat[];
@@ -299,6 +390,10 @@ export interface BusinessSettings {
   city: string;
   phone: string;
   rfc?: string;
+  regimen_fiscal?: string;
+  cp_expedicion?: string;
+  iva_pct?: number;
+  pac_provider?: string;
   lateInterest: string;
   creditTerms: string;
   warranty: string;
@@ -307,7 +402,7 @@ export interface BusinessSettings {
   quote_valid_days: number;
   brand_color: string;
   whatsapp_prefix: string;
-  ai_provider?: 'gemini' | 'openai' | string;
+  ai_provider?: string;
   ai_model?: string;
   ai_api_key?: string;
   has_ai_api_key?: boolean;
@@ -337,6 +432,8 @@ export interface FurnitureSpec3D {
     legStyle?: string;
     armStyle?: string;
     backStyle?: string;
+    tuftCols?: number;
+    tuftRows?: number;
   };
   confidence: number;
   description: string;
@@ -357,6 +454,8 @@ export interface CustomerSummaryResponse {
   available_credit: number;
   overdue_total: number;
   total_spent: number;
+  credit_score?: number;
+  utilization_pct?: number;
   sales: SaleSummary[];
 }
 

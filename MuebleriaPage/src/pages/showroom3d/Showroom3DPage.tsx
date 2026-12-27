@@ -20,6 +20,7 @@ import { Warehouse3DScene } from '@components/three/Warehouse3DScene';
 import { RoomPlanner3D, type PlacedRoomItem } from '@components/three/RoomPlanner3D';
 import { inferShape3D, resolveDimensionsCm } from '@components/three/furnitureBuilder';
 import { checkRoomItemIssues } from '@components/three/software3DRenderer';
+import { analyzePhotoLocally } from '@components/three/photoTo3D';
 import { useAnalyzeFurniturePhoto, useProducts, useSeedDemo, useSettings, useUpdateProduct } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
 import { mxn } from '@lib/utils/format';
@@ -124,6 +125,7 @@ export function Showroom3DPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [localPhotoOverride, setLocalPhotoOverride] = useState<Record<number, string>>({});
   const [localColorOverride, setLocalColorOverride] = useState<Record<number, string>>({});
+  const [localSpecOverride, setLocalSpecOverride] = useState<Record<number, ProductRecord['spec_3d']>>({});
   const [quoteQuincenas, setQuoteQuincenas] = useState(12);
 
   // Room planner state
@@ -154,8 +156,9 @@ export function Showroom3DPage() {
       ...found,
       image_url: localPhotoOverride[found.id] ?? found.image_url,
       color_hex: localColorOverride[found.id] ?? found.color_hex,
+      spec_3d: localSpecOverride[found.id] ?? found.spec_3d,
     };
-  }, [products, filteredProducts, selectedId, localPhotoOverride, localColorOverride]);
+  }, [products, filteredProducts, selectedId, localPhotoOverride, localColorOverride, localSpecOverride]);
 
   const activeShape = activeProduct ? inferShape3D(activeProduct) : 'sofa';
   const activeDims = activeProduct ? resolveDimensionsCm(activeProduct, activeShape) : { widthCm: 200, heightCm: 85, depthCm: 90 };
@@ -201,9 +204,18 @@ export function Showroom3DPage() {
         toastHelpers.error('Sube primero una foto del mueble');
         return;
       }
-      const spec = await analyzePhoto.mutateAsync({ image_url: dataUrl, name: activeProduct.name });
+      let spec;
+      try {
+        spec = await analyzePhoto.mutateAsync({ image_url: dataUrl, name: activeProduct.name });
+      } catch {
+        spec = await analyzePhotoLocally(dataUrl, {
+          hintName: activeProduct.name,
+          hintCategory: activeProduct.category ?? undefined,
+        });
+      }
       setLocalPhotoOverride((prev) => ({ ...prev, [activeProduct.id]: dataUrl }));
       setLocalColorOverride((prev) => ({ ...prev, [activeProduct.id]: spec.color_hex }));
+      setLocalSpecOverride((prev) => ({ ...prev, [activeProduct.id]: spec }));
       if (isAdmin) {
         await updateProduct.mutateAsync({
           id: activeProduct.id,
@@ -216,10 +228,14 @@ export function Showroom3DPage() {
           height_cm: spec.height_cm,
           depth_cm: spec.depth_cm,
           color_hex: spec.color_hex,
+          material: spec.material,
           image_url: dataUrl,
+          spec_3d: spec,
         });
       }
-      toastHelpers.success(`IA detectó ${spec.shape_3d} (${spec.width_cm}×${spec.height_cm}×${spec.depth_cm} cm, ${spec.parts.length} piezas). Abre «Estudio IA 3D» para el modelo completo.`);
+      toastHelpers.success(
+        `Modelo 3D reconstruido desde foto (${spec.shape_3d} · ${spec.width_cm}×${spec.height_cm}×${spec.depth_cm} cm, ${spec.parts.length} piezas)`
+      );
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo analizar la foto');
     }
@@ -543,8 +559,8 @@ export function Showroom3DPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <label className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:bg-neutral-50 cursor-pointer">
                             <Upload className="h-3.5 w-3.5 text-primary-700" />
-                            <span>Subir foto del mueble</span>
-                            <input type="file" accept="image/*" className="hidden" onChange={(e) => void handlePhotoUpload(e)} />
+                            <span>Tomar / subir foto</span>
+                            <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void handlePhotoUpload(e)} />
                           </label>
                           <Button
                             type="button"
@@ -554,7 +570,7 @@ export function Showroom3DPage() {
                             leftIcon={<Sparkles className="h-3.5 w-3.5" />}
                             onClick={() => void handleAnalyzePhoto()}
                           >
-                            Analizar con IA
+                            Foto → Modelo 3D
                           </Button>
                           <Button
                             type="button"

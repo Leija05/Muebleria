@@ -4,7 +4,7 @@ export { Furniture3DViewerEnhanced } from './Furniture3DViewerEnhanced';
 export { Warehouse3DScene } from './Warehouse3DScene';
 export { RoomPlanner3D } from './RoomPlanner3D';
 
-// Core Engine (Original) - 8 basic furniture types
+// Core Engine & Z-Buffer HD Rasterizer
 export type { FurnitureDimensions as FurnitureDimensionsBase } from './furnitureBuilder';
 export {
   inferShape3D as inferShape3DBase,
@@ -15,8 +15,10 @@ export {
 } from './furnitureBuilder';
 export * from './proceduralTextures';
 export * from './software3DRenderer';
+export * from './zbuffer3DRenderer';
+export * from './photoTo3D';
 
-// Enhanced Engine (New - Advanced Features) - 35+ furniture types
+// Enhanced Engine Helpers
 export * from './furnitureBuilderEnhanced';
 export * from './proceduralTexturesEnhanced';
 export * from './software3DRendererEnhanced';

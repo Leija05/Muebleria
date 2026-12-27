@@ -17,6 +17,7 @@ import { PageHeader } from '@components/layout';
 import {
   useCreatePurchase,
   useCreateSupplier,
+  useDashboardStats,
   usePaySupplier,
   useProducts,
   usePurchases,
@@ -27,7 +28,7 @@ import { useAuth } from '@lib/auth';
 import { day, mxn } from '@lib/utils/format';
 import { PAYMENT_METHODS, type Role } from '@lib/utils/constants';
 import type { PurchaseRecord } from '@lib/types';
-import { Truck, DollarSign, Plus, Building2, Trash2, ClipboardList, CheckCircle2 } from 'lucide-react';
+import { Truck, DollarSign, Plus, Building2, Trash2, ClipboardList, CheckCircle2, Wallet } from 'lucide-react';
 
 const STATUS_BADGE: Record<string, { label: string; variant: 'success' | 'warning' | 'info' | 'error' }> = {
   recibida: { label: 'Recibida', variant: 'success' },
@@ -51,6 +52,7 @@ export function PurchasesPage() {
   const { data: purchases = [], isLoading } = usePurchases();
   const { data: suppliers = [] } = useSuppliers();
   const { data: products = [] } = useProducts();
+  const { data: dashStats } = useDashboardStats(isAdmin);
 
   const createSupplier = useCreateSupplier();
   const createPurchase = useCreatePurchase();
@@ -68,16 +70,30 @@ export function PurchasesPage() {
   const [itemCost, setItemCost] = useState('');
   const [supplierId, setSupplierId] = useState('');
   const [expectedDate, setExpectedDate] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [invoiceRef, setInvoiceRef] = useState('');
+  const [payFilter, setPayFilter] = useState<'all' | 'owed' | 'overdue'>('all');
 
-  const supplierForm = useForm<{ name: string; phone: string; contact: string }>();
-  const payForm = useForm<{ amount: number; method: string }>({ defaultValues: { method: 'transferencia' } });
+  const supplierForm = useForm<{ name: string; phone: string; contact: string; rfc: string; credit_days: number; category: string; bank_info: string }>();
+  const payForm = useForm<{ amount: number; method: string; reference: string }>({ defaultValues: { method: 'transferencia', reference: '' } });
+
+  const todayIso = new Date().toISOString().slice(0, 10);
 
   const stats = useMemo(() => {
     const pendingOrders = purchases.filter((p) => p.status === 'pedida').length;
     const totalPayable = purchases.reduce((sum, p) => sum + Math.max(0, p.total - p.paid), 0);
-    const receivedOrders = purchases.filter((p) => p.status === 'recibida').length;
-    return { pendingOrders, totalPayable, receivedOrders };
-  }, [purchases]);
+    const overduePayable = purchases
+      .filter((p) => p.paid < p.total && p.due_date && p.due_date < todayIso)
+      .reduce((sum, p) => sum + Math.max(0, p.total - p.paid), 0);
+    const totalReceivable = dashStats?.receivable ?? 0;
+    return { pendingOrders, totalPayable, overduePayable, totalReceivable, netCppCps: totalReceivable - totalPayable };
+  }, [purchases, dashStats, todayIso]);
+
+  const filteredPurchases = useMemo(() => {
+    if (payFilter === 'owed') return purchases.filter((p) => p.paid < p.total);
+    if (payFilter === 'overdue') return purchases.filter((p) => p.paid < p.total && Boolean(p.due_date && p.due_date < todayIso));
+    return purchases;
+  }, [purchases, payFilter, todayIso]);
 
   const handleAddOrderItem = () => {
     const prod = products.find((p) => String(p.id) === itemProductId);
@@ -94,7 +110,10 @@ export function PurchasesPage() {
 
   const handleCreateSupplier = supplierForm.handleSubmit(async (values) => {
     try {
-      const created = await createSupplier.mutateAsync(values);
+      const created = await createSupplier.mutateAsync({
+        ...values,
+        credit_days: values.credit_days ? Number(values.credit_days) : 0,
+      });
       toastHelpers.success('Proveedor registrado');
       supplierForm.reset();
       setSupplierId(String(created.id));
@@ -114,12 +133,16 @@ export function PurchasesPage() {
       await createPurchase.mutateAsync({
         supplier_id: Number(supplierId),
         expected_date: expectedDate || undefined,
+        due_date: dueDate || undefined,
+        invoice_ref: invoiceRef.trim() || undefined,
         items: orderItems.map(({ product_id, qty, cost }) => ({ product_id, qty, cost })),
       });
-      toastHelpers.success('Pedido a proveedor registrado');
+      toastHelpers.success('Pedido a proveedor registrado en CPP');
       setOrderItems([]);
       setSupplierId('');
       setExpectedDate('');
+      setDueDate('');
+      setInvoiceRef('');
       setShowOrderModal(false);
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo guardar el pedido');
@@ -144,8 +167,9 @@ export function PurchasesPage() {
         id: payTarget.id,
         amount: Number(values.amount),
         method: values.method,
+        reference: values.reference.trim() || undefined,
       });
-      toastHelpers.success('Pago a proveedor registrado');
+      toastHelpers.success('Abono a proveedor registrado y reflejado en Caja');
       setPayTarget(null);
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo registrar el pago');
@@ -154,13 +178,34 @@ export function PurchasesPage() {
 
   const columns: Column<PurchaseRecord>[] = [
     { key: 'id', header: '#', cell: (r) => <span className="font-mono font-semibold">#{r.id}</span> },
-    { key: 'supplier', header: 'Proveedor', cell: (r) => <span className="font-medium">{r.supplier ?? '—'}</span> },
+    {
+      key: 'supplier',
+      header: 'Proveedor',
+      cell: (r) => (
+        <div>
+          <p className="font-medium">{r.supplier ?? '—'}</p>
+          {r.invoice_ref && <p className="text-[11px] font-mono text-neutral-500">Fact. {r.invoice_ref}</p>}
+        </div>
+      ),
+    },
     { key: 'detail', header: 'Productos', cell: (r) => <span className="text-xs">{r.detail}</span> },
-    { key: 'expected_date', header: 'Llega', cell: (r) => (r.expected_date ? day(r.expected_date) : '—') },
+    {
+      key: 'due_date',
+      header: 'Vencimiento CPP',
+      cell: (r) => {
+        if (!r.due_date) return r.expected_date ? day(r.expected_date) : '—';
+        const isOverdue = r.paid < r.total && r.due_date < todayIso;
+        return (
+          <span className={isOverdue ? 'text-xs font-bold text-error-DEFAULT' : 'text-xs text-neutral-600 dark:text-neutral-400'}>
+            {day(r.due_date)} {isOverdue ? '(Vencida)' : ''}
+          </span>
+        );
+      },
+    },
     { key: 'total', header: 'Total', align: 'right', cell: (r) => <span className="tabular-nums font-medium">{mxn(r.total)}</span> },
     {
       key: 'owed',
-      header: 'Se debe',
+      header: 'Saldo CPP',
       align: 'right',
       cell: (r) => {
         const owed = Math.max(0, r.total - r.paid);
@@ -198,7 +243,7 @@ export function PurchasesPage() {
               leftIcon={<DollarSign className="h-3.5 w-3.5" />}
               onClick={() => {
                 setPayTarget(r);
-                payForm.reset({ amount: r.total - r.paid, method: 'transferencia' });
+                payForm.reset({ amount: r.total - r.paid, method: 'transferencia', reference: '' });
               }}
             >
               Pagar
@@ -212,8 +257,8 @@ export function PurchasesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Compras y proveedores"
-        description="Pedidos a fábrica, recepción en bodega y pagos a proveedores"
+        title="Proveedores · CPP & CPS"
+        description="Cuentas por Pagar (CPP), pedidos a fábrica, vencimientos y balance contra Cuentas por Cobrar (CPS)"
         actions={
           isAdmin && (
             <div className="flex flex-wrap gap-2">
@@ -228,17 +273,36 @@ export function PurchasesPage() {
         }
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiCard label="CPP · Saldo a proveedores" value={mxn(stats.totalPayable)} subtitle={stats.overduePayable > 0 ? `${mxn(stats.overduePayable)} vencido` : 'Al corriente'} icon={DollarSign} tone={stats.overduePayable > 0 ? 'error' : stats.totalPayable > 0 ? 'warning' : 'success'} loading={isLoading} />
+        <KpiCard label="CPS · Por cobrar clientes" value={mxn(stats.totalReceivable)} subtitle="Cartera activa" icon={Wallet} tone="info" loading={isLoading} />
+        <KpiCard label="Balance neto (CPS − CPP)" value={mxn(stats.netCppCps)} subtitle={stats.netCppCps >= 0 ? 'Liquidez positiva' : 'Compromiso neto'} icon={CheckCircle2} tone={stats.netCppCps >= 0 ? 'success' : 'warning'} loading={isLoading} />
         <KpiCard label="Pedidos por recibir" value={stats.pendingOrders} icon={ClipboardList} tone={stats.pendingOrders > 0 ? 'info' : 'neutral'} loading={isLoading} />
-        <KpiCard label="Saldo por pagar" value={mxn(stats.totalPayable)} icon={DollarSign} tone={stats.totalPayable > 0 ? 'warning' : 'success'} loading={isLoading} />
-        <KpiCard label="Compras recibidas" value={stats.receivedOrders} icon={CheckCircle2} tone="success" loading={isLoading} />
       </div>
 
       <Card>
         <CardContent>
+          <div className="flex flex-wrap items-center gap-2 mb-4">
+            {[
+              { k: 'all' as const, label: `Todas (${purchases.length})` },
+              { k: 'owed' as const, label: 'Pendientes de pago (CPP)' },
+              { k: 'overdue' as const, label: 'CPP Vencidas' },
+            ].map((f) => (
+              <Button
+                key={f.k}
+                type="button"
+                size="xs"
+                variant={payFilter === f.k ? 'primary' : 'outline'}
+                onClick={() => setPayFilter(f.k)}
+              >
+                {f.label}
+              </Button>
+            ))}
+          </div>
+
           <Table
             columns={columns}
-            data={purchases}
+            data={filteredPurchases}
             keyExtractor={(r) => String(r.id)}
             loading={isLoading}
             sortable
@@ -248,11 +312,21 @@ export function PurchasesPage() {
       </Card>
 
       {/* Modal nuevo proveedor */}
-      <Modal isOpen={showSupplierModal} onClose={() => setShowSupplierModal(false)} title="Nuevo proveedor" size="sm">
+      <Modal isOpen={showSupplierModal} onClose={() => setShowSupplierModal(false)} title="Nuevo proveedor" size="md">
         <form onSubmit={(e) => void handleCreateSupplier(e)} className="space-y-4">
-          <FormField control={supplierForm.control} name="name" label="Nombre / Razón social" required />
-          <FormField control={supplierForm.control} name="phone" label="Teléfono" type="tel" />
-          <FormField control={supplierForm.control} name="contact" label="Persona de contacto" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormField control={supplierForm.control} name="name" label="Nombre / Razón social" required />
+            <FormField control={supplierForm.control} name="rfc" label="RFC (opcional)" placeholder="XAXX010101000" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <FormField control={supplierForm.control} name="phone" label="Teléfono" type="tel" />
+            <FormField control={supplierForm.control} name="contact" label="Persona de contacto" />
+            <FormField control={supplierForm.control} name="credit_days" label="Días de crédito CPP" type="number" min={0} />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormField control={supplierForm.control} name="category" label="Línea / Giro" placeholder="Salas, Maderas, Colchones" />
+            <FormField control={supplierForm.control} name="bank_info" label="CLABE / Banco para transferencias" />
+          </div>
           <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
             <Button type="button" variant="secondary" onClick={() => setShowSupplierModal(false)}>Cancelar</Button>
             <Button type="submit" loading={createSupplier.isPending}>Guardar proveedor</Button>
@@ -261,10 +335,10 @@ export function PurchasesPage() {
       </Modal>
 
       {/* Modal nuevo pedido */}
-      <Modal isOpen={showOrderModal} onClose={() => setShowOrderModal(false)} title="Nuevo pedido a proveedor" size="lg">
+      <Modal isOpen={showOrderModal} onClose={() => setShowOrderModal(false)} title="Nuevo pedido a proveedor (CPP)" size="lg">
         <form onSubmit={(e) => void handleCreateOrder(e)} className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="lg:col-span-2">
               <label htmlFor="order-supplier" className="block text-sm font-medium mb-1">Proveedor *</label>
               <select
                 id="order-supplier"
@@ -275,12 +349,14 @@ export function PurchasesPage() {
               >
                 <option value="">Selecciona proveedor...</option>
                 {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
+                  <option key={s.id} value={s.id}>
+                    {s.name}{s.credit_days ? ` (${s.credit_days}d crédito)` : ''}
+                  </option>
                 ))}
               </select>
             </div>
             <div>
-              <label htmlFor="order-expected" className="block text-sm font-medium mb-1">Fecha estimada de llegada</label>
+              <label htmlFor="order-expected" className="block text-sm font-medium mb-1">Fecha llegada</label>
               <input
                 id="order-expected"
                 type="date"
@@ -289,6 +365,26 @@ export function PurchasesPage() {
                 className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
               />
             </div>
+            <div>
+              <label htmlFor="order-due" className="block text-sm font-medium mb-1">Vencimiento CPP</label>
+              <input
+                id="order-due"
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+              />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="order-invoice-ref" className="block text-xs font-medium text-neutral-500 mb-1">Folio de factura o remisión del proveedor (opcional)</label>
+            <input
+              id="order-invoice-ref"
+              value={invoiceRef}
+              onChange={(e) => setInvoiceRef(e.target.value)}
+              placeholder="Ej. FAC-PROV-4821"
+              className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+            />
           </div>
 
           <div className="p-3.5 rounded-xl bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-800 space-y-3">
@@ -399,6 +495,7 @@ export function PurchasesPage() {
             type="select"
             options={PAYMENT_METHODS.map((m) => ({ value: m.value, label: m.label }))}
           />
+          <FormField control={payForm.control} name="reference" label="Referencia / Folio transferencia (opcional)" placeholder="Ej. SPEI-99201" />
           <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
             <Button type="button" variant="secondary" onClick={() => setPayTarget(null)}>Cancelar</Button>
             <Button type="submit" loading={paySupplier.isPending}>Registrar pago</Button>

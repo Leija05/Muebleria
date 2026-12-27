@@ -45,12 +45,15 @@ export function RoomPlanner3D({
     const container = mountRef.current;
     if (!container) return;
 
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const width = container.clientWidth || 720;
     const height = container.clientHeight || 470;
 
     const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    canvas.dataset.cw = String(width);
+    canvas.dataset.ch = String(height);
     canvas.style.width = '100%';
     canvas.style.height = '100%';
     canvas.style.display = 'block';
@@ -161,8 +164,13 @@ export function RoomPlanner3D({
     canvas.addEventListener('wheel', onWheel, { passive: false });
 
     const resizeObserver = new ResizeObserver(() => {
-      canvas.width = container.clientWidth || 720;
-      canvas.height = container.clientHeight || 470;
+      const nextDpr = Math.min(2, window.devicePixelRatio || 1);
+      const cw = container.clientWidth || 720;
+      const ch = container.clientHeight || 470;
+      canvas.width = Math.round(cw * nextDpr);
+      canvas.height = Math.round(ch * nextDpr);
+      canvas.dataset.cw = String(cw);
+      canvas.dataset.ch = String(ch);
       frameInfo = draw();
     });
     resizeObserver.observe(container);

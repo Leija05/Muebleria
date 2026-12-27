@@ -18,6 +18,7 @@ import {
   useCreateCustomer,
   useCreateQuote,
   useCreateSale,
+  useCustomerSummary,
   useCustomers,
   useProducts,
 } from '@hooks/useApi';
@@ -132,6 +133,7 @@ export function NewSalePage() {
     () => customers.find((c) => String(c.id) === customerId) ?? null,
     [customers, customerId]
   );
+  const { data: customerCreditSummary } = useCustomerSummary(selectedCustomer?.id ?? null);
 
   const cashSubtotal = useMemo(
     () => cart.reduce((sum, item) => sum + item.product.price_cash * item.qty, 0),
@@ -460,11 +462,16 @@ export function NewSalePage() {
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                     {selectedCustomer.credit_approved ? (
                       <Badge variant="success" size="sm" dot>
-                        Crédito aprobado · Límite {mxn(selectedCustomer.credit_limit)}
+                        Crédito aprobado · Disponible {mxn(customerCreditSummary?.available_credit ?? selectedCustomer.credit_limit)} / {mxn(selectedCustomer.credit_limit)}
                       </Badge>
                     ) : (
                       <Badge variant="neutral" size="sm" dot>
                         Crédito no aprobado (solo contado)
+                      </Badge>
+                    )}
+                    {customerCreditSummary && customerCreditSummary.overdue_total > 0 && (
+                      <Badge variant="error" size="sm">
+                        Atraso: {mxn(customerCreditSummary.overdue_total)}
                       </Badge>
                     )}
                     {selectedCustomer.neighborhood && (
@@ -571,6 +578,25 @@ export function NewSalePage() {
 
               {isCredit && (
                 <div className="p-4 rounded-xl bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-800 space-y-4">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-neutral-500 mr-1">Planes rápidos:</span>
+                    {[6, 12, 18, 24].map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => setNumPayments(q)}
+                        className={cn(
+                          'px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors',
+                          numPayments === q
+                            ? 'bg-primary-700 text-white border-primary-700'
+                            : 'bg-white dark:bg-neutral-900 border-neutral-300 dark:border-neutral-700 text-neutral-600'
+                        )}
+                      >
+                        {q} pagos
+                      </button>
+                    ))}
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
                       <label htmlFor="sale-down" className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">

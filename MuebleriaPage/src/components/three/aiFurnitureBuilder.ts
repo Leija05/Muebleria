@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import type { AIPart3D, FurnitureSpec3D } from '../../lib/types';
 
 function partMaterial(part: AIPart3D, colorHex?: string): THREE.Material {
-  const color = new THREE.Color(part.color_hex || colorHex || '#c8b8a2');
+  const color = new THREE.Color(part.color_hex || (colorHex ?? '#c8b8a2'));
   switch (part.material) {
     case 'metal':
       return new THREE.MeshStandardMaterial({
@@ -67,11 +67,11 @@ export function buildAIFurnitureGroup(spec: FurnitureSpec3D): THREE.Group {
   for (const part of parts) {
     const mesh = new THREE.Mesh(partGeometry(part), partMaterial(part, spec.color_hex));
     mesh.position.set(part.position[0] ?? 0, part.position[1] ?? 0.2, part.position[2] ?? 0);
-    const rot = part.rotation || [0, 0, 0];
+    const rot = part.rotation ?? [0, 0, 0];
     mesh.rotation.set(rot[0] ?? 0, rot[1] ?? 0, rot[2] ?? 0);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    mesh.name = part.label || 'Pieza';
+    mesh.name = part.label ?? 'Pieza';
     group.add(mesh);
   }
   return group;

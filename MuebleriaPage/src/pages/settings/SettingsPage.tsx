@@ -24,6 +24,7 @@ export function SettingsPage() {
     try {
       await updateSettings.mutateAsync({
         ...values,
+        iva_pct: Number(values.iva_pct ?? 16),
         seller_max_discount_pct: Number(values.seller_max_discount_pct ?? 10),
         quote_valid_days: Number(values.quote_valid_days ?? 15),
       });
@@ -81,7 +82,24 @@ export function SettingsPage() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <FormField control={form.control} name="phone" label="Teléfono" required />
                 <FormField control={form.control} name="city" label="Ciudad y Estado" required />
-                <FormField control={form.control} name="rfc" label="RFC (opcional)" />
+                <FormField control={form.control} name="rfc" label="RFC Emisor (SAT)" placeholder="XAXX010101000" />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                <FormField control={form.control} name="regimen_fiscal" label="Régimen Fiscal SAT" placeholder="601" />
+                <FormField control={form.control} name="cp_expedicion" label="CP Expedición" placeholder="88000" />
+                <FormField control={form.control} name="iva_pct" label="IVA (%)" type="number" min={0} max={25} />
+                <FormField
+                  control={form.control}
+                  name="pac_provider"
+                  label="Conector PAC (CFDI)"
+                  type="select"
+                  options={[
+                    { value: 'sandbox', label: 'Pre-CFDI / Pruebas' },
+                    { value: 'facturama', label: 'Facturama' },
+                    { value: 'finkok', label: 'Finkok' },
+                    { value: 'sw_sapien', label: 'SW Sapien' },
+                  ]}
+                />
               </div>
               <FormField control={form.control} name="address" label="Domicilio completo" required />
             </CardContent>

@@ -59,8 +59,11 @@ r.post('/deliveries/:id/status', allow('repartidor', 'bodega'), h((req) => tx(as
   if (status === 'entregada') {
     set.received_by = text(b.received_by, 'quién recibe');
     set.signature = opt(b.signature);
+    set.delivery_photo = opt(b.delivery_photo);
+    set.gps_coords = opt(b.gps_coords);
     set.delivered_at = new Date();
     set.paid_reported = b.paid === true;
+    set.reported_method = b.paid === true ? method(b.paid_method || 'efectivo') : null;
     set.reported_amount = b.paid === true && b.paid_amount ? num(b.paid_amount, 'monto', { min: 0.01 }) : null;
     for (const x of d.items) {
       await moveStock(x.product_id, -x.qty, 'entrega', `Folio ${d.sale_id}`, req.user.id, session);
@@ -79,6 +82,7 @@ r.get('/pending-payments', allow('cobrador'), h(async () => {
   const customers = await lookup('customers', [...sales.values()].map((s) => s.customer_id));
   const users = await lookup('users', rows.map((d) => d.driver_id));
   return rows.map((d) => ({ id: d.id, sale_id: d.sale_id, delivered_at: d.delivered_at, reported_amount: d.reported_amount,
+    reported_method: d.reported_method || 'efectivo',
     driver: users.get(d.driver_id)?.name, customer: customers.get(sales.get(d.sale_id)?.customer_id)?.name }));
 }));
 const attend = async (id, set, session) => {
@@ -104,13 +108,38 @@ async function cashDay(day = today()) {
     user_name: users.get(p.user_id)?.name }));
   const expenses = await find('expenses', { day });
   const cash = (list) => cents(total(list.filter((x) => x.method === 'efectivo'), 'amount'));
+  const sumByMethod = (list, m) => cents(total(list.filter((x) => x.method === m), 'amount'));
+  const totals_by_method = {
+    efectivo: {
+      income: money(sumByMethod(income, 'efectivo')),
+      expense: money(sumByMethod(expenses, 'efectivo')),
+      net: money(sumByMethod(income, 'efectivo') - sumByMethod(expenses, 'efectivo')),
+    },
+    tarjeta: {
+      income: money(sumByMethod(income, 'tarjeta')),
+      expense: money(sumByMethod(expenses, 'tarjeta')),
+      net: money(sumByMethod(income, 'tarjeta') - sumByMethod(expenses, 'tarjeta')),
+    },
+    transferencia: {
+      income: money(sumByMethod(income, 'transferencia')),
+      expense: money(sumByMethod(expenses, 'transferencia')),
+      net: money(sumByMethod(income, 'transferencia') - sumByMethod(expenses, 'transferencia')),
+    },
+  };
   const [closing] = await find('closings', { day });
-  return { day, income, expenses, expected: money(cash(income) - cash(expenses)), closing: closing || null };
+  return { day, income, expenses, totals_by_method, expected: money(cash(income) - cash(expenses)), closing: closing || null };
 }
 r.get('/cash', allow(), h((req) => cashDay(req.query.date ? String(req.query.date) : undefined)));
 r.post('/expenses', allow(), h(async (req) => {
-  await insert('expenses', { concept: text(req.body.concept, 'concepto'), amount: num(req.body.amount, 'monto', { min: 0.01 }),
-    method: method(req.body.method), user_id: req.user.id, day: today(), created_at: new Date() });
+  await insert('expenses', {
+    concept: text(req.body.concept, 'concepto'),
+    category: opt(req.body.category) || 'General',
+    amount: num(req.body.amount, 'monto', { min: 0.01 }),
+    method: method(req.body.method),
+    user_id: req.user.id,
+    day: today(),
+    created_at: new Date(),
+  });
 }));
 r.post('/cash/close', allow(), h(async (req) => {
   const counted = num(req.body.counted, 'efectivo contado');
@@ -158,13 +187,16 @@ r.get('/dashboard', allow(), h(async () => {
     const mine = month.filter((s) => s.seller_id === u.id);
     return { seller: u.name, sales: mine.length, total: total(mine, 'total'), commission: total(mine, 'commission') };
   }).sort((a, b) => b.total - a.total);
+  const payable = money(purchases.reduce((t, c) => t + cents(c.total) - cents(c.paid), 0));
+  const receivable = total(active, 'balance');
   return {
     sales_today: total(month.filter((s) => s.day === day), 'total'),
     collected_today: total(await find('payments', { day, voided: false }), 'amount'),
     pending_deliveries: await col('deliveries').countDocuments({ status: { $in: [...OPEN, 'fallida'] } }),
-    receivable: total(active, 'balance'),
+    receivable,
     overdue: total(active, 'overdue'),
-    payable: money(purchases.reduce((t, c) => t + cents(c.total) - cents(c.paid), 0)),
+    payable,
+    net_flow_cpp_cps: money(cents(receivable) - cents(payable)),
     inventory_value: money(products.reduce((t, p) => t + cents(p.cost) * p.stock, 0)),
     low_stock: products.filter((p) => p.active && p.stock < p.min_stock),
     by_seller: bySeller,
@@ -206,12 +238,21 @@ r.get('/customers/:id/summary', allow('vendedor', 'cobrador'), h(async (req) => 
   const usedCredit = total(active, 'balance');
   const overdueTotal = total(active, 'overdue');
   const totalSpent = total(sales.filter((s) => s.status !== 'cancelada'), 'total');
+  const limit = Number(customer.credit_limit || 0);
+  const utilizationPct = limit > 0 ? Math.min(100, Math.round((usedCredit / limit) * 100)) : 0;
+  let score = customer.credit_approved ? 85 : 55;
+  if (overdueTotal > 0) score -= Math.min(45, Math.round((overdueTotal / Math.max(1, usedCredit || overdueTotal)) * 45));
+  if (utilizationPct > 85) score -= 10;
+  if (sales.some((s) => s.status === 'liquidada')) score += 10;
+  const creditScore = Math.max(10, Math.min(100, score));
   return {
     customer,
     used_credit: usedCredit,
-    available_credit: Math.max(0, money(cents(customer.credit_limit || 0) - cents(usedCredit))),
+    available_credit: Math.max(0, money(cents(limit) - cents(usedCredit))),
     overdue_total: overdueTotal,
     total_spent: totalSpent,
+    credit_score: creditScore,
+    utilization_pct: utilizationPct,
     sales,
   };
 }));

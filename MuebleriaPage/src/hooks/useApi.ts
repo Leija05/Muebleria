@@ -12,6 +12,7 @@ import type {
   CustomerSummaryResponse,
   DashboardResponse,
   DeliveryRecord,
+  InvoiceRecord,
   PendingPaymentRecord,
   ProductRecord,
   PurchaseRecord,
@@ -158,6 +159,34 @@ export function useCreateQuote() {
   });
 }
 
+export function useAddCollectionNote(saleId: string) {
+  const invalidate = useInvalidateAll();
+  return useMutation<unknown, ApiError, { note: string; promised_date?: string; promised_amount?: number }>({
+    mutationFn: (payload) => api.post(`/sales/${saleId}/collection-note`, payload),
+    onSuccess: invalidate,
+  });
+}
+
+export function useInvoices() {
+  return useApiQuery<InvoiceRecord[]>(queryKeys.sales.invoices(), '/invoices');
+}
+
+export function useCreateInvoice(saleId: string) {
+  const invalidate = useInvalidateAll();
+  return useMutation<InvoiceRecord, ApiError, Record<string, unknown>>({
+    mutationFn: (payload) => api.post(`/sales/${saleId}/invoice`, payload),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateInvoiceStatus() {
+  const invalidate = useInvalidateAll();
+  return useMutation<InvoiceRecord, ApiError, { id: number; status: 'borrador_cfdi' | 'timbrada' | 'cancelada'; uuid?: string }>({
+    mutationFn: ({ id, ...payload }) => api.post(`/invoices/${id}/status`, payload),
+    onSuccess: invalidate,
+  });
+}
+
 // ---------- Customers ----------
 export function useCustomers(q?: string) {
   return useApiQuery<CustomerRecord[]>(queryKeys.customers.list(q), '/customers', q ? { q } : undefined);
@@ -253,6 +282,7 @@ export function useUpdateDeliveryStatus() {
       received_by?: string;
       notes?: string;
       paid?: boolean;
+      paid_method?: string;
       paid_amount?: number;
     }
   >({
@@ -293,7 +323,7 @@ export function useCashToday(date?: string) {
 
 export function useCreateExpense() {
   const invalidate = useInvalidateAll();
-  return useMutation<unknown, ApiError, { concept: string; amount: number; method: string }>({
+  return useMutation<unknown, ApiError, { concept: string; category?: string; amount: number; method: string }>({
     mutationFn: (payload) => api.post('/expenses', payload),
     onSuccess: invalidate,
   });
@@ -339,7 +369,11 @@ export function useSuppliers() {
 
 export function useCreateSupplier() {
   const invalidate = useInvalidateAll();
-  return useMutation<SupplierRecord, ApiError, { name: string; phone?: string; contact?: string }>({
+  return useMutation<
+    SupplierRecord,
+    ApiError,
+    { name: string; phone?: string; contact?: string; rfc?: string; credit_days?: number; category?: string; bank_info?: string }
+  >({
     mutationFn: (payload) => api.post('/suppliers', payload),
     onSuccess: invalidate,
   });
@@ -347,7 +381,18 @@ export function useCreateSupplier() {
 
 export function useCreatePurchase() {
   const invalidate = useInvalidateAll();
-  return useMutation<PurchaseRecord, ApiError, { supplier_id: number; expected_date?: string; items: { product_id: number; qty: number; cost: number }[] }>({
+  return useMutation<
+    PurchaseRecord,
+    ApiError,
+    {
+      supplier_id: number;
+      expected_date?: string;
+      due_date?: string;
+      invoice_ref?: string;
+      notes?: string;
+      items: { product_id: number; qty: number; cost: number }[];
+    }
+  >({
     mutationFn: (payload) => api.post('/purchases', payload),
     onSuccess: invalidate,
   });
@@ -363,8 +408,8 @@ export function useReceivePurchase() {
 
 export function usePaySupplier() {
   const invalidate = useInvalidateAll();
-  return useMutation<unknown, ApiError, { id: number; amount: number; method: string }>({
-    mutationFn: ({ id, amount, method }) => api.post(`/purchases/${id}/pay`, { amount, method }),
+  return useMutation<unknown, ApiError, { id: number; amount: number; method: string; reference?: string }>({
+    mutationFn: ({ id, amount, method, reference }) => api.post(`/purchases/${id}/pay`, { amount, method, reference }),
     onSuccess: invalidate,
   });
 }

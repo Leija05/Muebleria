@@ -523,7 +523,7 @@ export function ProductsPageEnhanced() {
                 Ficha 3D, medidas reales y foto del mueble
               </p>
               <div className="flex items-center gap-2">
-                <Button type="button" size="xs" variant="ghost" leftIcon={<Box className="h-3 w-3" />} onClick={() => {}} title="Auto-detectar forma 3D">
+                <Button type="button" size="xs" variant="ghost" leftIcon={<Box className="h-3 w-3" />} onClick={() => undefined} title="Auto-detectar forma 3D">
                   Auto-detectar
                 </Button>
               </div>

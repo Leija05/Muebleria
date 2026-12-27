@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { col, tx, insert, nextId, find, byId, lookup, out } from '../db.js';
-import { h, allow, fail, num, opt, oneOf, method, cents, money, total, like, today, addDays } from '../util.js';
+import { h, allow, fail, num, opt, oneOf, method, date, cents, money, total, like, today, addDays } from '../util.js';
 import { moveStock } from './catalog.js';
 
 const r = Router();
@@ -84,7 +84,8 @@ r.get('/sales/:id', allow('vendedor', 'cobrador', 'bodega'), h(async (req) => {
   });
   const deliveries = (await find('deliveries', { sale_id: sale.id }))
     .map(({ id, scheduled_date, status, route, received_by }) => ({ id, scheduled_date, status, route, received_by }));
-  return { ...sale, customerData, installments, deliveries,
+  const invoices = await find('invoices', { sale_id: sale.id }, { sort: { _id: -1 } });
+  return { ...sale, customerData, installments, deliveries, invoices,
     payments: payments.map((p) => ({ ...p, user_name: users.get(p.user_id)?.name })) };
 }));
 
@@ -185,7 +186,118 @@ r.post('/sales/:id/cancel', allow(), h((req) => tx(async (session) => {
   await col('deliveries').updateMany({ sale_id: sale.id, status: { $in: ['programada', 'en_ruta', 'fallida'] } },
     { $set: { status: 'cancelada' } }, { session });
   if (refund > 0)
-    await insert('expenses', { concept: `Reembolso folio ${sale.id}`, amount: money(refund), method: method(req.body.method),
+    await insert('expenses', { concept: `Reembolso folio ${sale.id}`, category: 'Devoluciones', amount: money(refund), method: method(req.body.method),
       user_id: req.user.id, day: today(), created_at: new Date() }, session);
 })));
+
+// ---------- Gestión de cobranza (promesas de pago / notas) ----------
+r.post('/sales/:id/collection-note', allow('vendedor', 'cobrador'), h(async (req) => {
+  const sale = await byId('sales', req.params.id);
+  if (!sale) fail('Venta no encontrada', 404);
+  const note = opt(req.body.note) || fail('Escribe el detalle de la gestión');
+  const entry = {
+    note,
+    promised_date: req.body.promised_date ? date(req.body.promised_date, 'fecha promesa') : null,
+    promised_amount: req.body.promised_amount ? num(req.body.promised_amount, 'monto promesa', { min: 0.01 }) : null,
+    user_id: req.user.id,
+    user_name: req.user.name,
+    day: today(),
+    created_at: new Date(),
+  };
+  await col('sales').updateOne({ _id: sale.id }, { $push: { collection_notes: entry } });
+  return entry;
+}));
+
+// ---------- Facturación CFDI 4.0 / Pre-Factura ----------
+const SAT_FORMA_MAP = { efectivo: '01', transferencia: '03', tarjeta: '04' };
+
+r.get('/invoices', allow('vendedor', 'cobrador'), h(async () => {
+  const rows = await find('invoices', {}, { sort: { _id: -1 }, limit: 200 });
+  const customers = await lookup('customers', rows.map((x) => x.customer_id));
+  return rows.map((inv) => ({ ...inv, customer_name: customers.get(inv.customer_id)?.name }));
+}));
+
+r.post('/sales/:id/invoice', allow('vendedor'), h(async (req) => {
+  const found = await byId('sales', req.params.id);
+  if (!found || found.status === 'cancelada') fail('La venta no admite facturación');
+  const [sale] = await summarize([found]);
+  const customer = await byId('customers', sale.customer_id);
+  const settings = out(await col('settings').findOne({ _id: 1 })) || {};
+
+  const b = req.body || {};
+  const rfcReceptor = (opt(b.rfc) || customer?.rfc || 'XAXX010101000').toUpperCase();
+  if (!/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/.test(rfcReceptor)) fail('Formato de RFC receptor no válido');
+  const razonSocial = opt(b.razon_social) || customer?.razon_social || customer?.name || 'PÚBLICO EN GENERAL';
+  const regimenReceptor = opt(b.regimen_fiscal) || customer?.regimen_fiscal || '616';
+  const cpReceptor = opt(b.codigo_postal) || customer?.codigo_postal || settings.cp_expedicion || '88000';
+  const usoCfdi = opt(b.uso_cfdi) || customer?.uso_cfdi || (rfcReceptor === 'XAXX010101000' ? 'S01' : 'G03');
+  const emailReceptor = opt(b.email) || customer?.email || '';
+  const ivaRate = Number(settings.iva_pct ?? 16) / 100;
+  const ivaIncluded = b.iva_included !== false;
+
+  const totalCents = cents(sale.total);
+  const subtotalCents = ivaIncluded ? Math.round(totalCents / (1 + ivaRate)) : totalCents;
+  const ivaCents = ivaIncluded ? totalCents - subtotalCents : Math.round(subtotalCents * ivaRate);
+  const grandTotalCents = subtotalCents + ivaCents;
+
+  const formaPago = opt(b.forma_pago) || SAT_FORMA_MAP[b.method || 'efectivo'] || '01';
+  const metodoPago = opt(b.metodo_pago) || (sale.status === 'liquidada' ? 'PUE' : 'PPD');
+
+  const inv = await insert('invoices', {
+    sale_id: sale.id,
+    customer_id: sale.customer_id,
+    serie: 'NF',
+    emisor_rfc: (settings.rfc || 'NFU260101AAA').toUpperCase(),
+    emisor_nombre: settings.legalName || settings.name || 'Nova Furniture S.A. de C.V.',
+    emisor_regimen: settings.regimen_fiscal || '601',
+    lugar_expedicion: settings.cp_expedicion || '88000',
+    receptor_rfc: rfcReceptor,
+    receptor_nombre: razonSocial.toUpperCase(),
+    receptor_regimen: regimenReceptor,
+    receptor_cp: cpReceptor,
+    uso_cfdi: usoCfdi,
+    email: emailReceptor,
+    forma_pago: formaPago,
+    metodo_pago: metodoPago,
+    moneda: 'MXN',
+    subtotal: money(subtotalCents),
+    iva: money(ivaCents),
+    total: money(grandTotalCents),
+    clave_prod_serv: '56101500',
+    status: opt(b.pac_uuid) ? 'timbrada' : 'borrador_cfdi',
+    uuid: opt(b.pac_uuid),
+    items: (sale.items || []).map((i) => ({
+      clave_prod_serv: '56101500',
+      clave_unidad: 'H87',
+      sku: i.sku,
+      descripcion: i.name,
+      cantidad: i.qty,
+      valor_unitario: money(ivaIncluded ? Math.round(cents(i.unit_price) / (1 + ivaRate)) : cents(i.unit_price)),
+      importe: money(ivaIncluded ? Math.round(cents(i.unit_price) * i.qty / (1 + ivaRate)) : cents(i.unit_price) * i.qty),
+    })),
+    user_id: req.user.id,
+    day: today(),
+    created_at: new Date(),
+  });
+
+  if (customer) {
+    await col('customers').updateOne(
+      { _id: customer.id },
+      { $set: { rfc: rfcReceptor, razon_social: razonSocial, regimen_fiscal: regimenReceptor, codigo_postal: cpReceptor, uso_cfdi: usoCfdi, ...(emailReceptor ? { email: emailReceptor } : {}) } }
+    );
+  }
+  await col('sales').updateOne({ _id: sale.id }, { $set: { invoice_id: inv.id, invoice_status: inv.status } });
+  return inv;
+}));
+
+r.post('/invoices/:id/status', allow(), h(async (req) => {
+  const status = oneOf(req.body.status, ['borrador_cfdi', 'timbrada', 'cancelada'], 'estado fiscal');
+  const set = { status };
+  if (opt(req.body.uuid)) set.uuid = opt(req.body.uuid);
+  const doc = await col('invoices').findOneAndUpdate({ _id: Number(req.params.id) }, { $set: set }, { returnDocument: 'after' });
+  if (!doc) fail('Factura no encontrada', 404);
+  const inv = out(doc);
+  await col('sales').updateOne({ _id: inv.sale_id }, { $set: { invoice_status: inv.status } });
+  return inv;
+}));
 export default r;

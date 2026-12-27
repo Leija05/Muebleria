@@ -18,7 +18,7 @@ import { useCashToday, useCloseCash, useCreateExpense } from '@hooks/useApi';
 import { day, downloadCsv, formatFolio, mxn } from '@lib/utils/format';
 import { PAYMENT_METHODS } from '@lib/utils/constants';
 import type { CashExpenseRow, CashIncomeRow } from '@lib/types';
-import { Plus, DollarSign, Download, Calculator, ArrowDownCircle, ArrowUpCircle, CheckCircle2 } from 'lucide-react';
+import { Plus, DollarSign, Download, Calculator, ArrowDownCircle, ArrowUpCircle, CheckCircle2, CreditCard, Landmark } from 'lucide-react';
 
 const METHOD_BADGE: Record<string, 'success' | 'info' | 'neutral'> = {
   efectivo: 'success',
@@ -35,8 +35,8 @@ export function CashPage() {
   const [showExpenseModal, setShowExpenseModal] = useState(false);
   const [showCloseModal, setShowCloseModal] = useState(false);
 
-  const expenseForm = useForm<{ concept: string; amount: number; method: string }>({
-    defaultValues: { method: 'efectivo' },
+  const expenseForm = useForm<{ concept: string; category: string; amount: number; method: string }>({
+    defaultValues: { category: 'Operación', method: 'efectivo' },
   });
   const closeForm = useForm<{ counted: number }>();
   const countedValue = closeForm.watch('counted');
@@ -54,11 +54,12 @@ export function CashPage() {
     try {
       await createExpense.mutateAsync({
         concept: values.concept,
+        category: values.category,
         amount: Number(values.amount),
         method: values.method,
       });
-      toastHelpers.success('Gasto registrado');
-      expenseForm.reset({ concept: '', amount: 0, method: 'efectivo' });
+      toastHelpers.success('Gasto registrado en flujo de dinero');
+      expenseForm.reset({ concept: '', category: 'Operación', amount: 0, method: 'efectivo' });
       setShowExpenseModal(false);
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo registrar el gasto');
@@ -95,7 +96,16 @@ export function CashPage() {
 
   const expenseColumns: Column<CashExpenseRow>[] = [
     { key: 'id', header: '#', cell: (r) => <span className="font-mono">#{r.id}</span> },
-    { key: 'concept', header: 'Concepto', accessor: 'concept' },
+    {
+      key: 'concept',
+      header: 'Concepto',
+      cell: (r) => (
+        <div>
+          <p className="font-medium">{r.concept}</p>
+          {r.category && <p className="text-[11px] text-neutral-500">{r.category}</p>}
+        </div>
+      ),
+    },
     { key: 'method', header: 'Forma', cell: (r) => <Badge variant={METHOD_BADGE[r.method] ?? 'neutral'} size="sm">{r.method}</Badge> },
     { key: 'amount', header: 'Monto', align: 'right', cell: (r) => <span className="tabular-nums font-semibold text-error-DEFAULT">{mxn(r.amount)}</span> },
   ];
@@ -139,6 +149,38 @@ export function CashPage() {
         />
       </div>
 
+      {cash?.totals_by_method && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <Card padding="md">
+            <div className="flex items-center justify-between text-xs text-neutral-500">
+              <span className="font-semibold flex items-center gap-1.5"><DollarSign className="h-3.5 w-3.5 text-emerald-600" /> Caja Efectivo</span>
+              <span className="font-bold text-sm text-neutral-900 dark:text-neutral-100 tabular-nums">{mxn(cash.totals_by_method.efectivo.net)}</span>
+            </div>
+            <p className="text-[11px] text-neutral-500 mt-1 tabular-nums">
+              Entradas: {mxn(cash.totals_by_method.efectivo.income)} · Salidas: {mxn(cash.totals_by_method.efectivo.expense)}
+            </p>
+          </Card>
+          <Card padding="md">
+            <div className="flex items-center justify-between text-xs text-neutral-500">
+              <span className="font-semibold flex items-center gap-1.5"><CreditCard className="h-3.5 w-3.5 text-blue-600" /> Terminal Tarjeta</span>
+              <span className="font-bold text-sm text-neutral-900 dark:text-neutral-100 tabular-nums">{mxn(cash.totals_by_method.tarjeta.net)}</span>
+            </div>
+            <p className="text-[11px] text-neutral-500 mt-1 tabular-nums">
+              Entradas: {mxn(cash.totals_by_method.tarjeta.income)} · Salidas: {mxn(cash.totals_by_method.tarjeta.expense)}
+            </p>
+          </Card>
+          <Card padding="md">
+            <div className="flex items-center justify-between text-xs text-neutral-500">
+              <span className="font-semibold flex items-center gap-1.5"><Landmark className="h-3.5 w-3.5 text-primary-700" /> Banco / Transferencia</span>
+              <span className="font-bold text-sm text-neutral-900 dark:text-neutral-100 tabular-nums">{mxn(cash.totals_by_method.transferencia.net)}</span>
+            </div>
+            <p className="text-[11px] text-neutral-500 mt-1 tabular-nums">
+              Entradas: {mxn(cash.totals_by_method.transferencia.income)} · Salidas: {mxn(cash.totals_by_method.transferencia.expense)}
+            </p>
+          </Card>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader
@@ -174,6 +216,20 @@ export function CashPage() {
       <Modal isOpen={showExpenseModal} onClose={() => setShowExpenseModal(false)} title="Registrar gasto o salida" size="sm">
         <form onSubmit={(e) => void handleExpenseSubmit(e)} className="space-y-4">
           <FormField control={expenseForm.control} name="concept" label="Concepto" placeholder="Ej. Gasolina reparto, papelería" required />
+          <FormField
+            control={expenseForm.control}
+            name="category"
+            label="Categoría del gasto"
+            type="select"
+            options={[
+              { value: 'Operación', label: 'Operación / Tienda' },
+              { value: 'Reparto', label: 'Reparto y combustible' },
+              { value: 'Nómina', label: 'Nómina / Comisiones' },
+              { value: 'Servicios', label: 'Luz, renta e internet' },
+              { value: 'Proveedores', label: 'Pago a proveedores' },
+              { value: 'General', label: 'General' },
+            ]}
+          />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField control={expenseForm.control} name="amount" label="Monto ($)" type="number" step={0.01} min={0.01} required />
             <FormField

@@ -31,8 +31,20 @@ r.put('/users/:id/active', allow(), h(async (req) => {
 // ---------- Clientes ----------
 r.get('/customers', allow('vendedor', 'cobrador'), h((req) =>
   find('customers', { $or: [{ name: like(req.query.q) }, { phone: like(req.query.q) }] }, { sort: { name: 1 }, limit: 300 })));
-const customerFields = (b) => ({ name: text(b.name, 'nombre'), phone: text(b.phone, 'teléfono'), address: opt(b.address),
-  neighborhood: opt(b.neighborhood), city: opt(b.city), references_text: opt(b.references_text) });
+const customerFields = (b) => ({
+  name: text(b.name, 'nombre'),
+  phone: text(b.phone, 'teléfono'),
+  address: opt(b.address),
+  neighborhood: opt(b.neighborhood),
+  city: opt(b.city),
+  references_text: opt(b.references_text),
+  rfc: opt(b.rfc) ? opt(b.rfc).toUpperCase() : null,
+  razon_social: opt(b.razon_social),
+  regimen_fiscal: opt(b.regimen_fiscal),
+  codigo_postal: opt(b.codigo_postal),
+  uso_cfdi: opt(b.uso_cfdi),
+  email: opt(b.email),
+});
 r.post('/customers', allow('vendedor'), h((req) => insert('customers',
   { ...customerFields(req.body), id_checked: false, credit_approved: false, credit_limit: 0, created_at: new Date() })));
 r.put('/customers/:id', allow('vendedor'), h((req) => update('customers', req.params.id, customerFields(req.body))));
@@ -59,6 +71,36 @@ r.get('/products', h(async (req) => {
 const optNum = (value, name, opts) =>
   value === undefined || value === null || value === '' ? null : num(value, name, opts);
 
+const optSpec3D = (value) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const parts = Array.isArray(value.parts) ? value.parts.slice(0, 80) : [];
+  const st = value.style && typeof value.style === 'object' ? value.style : undefined;
+  return {
+    shape_3d: opt(value.shape_3d) || 'sofa',
+    category: opt(value.category) || 'sala',
+    name: opt(value.name) || 'Mueble 3D',
+    width_cm: Number(value.width_cm) || 180,
+    height_cm: Number(value.height_cm) || 85,
+    depth_cm: Number(value.depth_cm) || 90,
+    color_hex: opt(value.color_hex) || '#b4532a',
+    material: opt(value.material) || 'madera',
+    ...(st ? {
+      style: {
+        upholsteryStyle: opt(st.upholsteryStyle) || 'plain',
+        legStyle: opt(st.legStyle) || 'tapered',
+        armStyle: opt(st.armStyle) || 'track',
+        backStyle: opt(st.backStyle) || 'tight',
+        ...(st.tuftCols ? { tuftCols: Number(st.tuftCols) } : {}),
+        ...(st.tuftRows ? { tuftRows: Number(st.tuftRows) } : {}),
+      },
+    } : {}),
+    confidence: Number(value.confidence) || 0.9,
+    description: opt(value.description) || '',
+    notes: Array.isArray(value.notes) ? value.notes.slice(0, 6).map(String) : [],
+    parts,
+  };
+};
+
 const productFields = (b) => ({
   sku: text(b.sku, 'clave'),
   name: text(b.name, 'nombre'),
@@ -73,6 +115,7 @@ const productFields = (b) => ({
   material: opt(b.material),
   color_hex: opt(b.color_hex),
   image_url: opt(b.image_url),
+  spec_3d: optSpec3D(b.spec_3d),
   zone: opt(b.zone),
   cost: num(b.cost || 0, 'costo'),
   price_cash: num(b.price_cash, 'precio contado'),
@@ -101,10 +144,17 @@ r.get('/movements', allow('bodega'), h(async () => {
     user_name: users.get(x.user_id)?.name }));
 }));
 
-// ---------- Proveedores y compras ----------
+// ---------- Proveedores y compras (CPP) ----------
 r.get('/suppliers', allow('bodega'), h(() => find('suppliers', {}, { sort: { name: 1 } })));
-r.post('/suppliers', allow(), h((req) => insert('suppliers',
-  { name: text(req.body.name, 'nombre'), phone: opt(req.body.phone), contact: opt(req.body.contact) })));
+r.post('/suppliers', allow(), h((req) => insert('suppliers', {
+  name: text(req.body.name, 'nombre'),
+  phone: opt(req.body.phone),
+  contact: opt(req.body.contact),
+  rfc: opt(req.body.rfc) ? opt(req.body.rfc).toUpperCase() : null,
+  credit_days: req.body.credit_days !== undefined && req.body.credit_days !== '' ? num(req.body.credit_days, 'días de crédito', { min: 0, int: true }) : 0,
+  category: opt(req.body.category),
+  bank_info: opt(req.body.bank_info),
+})));
 r.get('/purchases', allow('bodega'), h(async () => {
   const rows = await find('purchases', {}, { sort: { _id: -1 }, limit: 200 });
   const suppliers = await lookup('suppliers', rows.map((x) => x.supplier_id));
@@ -121,9 +171,25 @@ r.post('/purchases', allow(), h(async (req) => {
     if (!p) fail('Producto no encontrado');
     items.push({ product_id: p.id, name: p.name, qty: num(i.qty, 'cantidad', { min: 1, int: true }), cost: num(i.cost, 'costo') });
   }
-  return insert('purchases', { supplier_id: supplier.id, items, status: 'pedida', paid: 0,
+  const creditDays = Number(supplier.credit_days || 0);
+  const due = req.body.due_date
+    ? date(req.body.due_date, 'vencimiento')
+    : creditDays > 0
+      ? new Date(Date.now() + creditDays * 86400000).toISOString().slice(0, 10)
+      : null;
+  return insert('purchases', {
+    supplier_id: supplier.id,
+    items,
+    status: 'pedida',
+    paid: 0,
+    invoice_ref: opt(req.body.invoice_ref),
+    notes: opt(req.body.notes),
+    due_date: due,
+    payment_history: [],
     expected_date: req.body.expected_date ? date(req.body.expected_date, 'llegada') : null,
-    total: money(items.reduce((t, i) => t + cents(i.cost) * i.qty, 0)), created_at: new Date() });
+    total: money(items.reduce((t, i) => t + cents(i.cost) * i.qty, 0)),
+    created_at: new Date(),
+  });
 }));
 r.post('/purchases/:id/receive', allow('bodega'), h((req) => tx(async (session) => {
   const c = await col('purchases').findOneAndUpdate({ _id: Number(req.params.id), status: 'pedida' },
@@ -133,10 +199,26 @@ r.post('/purchases/:id/receive', allow('bodega'), h((req) => tx(async (session) 
 })));
 r.post('/purchases/:id/pay', allow(), h((req) => tx(async (session) => {
   const amount = num(req.body.amount, 'monto', { min: 0.01 });
+  const how = method(req.body.method || 'transferencia');
+  const reference = opt(req.body.reference);
   const c = await byId('purchases', req.params.id, session);
   if (!c || cents(c.paid) + cents(amount) > cents(c.total)) fail('El pago excede lo que se debe');
-  await col('purchases').updateOne({ _id: c.id }, { $set: { paid: money(cents(c.paid) + cents(amount)) } }, { session });
-  await insert('expenses', { concept: `Pago a proveedor, compra ${c.id}`, amount, method: method(req.body.method || 'transferencia'),
-    user_id: req.user.id, day: today(), created_at: new Date() }, session);
+  await col('purchases').updateOne(
+    { _id: c.id },
+    {
+      $set: { paid: money(cents(c.paid) + cents(amount)) },
+      $push: { payment_history: { amount, method: how, reference, day: today(), user_id: req.user.id, created_at: new Date() } },
+    },
+    { session }
+  );
+  await insert('expenses', {
+    concept: `Pago a proveedor, compra ${c.id}${reference ? ` (${reference})` : ''}`,
+    category: 'Proveedores',
+    amount,
+    method: how,
+    user_id: req.user.id,
+    day: today(),
+    created_at: new Date(),
+  }, session);
 })));
 export default r;

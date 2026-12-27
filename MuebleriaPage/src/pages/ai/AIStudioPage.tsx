@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '@components/layout';
 import { Button, Card, CardContent, CardHeader, Tabs, TabsContent, TabsList, TabsTrigger, toastHelpers } from '@components/ui';
-import { Furniture3DViewerEnhanced } from '@components/three';
+import { Furniture3DViewerEnhanced, analyzePhotoLocally } from '@components/three';
 import { RoomPlanner3D, type PlacedRoomItem } from '@components/three/RoomPlanner3D';
 import type { FurnitureBuildOptions } from '@components/three/furnitureBuilderEnhanced';
 import {
@@ -68,7 +68,7 @@ export function AIStudioPage() {
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
 
   const handleFile = useCallback(async (file?: File) => {
-    if (!file || !file.type.startsWith('image/')) return;
+    if (!file?.type.startsWith('image/')) return;
     try {
       const url = await compressImage(file);
       setPhotoUrl(url);
@@ -83,16 +83,23 @@ export function AIStudioPage() {
       toastHelpers.error('Primero sube o toma una foto del mueble');
       return;
     }
+    let result: FurnitureSpec3D;
+    let sourceLabel = 'IA Vision';
     try {
-      const result = await analyze.mutateAsync({ image_url: photoUrl });
-      setSpec(result);
-      setSku(`IA-${result.shape_3d.toUpperCase().slice(0, 6)}-${Math.floor(100 + Math.random() * 900)}`);
-      setPriceCash(String(Math.round(result.width_cm * result.depth_cm * 0.45 / 100) * 100));
-      setPriceCredit(String(Math.round(Number(priceCash || 0) * 1.15)));
-      toastHelpers.success(`Modelo 3D generado (${result.parts.length} piezas, confianza ${Math.round(result.confidence * 100)}%)`);
-    } catch (err) {
-      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo analizar la foto');
+      result = await analyze.mutateAsync({ image_url: photoUrl });
+    } catch {
+      result = await analyzePhotoLocally(photoUrl);
+      sourceLabel = 'Visión Local HD';
     }
+    setSpec(result);
+    const estCash = Math.max(1200, Math.round((result.width_cm * result.depth_cm * 0.48) / 100) * 100);
+    const skuPrefix = result.shape_3d.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 5) || 'MUEBL';
+    setSku(`MOD-${skuPrefix}-${Math.floor(100 + Math.random() * 900)}`);
+    setPriceCash(String(estCash));
+    setPriceCredit(String(Math.round((estCash * 1.16) / 100) * 100));
+    toastHelpers.success(
+      `Modelo 3D reconstruido (${sourceLabel}): ${result.parts.length} piezas · ${result.width_cm}×${result.height_cm}×${result.depth_cm} cm`
+    );
   };
 
   const previewProduct = useMemo<Partial<ProductRecord>>(() => {
@@ -107,6 +114,7 @@ export function AIStudioPage() {
       color_hex: spec.color_hex,
       material: spec.material,
       image_url: photoUrl || undefined,
+      spec_3d: spec,
     };
   }, [spec, photoUrl]);
 
@@ -128,6 +136,7 @@ export function AIStudioPage() {
         color_hex: spec.color_hex,
         material: spec.material,
         image_url: photoUrl || undefined,
+        spec_3d: spec,
         price_cash: Number(priceCash) || 0,
         price_credit: Number(priceCredit) || 0,
         min_stock: 1,
@@ -156,7 +165,7 @@ export function AIStudioPage() {
   };
 
   const handleDescribe = async (product?: ProductRecord) => {
-    const p = product || products.find((x) => String(x.id) === selectedProductId);
+    const p = product ?? products.find((x) => String(x.id) === selectedProductId);
     if (!p) {
       toastHelpers.error('Selecciona un producto');
       return;

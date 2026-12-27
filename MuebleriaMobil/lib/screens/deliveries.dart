@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import '../design_system.dart';
@@ -65,12 +66,16 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
   }
 
   Future<void> _changeStatus(Delivery d, String status,
-      {String? receivedBy, bool? paid, double? paidAmount, String? notes}) async {
+      {String? receivedBy, bool? paid, double? paidAmount, String? paidMethod, String? notes}) async {
     final body = <String, dynamic>{'status': status};
     if (status == 'entregada') {
       body['received_by'] = receivedBy;
-      if (paid == true) body['paid'] = true;
+      if (paid == true) {
+        body['paid'] = true;
+        if (paidMethod != null) body['paid_method'] = paidMethod;
+      }
       if (paid == true && paidAmount != null) body['paid_amount'] = paidAmount;
+      if (notes != null && notes.trim().isNotEmpty) body['notes'] = notes.trim();
     }
     if (status == 'fallida') body['notes'] = notes;
     try {
@@ -86,40 +91,76 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
 
   Future<void> _startRoute(Delivery d) => _changeStatus(d, 'en_ruta');
 
+  Future<void> _openMaps(String address) async {
+    final uri = Uri.parse('https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(address)}');
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication) && mounted) {
+      toast(context, 'No se pudo abrir Maps', error: true);
+    }
+  }
+
+  Future<void> _callPhone(String phone) async {
+    final clean = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+    final uri = Uri.parse('tel:$clean');
+    if (!await launchUrl(uri) && mounted) {
+      toast(context, 'No se pudo iniciar la llamada', error: true);
+    }
+  }
+
   Future<void> _deliver(Delivery d) async {
     final received = TextEditingController();
     final amount = TextEditingController();
+    final notesCtrl = TextEditingController();
     bool paid = false;
+    String paidMethod = 'efectivo';
     try {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setState) => AlertDialog(
             title: Text('Entregar #${d.id}'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: received,
-                  decoration: fieldDecoration('Recibido por'),
-                  autofocus: true,
-                ),
-                const SizedBox(height: 10),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: paid,
-                  title: const Text('Se recibió pago en la entrega'),
-                  onChanged: (v) => setState(() => paid = v ?? false),
-                ),
-                if (paid)
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   TextField(
-                    controller: amount,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        fieldDecoration('Monto reportado', prefix: const Icon(Icons.attach_money)),
+                    controller: received,
+                    decoration: fieldDecoration('Recibido por (nombre y firma)'),
+                    autofocus: true,
                   ),
-              ],
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: notesCtrl,
+                    decoration: fieldDecoration('Notas de entrega (opcional)'),
+                  ),
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: paid,
+                    title: const Text('Se recibió pago en domicilio'),
+                    onChanged: (v) => setState(() => paid = v ?? false),
+                  ),
+                  if (paid) ...[
+                    TextField(
+                      controller: amount,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration:
+                          fieldDecoration('Monto reportado', prefix: const Icon(Icons.attach_money)),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      initialValue: paidMethod,
+                      decoration: fieldDecoration('Forma de pago'),
+                      items: const [
+                        DropdownMenuItem(value: 'efectivo', child: Text('Efectivo')),
+                        DropdownMenuItem(value: 'tarjeta', child: Text('Tarjeta')),
+                        DropdownMenuItem(value: 'transferencia', child: Text('Transferencia')),
+                      ],
+                      onChanged: (v) => setState(() => paidMethod = v ?? 'efectivo'),
+                    ),
+                  ],
+                ],
+              ),
             ),
             actions: [
               TextButton(
@@ -145,13 +186,19 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
         toast(context, 'Ingresa un monto válido', error: true);
         return;
       }
-      await _changeStatus(d, 'entregada',
-          receivedBy: received.text.trim(),
-          paid: paid,
-          paidAmount: parsed);
+      await _changeStatus(
+        d,
+        'entregada',
+        receivedBy: received.text.trim(),
+        paid: paid,
+        paidAmount: parsed,
+        paidMethod: paidMethod,
+        notes: notesCtrl.text,
+      );
     } finally {
       received.dispose();
       amount.dispose();
+      notesCtrl.dispose();
     }
   }
 
@@ -296,6 +343,27 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                                             .onSurfaceVariant),
                                   ),
                                 ),
+                              ],
+                            ),
+                          ],
+                          if (d.address.isNotEmpty || d.phone.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                if (d.address.isNotEmpty)
+                                  ActionChip(
+                                    avatar: const Icon(Icons.map_outlined, size: 16),
+                                    label: const Text('Abrir Maps', style: TextStyle(fontSize: 12)),
+                                    onPressed: () => _openMaps(d.address),
+                                  ),
+                                if (d.phone.isNotEmpty)
+                                  ActionChip(
+                                    avatar: const Icon(Icons.phone_outlined, size: 16),
+                                    label: Text(d.phone, style: const TextStyle(fontSize: 12)),
+                                    onPressed: () => _callPhone(d.phone),
+                                  ),
                               ],
                             ),
                           ],

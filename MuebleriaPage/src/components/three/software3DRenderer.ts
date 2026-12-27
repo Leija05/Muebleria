@@ -1,14 +1,21 @@
-import type { FurnitureShape3D, ProductRecord } from '@lib/types';
+import type { FurnitureShape3D, FurnitureSpec3D, ProductRecord } from '@lib/types';
 import {
   inferShape3D,
   resolveDimensionsCm,
   type FurnitureDimensions,
 } from './furnitureBuilder';
+import {
+  aiPartsToZMeshes,
+  getPhotoSampleBuffer,
+  rasterizeZBufferMeshes,
+  type ZMaterialFinish,
+  type ZTriMesh,
+} from './zbuffer3DRenderer';
 
 export type MaterialFinish = 'matte' | 'wood' | 'brass' | 'steel' | 'glass' | 'emissive';
 
 export interface BoxPart {
-  kind?: 'box' | 'cylinder' | 'bevel';
+  kind?: 'box' | 'cylinder' | 'bevel' | 'sphere';
   w: number;
   h: number;
   d: number;
@@ -132,7 +139,7 @@ export function getFurnitureParts(
       d: rMax,
       rTop,
       rBottom,
-      segments: opts?.segments ?? 12,
+      segments: opts?.segments ?? 14,
       x,
       y,
       z,
@@ -143,8 +150,8 @@ export function getFurnitureParts(
 
   const pushTaperedLeg = (x: number, z: number, legH: number, topR = 0.028, botR = 0.016) => {
     const ferruleH = Math.min(0.032, legH * 0.22);
-    pushCyl(topR, botR, legH - ferruleH, x, ferruleH + (legH - ferruleH) / 2, z, leg, { finish: 'wood', segments: 10 });
-    pushCyl(botR * 1.02, botR * 0.92, ferruleH, x, ferruleH / 2, z, brass, { finish: 'brass', metallic: true, segments: 10 });
+    pushCyl(topR, botR, legH - ferruleH, x, ferruleH + (legH - ferruleH) / 2, z, leg, { finish: 'wood', segments: 12 });
+    pushCyl(botR * 1.02, botR * 0.92, ferruleH, x, ferruleH / 2, z, brass, { finish: 'brass', metallic: true, segments: 12 });
   };
 
   if (shape === 'sofa') {
@@ -205,11 +212,10 @@ export function getFurnitureParts(
       pushTaperedLeg(x!, z!, h - topT, 0.036, 0.022);
     });
 
-    // Ceramic centerpiece + turned vase + brass bowl
-    pushCyl(0.15, 0.135, 0.02, 0, h + 0.01, 0, ceramic, { finish: 'brass', segments: 14 });
-    pushCyl(0.042, 0.064, 0.16, -0.035, h + 0.1, -0.01, ceramic, { finish: 'wood', segments: 12 });
-    pushCyl(0.075, 0.055, 0.085, -0.035, h + 0.21, -0.01, foliage, { finish: 'matte', segments: 12 });
-    pushCyl(0.06, 0.042, 0.045, 0.055, h + 0.042, 0.02, brass, { finish: 'brass', metallic: true, segments: 12 });
+    pushCyl(0.15, 0.135, 0.02, 0, h + 0.01, 0, ceramic, { finish: 'brass', segments: 16 });
+    pushCyl(0.042, 0.064, 0.16, -0.035, h + 0.1, -0.01, ceramic, { finish: 'wood', segments: 14 });
+    push(0.16, 0.12, 0.16, -0.035, h + 0.22, -0.01, foliage, { kind: 'sphere', finish: 'matte' });
+    pushCyl(0.06, 0.042, 0.045, 0.055, h + 0.042, 0.02, brass, { finish: 'brass', metallic: true, segments: 14 });
 
     if (w >= 1.35) {
       const chairCount = w >= 1.7 ? 3 : 2;
@@ -221,10 +227,10 @@ export function getFurnitureParts(
           const zBack = d / 2 + backOffZ! * dir!;
           push(0.41, 0.052, 0.41, cx, 0.45, zSeat, darkMain, { kind: 'bevel', finish: 'wood' });
           push(0.39, 0.42, 0.046, cx, 0.69, zBack, main, { kind: 'bevel', finish: 'wood' });
-          pushCyl(0.018, 0.013, 0.43, cx - 0.16, 0.215, zSeat - 0.15 * dir!, leg, { finish: 'wood', segments: 8 });
-          pushCyl(0.018, 0.013, 0.43, cx + 0.16, 0.215, zSeat - 0.15 * dir!, leg, { finish: 'wood', segments: 8 });
-          pushCyl(0.018, 0.013, 0.43, cx - 0.16, 0.215, zBack, leg, { finish: 'wood', segments: 8 });
-          pushCyl(0.018, 0.013, 0.43, cx + 0.16, 0.215, zBack, leg, { finish: 'wood', segments: 8 });
+          pushCyl(0.018, 0.013, 0.43, cx - 0.16, 0.215, zSeat - 0.15 * dir!, leg, { finish: 'wood', segments: 10 });
+          pushCyl(0.018, 0.013, 0.43, cx + 0.16, 0.215, zSeat - 0.15 * dir!, leg, { finish: 'wood', segments: 10 });
+          pushCyl(0.018, 0.013, 0.43, cx - 0.16, 0.215, zBack, leg, { finish: 'wood', segments: 10 });
+          pushCyl(0.018, 0.013, 0.43, cx + 0.16, 0.215, zBack, leg, { finish: 'wood', segments: 10 });
         });
       }
     }
@@ -244,22 +250,20 @@ export function getFurnitureParts(
         finish: 'brass',
         metallic: true,
         rotZ: Math.PI / 2,
-        segments: 8,
+        segments: 10,
       });
     }
 
-    // Desk mat, keyboard, mouse, monitor & modern desk lamp
     push(0.66, 0.008, 0.34, -0.14, h + 0.004, 0.08, '#282522');
     push(0.3, 0.012, 0.11, -0.16, h + 0.014, 0.1, steel, { finish: 'steel' });
     push(0.055, 0.016, 0.085, 0.08, h + 0.014, 0.1, steel, { finish: 'steel' });
     push(0.54, 0.3, 0.022, -0.14, h + 0.235, -d / 2 + 0.17, '#1b2638', { finish: 'glass' });
-    pushCyl(0.018, 0.024, 0.11, -0.14, h + 0.055, -d / 2 + 0.17, steel, { finish: 'steel', segments: 10 });
-    pushCyl(0.085, 0.09, 0.012, -0.14, h + 0.006, -d / 2 + 0.17, steel, { finish: 'steel', segments: 12 });
+    pushCyl(0.018, 0.024, 0.11, -0.14, h + 0.055, -d / 2 + 0.17, steel, { finish: 'steel', segments: 12 });
+    pushCyl(0.085, 0.09, 0.012, -0.14, h + 0.006, -d / 2 + 0.17, steel, { finish: 'steel', segments: 14 });
 
-    // Lamp + ceramic cup
-    pushCyl(0.06, 0.07, 0.014, -w / 2 + 0.18, h + 0.007, -d / 2 + 0.16, steel, { finish: 'steel', segments: 12 });
-    pushCyl(0.01, 0.01, 0.3, -w / 2 + 0.18, h + 0.16, -d / 2 + 0.16, steel, { finish: 'steel', segments: 8 });
-    pushCyl(0.042, 0.082, 0.095, -w / 2 + 0.22, h + 0.33, -d / 2 + 0.19, '#e7b16a', { finish: 'emissive', segments: 14 });
+    pushCyl(0.06, 0.07, 0.014, -w / 2 + 0.18, h + 0.007, -d / 2 + 0.16, steel, { finish: 'steel', segments: 14 });
+    pushCyl(0.01, 0.01, 0.3, -w / 2 + 0.18, h + 0.16, -d / 2 + 0.16, steel, { finish: 'steel', segments: 10 });
+    pushCyl(0.042, 0.082, 0.095, -w / 2 + 0.22, h + 0.33, -d / 2 + 0.19, '#e7b16a', { finish: 'emissive', segments: 16 });
     pushCyl(0.034, 0.03, 0.09, 0.28, h + 0.045, -d / 2 + 0.18, ceramic, { finish: 'brass', segments: 12 });
   } else if (shape === 'cama') {
     const legH = 0.12;
@@ -313,7 +317,7 @@ export function getFurnitureParts(
       }
       if (i === 2) {
         pushCyl(0.048, 0.066, 0.17, w / 4, y + 0.105, 0, ceramic, { finish: 'brass', segments: 12 });
-        pushCyl(0.072, 0.052, 0.09, w / 4, y + 0.22, 0, foliage, { finish: 'matte', segments: 12 });
+        push(0.14, 0.14, 0.14, w / 4, y + 0.23, 0, foliage, { kind: 'sphere', finish: 'matte' });
       }
       if (i === 3) {
         push(w * 0.34, 0.19, d * 0.74, -w / 5, y + 0.11, 0, '#9c7c5b', { kind: 'bevel', finish: 'matte' });
@@ -327,8 +331,8 @@ export function getFurnitureParts(
     push(doorW, h - 0.24, 0.022, -w / 4, h / 2, d / 2 + 0.008, lightMain, { kind: 'bevel', finish: 'wood' });
     push(doorW, h - 0.24, 0.022, w / 4, h / 2, d / 2 + 0.008, lightMain, { kind: 'bevel', finish: 'wood' });
     push(0.014, h - 0.16, 0.024, 0, h / 2, d / 2 + 0.012, leg);
-    pushCyl(0.011, 0.011, 0.28, -0.055, h / 2, d / 2 + 0.03, brass, { finish: 'brass', metallic: true, segments: 10 });
-    pushCyl(0.011, 0.011, 0.28, 0.055, h / 2, d / 2 + 0.03, brass, { finish: 'brass', metallic: true, segments: 10 });
+    pushCyl(0.011, 0.011, 0.28, -0.055, h / 2, d / 2 + 0.03, brass, { finish: 'brass', metallic: true, segments: 12 });
+    pushCyl(0.011, 0.011, 0.28, 0.055, h / 2, d / 2 + 0.03, brass, { finish: 'brass', metallic: true, segments: 12 });
   } else if (shape === 'silla') {
     const legH = 0.15;
     const seatH = 0.26;
@@ -348,7 +352,7 @@ export function getFurnitureParts(
     push(w * 0.16, seatH + 0.2, d * 0.88, w / 2 - w * 0.08, legH + 0.08 + (seatH + 0.2) / 2, 0, darkMain, { kind: 'bevel' });
     pushCyl(0.065, 0.065, w * 0.56, 0, legH + 0.08 + seatH + 0.07, -d / 2 + d * 0.34, pillowOffWhite, {
       rotZ: Math.PI / 2,
-      segments: 12,
+      segments: 14,
     });
   } else {
     push(w, h - 0.06, d, 0, (h - 0.06) / 2 + 0.06, 0, main, { kind: 'bevel', isMainSurface: true });
@@ -357,47 +361,53 @@ export function getFurnitureParts(
       finish: 'brass',
       metallic: true,
       rotZ: Math.PI / 2,
-      segments: 10,
+      segments: 12,
     });
   }
 
   return parts;
 }
 
-function rotateXYZ(p: Vec3, rx: number, ry: number, rz: number): Vec3 {
-  let { x, y, z } = p;
-  if (rz) {
-    const cz = Math.cos(rz);
-    const sz = Math.sin(rz);
-    const nx = x * cz - y * sz;
-    const ny = x * sz + y * cz;
-    x = nx;
-    y = ny;
-  }
-  if (rx) {
-    const cx = Math.cos(rx);
-    const sx = Math.sin(rx);
-    const ny = y * cx - z * sx;
-    const nz = y * sx + z * cx;
-    y = ny;
-    z = nz;
-  }
-  if (ry) {
-    const cy = Math.cos(ry);
-    const sy = Math.sin(ry);
-    const nx = x * cy - z * sy;
-    const nz = x * sy + z * cy;
-    x = nx;
-    z = nz;
-  }
-  return { x, y, z };
-}
-
-function rotateY(p: Vec3, rad: number): Vec3 {
-  if (!rad) return p;
-  const c = Math.cos(rad);
-  const s = Math.sin(rad);
-  return { x: p.x * c - p.z * s, y: p.y, z: p.x * s + p.z * c };
+function boxPartsToZMeshes(
+  parts: BoxPart[],
+  opts?: { worldOffset?: Vec3; worldRotY?: number; alpha?: number; applyPhoto?: boolean }
+): ZTriMesh[] {
+  return parts.map((p) => {
+    const finish: ZMaterialFinish =
+      p.finish === 'wood'
+        ? 'wood'
+        : p.finish === 'brass'
+          ? 'brass'
+          : p.finish === 'steel'
+            ? 'steel'
+            : p.finish === 'glass'
+              ? 'glass'
+              : p.finish === 'emissive'
+                ? 'emissive'
+                : 'fabric';
+    return {
+      kind: p.kind ?? 'box',
+      w: p.w,
+      h: p.h,
+      d: p.d,
+      rTop: p.rTop,
+      rBottom: p.rBottom,
+      segments: p.segments,
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      rotX: p.rotX,
+      rotY: p.rotY,
+      rotZ: p.rotZ,
+      color: p.color,
+      finish: p.metallic && finish === 'fabric' ? 'steel' : finish,
+      alpha: opts?.alpha ?? (finish === 'glass' ? 0.65 : 1),
+      isMainSurface: p.isMainSurface,
+      worldOffset: opts?.worldOffset,
+      worldRotY: opts?.worldRotY,
+      applyPhoto: opts?.applyPhoto,
+    };
+  });
 }
 
 export function rotateCameraPoint(p: Vec3, yaw: number, pitch: number): Vec3 {
@@ -422,7 +432,7 @@ export function projectPoint(
   cy: number
 ): { x: number; y: number; depth: number } {
   const r = rotateCameraPoint(p, yaw, pitch);
-  const perspective = 1 / Math.max(0.01, 1 + Math.max(-1, Math.min(1, r.z)) * 0.068);
+  const perspective = 1 / Math.max(0.32, 1 + r.z * 0.068);
   return {
     x: cx + r.x * scale * perspective,
     y: cy - r.y * scale * perspective,
@@ -430,55 +440,11 @@ export function projectPoint(
   };
 }
 
-function normalize(v: Vec3): Vec3 {
-  const len = Math.hypot(v.x, v.y, v.z) || 1;
-  return { x: v.x / len, y: v.y / len, z: v.z / len };
-}
-
-const KEY_LIGHT = normalize({ x: 0.48, y: 0.82, z: 0.36 });
-const FILL_LIGHT = normalize({ x: -0.62, y: 0.42, z: -0.32 });
-const RIM_LIGHT = normalize({ x: 0.05, y: 0.36, z: -0.88 });
-
-function computeLitColor(baseColor: string, worldNormal: Vec3, yaw: number, pitch: number, finish: MaterialFinish = 'matte', metallic = false): string {
-  const n = normalize(worldNormal);
-  const key = Math.max(0, n.x * KEY_LIGHT.x + n.y * KEY_LIGHT.y + n.z * KEY_LIGHT.z);
-  const fill = Math.max(0, n.x * FILL_LIGHT.x + n.y * FILL_LIGHT.y + n.z * FILL_LIGHT.z);
-  const rim = Math.max(0, n.x * RIM_LIGHT.x + n.y * RIM_LIGHT.y + n.z * RIM_LIGHT.z);
-
-  const effectiveFinish: MaterialFinish = metallic && finish === 'matte' ? 'steel' : finish;
-  const viewDir = normalize({
-    x: -Math.sin(yaw) * Math.cos(pitch),
-    y: Math.sin(pitch),
-    z: Math.cos(yaw) * Math.cos(pitch),
-  });
-  const halfVec = normalize({
-    x: KEY_LIGHT.x + viewDir.x,
-    y: KEY_LIGHT.y + viewDir.y,
-    z: KEY_LIGHT.z + viewDir.z,
-  });
-  const specDot = Math.max(0, n.x * halfVec.x + n.y * halfVec.y + n.z * halfVec.z);
-
-  let specPower = 12;
-  let specStrength = 0.03;
-  if (effectiveFinish === 'brass') {
-    specPower = 26;
-    specStrength = 0.24;
-  } else if (effectiveFinish === 'steel') {
-    specPower = 20;
-    specStrength = 0.16;
-  } else if (effectiveFinish === 'glass') {
-    specPower = 36;
-    specStrength = 0.32;
-  } else if (effectiveFinish === 'wood') {
-    specPower = 16;
-    specStrength = 0.08;
-  } else if (effectiveFinish === 'emissive') {
-    return shadeColor(baseColor, 1.18 + key * 0.15, 0.08);
-  }
-
-  const specular = Math.pow(specDot, specPower) * specStrength;
-  const lightFactor = 0.56 + key * 0.46 + fill * 0.14 + rim * 0.08;
-  return shadeColor(baseColor, lightFactor, specular);
+function rotateY(p: Vec3, rad: number): Vec3 {
+  if (!rad) return p;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  return { x: p.x * c - p.z * s, y: p.y, z: p.x * s + p.z * c };
 }
 
 function resolveCanvasViewport(canvas: HTMLCanvasElement): { ctx: CanvasRenderingContext2D | null; w: number; h: number } {
@@ -489,418 +455,6 @@ function resolveCanvasViewport(canvas: HTMLCanvasElement): { ctx: CanvasRenderin
   const dpr = canvas.width / Math.max(1, w);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   return { ctx, w, h };
-}
-
-interface RenderFace {
-  pts: { x: number; y: number; depth: number }[];
-  outerEdges: boolean[];
-  isSubdivided: boolean;
-  avgDepth: number;
-  sortKey: number;
-  fill: string;
-  stroke: string;
-  alpha: number;
-  photoImg: HTMLImageElement | null;
-  drawPhoto: boolean;
-  texBounds: { x: number; y: number; w: number; h: number } | null;
-}
-
-interface SubBoxPart extends BoxPart {
-  ix: number;
-  iy: number;
-  iz: number;
-  nx: number;
-  ny: number;
-  nz: number;
-}
-
-function subdividePart(part: BoxPart, maxSpan = 0.44): SubBoxPart[] {
-  const hasTilt = Boolean(part.rotX || part.rotZ);
-  if (hasTilt) {
-    return [{ ...part, ix: 0, iy: 0, iz: 0, nx: 1, ny: 1, nz: 1 }];
-  }
-  const nx = Math.max(1, Math.min(4, Math.ceil(part.w / maxSpan)));
-  const ny = Math.max(1, Math.min(3, Math.ceil(part.h / maxSpan)));
-  const nz = Math.max(1, Math.min(4, Math.ceil(part.d / maxSpan)));
-  if (nx === 1 && ny === 1 && nz === 1) {
-    return [{ ...part, ix: 0, iy: 0, iz: 0, nx: 1, ny: 1, nz: 1 }];
-  }
-
-  const sub: SubBoxPart[] = [];
-  const cw = part.w / nx;
-  const ch = part.h / ny;
-  const cd = part.d / nz;
-
-  for (let ix = 0; ix < nx; ix++) {
-    for (let iy = 0; iy < ny; iy++) {
-      for (let iz = 0; iz < nz; iz++) {
-        const localOffset: Vec3 = {
-          x: -part.w / 2 + cw * (ix + 0.5),
-          y: -part.h / 2 + ch * (iy + 0.5),
-          z: -part.d / 2 + cd * (iz + 0.5),
-        };
-        const r = rotateY(localOffset, part.rotY ?? 0);
-        sub.push({
-          ...part,
-          w: cw,
-          h: ch,
-          d: cd,
-          x: part.x + r.x,
-          y: part.y + r.y,
-          z: part.z + r.z,
-          ix,
-          iy,
-          iz,
-          nx,
-          ny,
-          nz,
-        });
-      }
-    }
-  }
-  return sub;
-}
-
-const BOX_FACES: { idx: [number, number, number, number]; normal: Vec3; isFront?: boolean }[] = [
-  { idx: [4, 5, 6, 7], normal: { x: 0, y: 0, z: 1 }, isFront: true },
-  { idx: [1, 0, 3, 2], normal: { x: 0, y: 0, z: -1 } },
-  { idx: [5, 1, 2, 6], normal: { x: 1, y: 0, z: 0 } },
-  { idx: [0, 4, 7, 3], normal: { x: -1, y: 0, z: 0 } },
-  { idx: [7, 6, 2, 3], normal: { x: 0, y: 1, z: 0 }, isFront: true },
-  { idx: [0, 1, 5, 4], normal: { x: 0, y: -1, z: 0 } },
-];
-
-function getFaceExteriorAndEdges(
-  faceIndex: number,
-  ix: number,
-  iy: number,
-  iz: number,
-  nx: number,
-  ny: number,
-  nz: number
-): { exterior: boolean; outerEdges: boolean[] } {
-  switch (faceIndex) {
-    case 0:
-      return { exterior: iz === nz - 1, outerEdges: [iy === 0, ix === nx - 1, iy === ny - 1, ix === 0] };
-    case 1:
-      return { exterior: iz === 0, outerEdges: [iy === 0, ix === 0, iy === ny - 1, ix === nx - 1] };
-    case 2:
-      return { exterior: ix === nx - 1, outerEdges: [iy === 0, iz === 0, iy === ny - 1, iz === nz - 1] };
-    case 3:
-      return { exterior: ix === 0, outerEdges: [iy === 0, iz === nz - 1, iy === ny - 1, iz === 0] };
-    case 4:
-      return { exterior: iy === ny - 1, outerEdges: [iz === nz - 1, ix === nx - 1, iz === 0, ix === 0] };
-    default:
-      return { exterior: iy === 0, outerEdges: [iz === 0, ix === nx - 1, iz === nz - 1, ix === 0] };
-  }
-}
-
-function projectTransformedBoxCorners(
-  box: Pick<BoxPart, 'w' | 'h' | 'd' | 'x' | 'y' | 'z' | 'rotX' | 'rotY' | 'rotZ'>,
-  yaw: number,
-  pitch: number,
-  scale: number,
-  cx: number,
-  cy: number,
-  offset: Vec3,
-  worldRotYRad: number
-) {
-  const hw = box.w / 2;
-  const hh = box.h / 2;
-  const hd = box.d / 2;
-  const rx = box.rotX ?? 0;
-  const ry = box.rotY ?? 0;
-  const rz = box.rotZ ?? 0;
-
-  const localCorners: Vec3[] = [
-    { x: -hw, y: -hh, z: -hd },
-    { x: hw, y: -hh, z: -hd },
-    { x: hw, y: hh, z: -hd },
-    { x: -hw, y: hh, z: -hd },
-    { x: -hw, y: -hh, z: hd },
-    { x: hw, y: -hh, z: hd },
-    { x: hw, y: hh, z: hd },
-    { x: -hw, y: hh, z: hd },
-  ];
-
-  return localCorners.map((c) => {
-    const r1 = rotateXYZ(c, rx, ry, rz);
-    const p1 = { x: r1.x + box.x, y: r1.y + box.y, z: r1.z + box.z };
-    const r2 = rotateY(p1, worldRotYRad);
-    return projectPoint({ x: r2.x + offset.x, y: r2.y + offset.y, z: r2.z + offset.z }, yaw, pitch, scale, cx, cy);
-  });
-}
-
-function collectCylinderFaces(
-  part: BoxPart,
-  yaw: number,
-  pitch: number,
-  scale: number,
-  cx: number,
-  cy: number,
-  offset: Vec3,
-  alpha: number,
-  worldRotYRad: number,
-  borderAlpha = 0.09
-): RenderFace[] {
-  const segs = Math.max(8, part.segments ?? 12);
-  const rTop = part.rTop ?? part.w / 2;
-  const rBot = part.rBottom ?? part.w / 2;
-  const hh = part.h / 2;
-  const rx = part.rotX ?? 0;
-  const ry = part.rotY ?? 0;
-  const rz = part.rotZ ?? 0;
-
-  const topRing: { x: number; y: number; depth: number }[] = [];
-  const botRing: { x: number; y: number; depth: number }[] = [];
-  const normalsLocal: Vec3[] = [];
-
-  for (let i = 0; i < segs; i++) {
-    const a = (i / segs) * Math.PI * 2;
-    const ca = Math.cos(a);
-    const sa = Math.sin(a);
-    const pTop = rotateXYZ({ x: rTop * ca, y: hh, z: rTop * sa }, rx, ry, rz);
-    const pBot = rotateXYZ({ x: rBot * ca, y: -hh, z: rBot * sa }, rx, ry, rz);
-
-    const wTop = rotateY({ x: pTop.x + part.x, y: pTop.y + part.y, z: pTop.z + part.z }, worldRotYRad);
-    const wBot = rotateY({ x: pBot.x + part.x, y: pBot.y + part.y, z: pBot.z + part.z }, worldRotYRad);
-
-    topRing.push(projectPoint({ x: wTop.x + offset.x, y: wTop.y + offset.y, z: wTop.z + offset.z }, yaw, pitch, scale, cx, cy));
-    botRing.push(projectPoint({ x: wBot.x + offset.x, y: wBot.y + offset.y, z: wBot.z + offset.z }, yaw, pitch, scale, cx, cy));
-
-    const midA = ((i + 0.5) / segs) * Math.PI * 2;
-    normalsLocal.push({ x: Math.cos(midA), y: (rBot - rTop) / Math.max(0.05, part.h), z: Math.sin(midA) });
-  }
-
-  const faces: RenderFace[] = [];
-  const finish = part.finish ?? 'matte';
-
-  // Side quads (CCW viewed from outside: b0 -> b1 -> t1 -> t0)
-  for (let i = 0; i < segs; i++) {
-    const next = (i + 1) % segs;
-    const b0 = botRing[i]!;
-    const b1 = botRing[next]!;
-    const t1 = topRing[next]!;
-    const t0 = topRing[i]!;
-
-    const area2 = (b1.x - b0.x) * (t1.y - b0.y) - (b1.y - b0.y) * (t1.x - b0.x);
-    if (area2 >= 0.15) continue;
-
-    const worldN = rotateY(rotateXYZ(normalsLocal[i]!, rx, ry, rz), worldRotYRad);
-    const fill = computeLitColor(part.color, worldN, yaw, pitch, finish, part.metallic);
-    const avgDepth = (b0.depth + b1.depth + t1.depth + t0.depth) / 4;
-    const maxDepth = Math.max(b0.depth, b1.depth, t1.depth, t0.depth);
-
-    faces.push({
-      pts: [b0, b1, t1, t0],
-      outerEdges: [true, false, true, false],
-      isSubdivided: true,
-      avgDepth,
-      sortKey: avgDepth * 0.78 + maxDepth * 0.22,
-      fill,
-      stroke: `rgba(24, 20, 18, ${borderAlpha})`,
-      alpha,
-      photoImg: null,
-      drawPhoto: false,
-      texBounds: null,
-    });
-  }
-
-  // Top & Bottom caps
-  const pushCap = (ring: { x: number; y: number; depth: number }[], normalLocal: Vec3, reverse: boolean) => {
-    const pts = reverse ? [...ring].reverse() : ring;
-    const p0 = pts[0]!;
-    const p1 = pts[1]!;
-    const p2 = pts[2]!;
-    const area2 = (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x);
-    if (area2 >= 0.12) return;
-
-    const worldN = rotateY(rotateXYZ(normalLocal, rx, ry, rz), worldRotYRad);
-    const fill = computeLitColor(part.color, worldN, yaw, pitch, finish, part.metallic);
-    const avgDepth = pts.reduce((s, p) => s + p.depth, 0) / pts.length;
-    const maxDepth = Math.max(...pts.map((p) => p.depth));
-
-    faces.push({
-      pts,
-      outerEdges: pts.map(() => true),
-      isSubdivided: false,
-      avgDepth,
-      sortKey: avgDepth * 0.78 + maxDepth * 0.22,
-      fill,
-      stroke: `rgba(24, 20, 18, ${borderAlpha})`,
-      alpha,
-      photoImg: null,
-      drawPhoto: false,
-      texBounds: null,
-    });
-  };
-
-  pushCap(topRing, { x: 0, y: 1, z: 0 }, false);
-  pushCap(botRing, { x: 0, y: -1, z: 0 }, true);
-
-  return faces;
-}
-
-function collectBoxFaces(
-  part: BoxPart,
-  yaw: number,
-  pitch: number,
-  scale: number,
-  cx: number,
-  cy: number,
-  offset: Vec3,
-  alpha: number,
-  photoImg: HTMLImageElement | null,
-  worldRotYRad: number,
-  subdivideMaxSpan = 0.44,
-  borderAlpha = 0.11
-): RenderFace[] {
-  if (part.kind === 'cylinder') {
-    return collectCylinderFaces(part, yaw, pitch, scale, cx, cy, offset, alpha, worldRotYRad, borderAlpha);
-  }
-
-  const result: RenderFace[] = [];
-  const partsToProcess: BoxPart[] = [];
-
-  if (part.kind === 'bevel' && part.h >= 0.036 && !part.rotX && !part.rotZ) {
-    const bevelH = Math.min(0.018, part.h * 0.22);
-    const inset = Math.min(0.016, part.w * 0.04, part.d * 0.04);
-    partsToProcess.push(
-      { ...part, kind: 'box', h: part.h - bevelH, y: part.y - bevelH / 2, isMainSurface: false },
-      {
-        ...part,
-        kind: 'box',
-        w: Math.max(0.02, part.w - inset * 2),
-        h: bevelH,
-        d: Math.max(0.02, part.d - inset * 2),
-        y: part.y + (part.h - bevelH) / 2,
-      }
-    );
-  } else {
-    partsToProcess.push(part);
-  }
-
-  for (const unit of partsToProcess) {
-    const subParts = subdividePart(unit, subdivideMaxSpan);
-    const parentProjected =
-      photoImg && unit.isMainSurface
-        ? projectTransformedBoxCorners(unit, yaw, pitch, scale, cx, cy, offset, worldRotYRad)
-        : null;
-
-    for (const sp of subParts) {
-      const rx = sp.rotX ?? 0;
-      const ry = sp.rotY ?? 0;
-      const rz = sp.rotZ ?? 0;
-      const projected = projectTransformedBoxCorners(sp, yaw, pitch, scale, cx, cy, offset, worldRotYRad);
-      const isSubdivided = sp.nx > 1 || sp.ny > 1 || sp.nz > 1;
-      const finish = sp.finish ?? 'matte';
-
-      for (let fIdx = 0; fIdx < BOX_FACES.length; fIdx++) {
-        const f = BOX_FACES[fIdx]!;
-        const { exterior, outerEdges } = getFaceExteriorAndEdges(fIdx, sp.ix, sp.iy, sp.iz, sp.nx, sp.ny, sp.nz);
-        if (!exterior) continue;
-
-        const p0 = projected[f.idx[0]]!;
-        const p1 = projected[f.idx[1]]!;
-        const p2 = projected[f.idx[2]]!;
-        const p3 = projected[f.idx[3]]!;
-
-        const area2 = (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x);
-        if (area2 >= 0.18) continue;
-
-        const worldN = rotateY(rotateXYZ(f.normal, rx, ry, rz), worldRotYRad);
-        const avgDepth = (p0.depth + p1.depth + p2.depth + p3.depth) / 4;
-        const maxDepth = Math.max(p0.depth, p1.depth, p2.depth, p3.depth);
-
-        let texBounds: { x: number; y: number; w: number; h: number } | null = null;
-        const drawPhoto = Boolean(photoImg && sp.isMainSurface && f.isFront);
-        if (drawPhoto && parentProjected) {
-          const pp0 = parentProjected[f.idx[0]]!;
-          const pp1 = parentProjected[f.idx[1]]!;
-          const pp2 = parentProjected[f.idx[2]]!;
-          const pp3 = parentProjected[f.idx[3]]!;
-          const minX = Math.min(pp0.x, pp1.x, pp2.x, pp3.x);
-          const maxX = Math.max(pp0.x, pp1.x, pp2.x, pp3.x);
-          const minY = Math.min(pp0.y, pp1.y, pp2.y, pp3.y);
-          const maxY = Math.max(pp0.y, pp1.y, pp2.y, pp3.y);
-          texBounds = { x: minX, y: minY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) };
-        }
-
-        result.push({
-          pts: [p0, p1, p2, p3],
-          outerEdges,
-          isSubdivided,
-          avgDepth,
-          sortKey: avgDepth * 0.78 + maxDepth * 0.22,
-          fill: computeLitColor(sp.color, worldN, yaw, pitch, finish, sp.metallic),
-          stroke: `rgba(24, 20, 18, ${borderAlpha})`,
-          alpha,
-          photoImg,
-          drawPhoto,
-          texBounds,
-        });
-      }
-    }
-  }
-
-  return result;
-}
-
-function flushFaces(ctx: CanvasRenderingContext2D, faces: RenderFace[]) {
-  faces.sort((a, b) => b.sortKey - a.sortKey);
-  for (const face of faces) {
-    const pts = face.pts;
-    if (pts.length < 3) continue;
-    ctx.save();
-    ctx.globalAlpha = face.alpha;
-    ctx.beginPath();
-    ctx.moveTo(pts[0]!.x, pts[0]!.y);
-    for (let i = 1; i < pts.length; i++) {
-      ctx.lineTo(pts[i]!.x, pts[i]!.y);
-    }
-    ctx.closePath();
-    ctx.fillStyle = face.fill;
-    ctx.fill();
-
-    if (face.drawPhoto && face.photoImg && face.texBounds) {
-      ctx.save();
-      ctx.clip();
-      ctx.globalAlpha = face.alpha * 0.75;
-      ctx.drawImage(face.photoImg, face.texBounds.x, face.texBounds.y, face.texBounds.w, face.texBounds.h);
-      ctx.restore();
-    }
-
-    if (face.isSubdivided) {
-      ctx.strokeStyle = face.fill;
-      ctx.lineWidth = 1.25;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      for (let i = 0; i < pts.length; i++) {
-        if (!face.outerEdges[i]) {
-          const a = pts[i]!;
-          const b = pts[(i + 1) % pts.length]!;
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-        }
-      }
-      ctx.stroke();
-    }
-
-    ctx.strokeStyle = face.stroke;
-    ctx.lineWidth = 0.7;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    for (let i = 0; i < pts.length; i++) {
-      if (face.outerEdges[i]) {
-        const a = pts[i]!;
-        const b = pts[(i + 1) % pts.length]!;
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-      }
-    }
-    ctx.stroke();
-    ctx.restore();
-  }
 }
 
 export function renderSoftwareFurnitureFrame(
@@ -916,6 +470,8 @@ export function renderSoftwareFurnitureFrame(
     showPhotoBackdrop: boolean;
     applyPhotoTexture: boolean;
     photoImg: HTMLImageElement | null;
+    aiSpec?: FurnitureSpec3D | null;
+    interactive?: boolean;
   }
 ) {
   const { ctx, w, h } = resolveCanvasViewport(canvas);
@@ -930,7 +486,7 @@ export function renderSoftwareFurnitureFrame(
   const maxSpan = Math.max(dims.widthCm, dims.heightCm, dims.depthCm) / 100;
   const scale = (Math.min(w, h) * 0.45 * options.zoom) / Math.max(1.2, maxSpan);
   const cx = w * 0.5;
-  const cy = h * 0.65;
+  const cy = h * 0.66;
 
   // Warm showroom cyclorama backdrop + spotlight pool
   const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
@@ -976,11 +532,7 @@ export function renderSoftwareFurnitureFrame(
   }
 
   // Soft two-tier studio contact shadow
-  const shadowLayers = [
-    { mult: 1.08, alpha: 0.08 },
-    { mult: 0.94, alpha: 0.11 },
-  ];
-  for (const layer of shadowLayers) {
+  for (const layer of [{ mult: 1.08, alpha: 0.08 }, { mult: 0.94, alpha: 0.11 }]) {
     const sw = (dims.widthCm / 195) * layer.mult;
     const sd = (dims.depthCm / 195) * layer.mult;
     const shadowPts = [
@@ -1018,65 +570,49 @@ export function renderSoftwareFurnitureFrame(
     ctx.restore();
   }
 
-  const allFaces: RenderFace[] = [];
+  const meshes: ZTriMesh[] = [];
 
   if (options.showHumanRef) {
     const hx = -dims.widthCm / 200 - 0.58;
-    allFaces.push(
-      ...collectBoxFaces(
-        { kind: 'cylinder', w: 0.24, rTop: 0.12, rBottom: 0.1, h: 0.85, d: 0.24, x: 0, y: 0.425, z: 0, color: '#6b7280', segments: 12 },
-        options.yaw,
-        options.pitch,
-        scale,
-        cx,
-        cy,
-        { x: hx, y: 0, z: 0 },
-        0.5,
-        null,
+    meshes.push(
+      { kind: 'cylinder', w: 0.24, rTop: 0.12, rBottom: 0.1, h: 0.85, d: 0.24, x: 0, y: 0.425, z: 0, color: '#6b7280', alpha: 0.52, worldOffset: { x: hx, y: 0, z: 0 } },
+      { kind: 'cylinder', w: 0.32, rTop: 0.16, rBottom: 0.12, h: 0.62, d: 0.32, x: 0, y: 1.16, z: 0, color: '#6b7280', alpha: 0.52, worldOffset: { x: hx, y: 0, z: 0 } },
+      { kind: 'sphere', w: 0.22, h: 0.23, d: 0.22, x: 0, y: 1.63, z: 0, color: '#6b7280', alpha: 0.52, worldOffset: { x: hx, y: 0, z: 0 } }
+    );
+  }
+
+  const customSpec = options.aiSpec ?? product.spec_3d ?? null;
+  if (customSpec?.parts?.length) {
+    meshes.push(
+      ...aiPartsToZMeshes(
+        customSpec.parts,
+        product.color_hex,
+        undefined,
         0,
-        2,
-        0.1
-      ),
-      ...collectBoxFaces(
-        { kind: 'cylinder', w: 0.32, rTop: 0.16, rBottom: 0.12, h: 0.62, d: 0.32, x: 0, y: 1.16, z: 0, color: '#6b7280', segments: 12 },
-        options.yaw,
-        options.pitch,
-        scale,
-        cx,
-        cy,
-        { x: hx, y: 0, z: 0 },
-        0.5,
-        null,
-        0,
-        2,
-        0.1
-      ),
-      ...collectBoxFaces(
-        { kind: 'cylinder', w: 0.22, rTop: 0.11, rBottom: 0.11, h: 0.22, d: 0.22, x: 0, y: 1.63, z: 0, color: '#6b7280', segments: 12 },
-        options.yaw,
-        options.pitch,
-        scale,
-        cx,
-        cy,
-        { x: hx, y: 0, z: 0 },
-        0.5,
-        null,
-        0,
-        2,
-        0.1
+        options.applyPhotoTexture,
+        customSpec,
+        product.name
       )
     );
+  } else {
+    const parts = getFurnitureParts(shape, dims, product.color_hex);
+    meshes.push(...boxPartsToZMeshes(parts, { applyPhoto: options.applyPhotoTexture }));
   }
 
-  const parts = getFurnitureParts(shape, dims, product.color_hex);
-  const texImg = options.applyPhotoTexture ? options.photoImg : null;
-  for (const part of parts) {
-    allFaces.push(
-      ...collectBoxFaces(part, options.yaw, options.pitch, scale, cx, cy, { x: 0, y: 0, z: 0 }, 1, texImg, 0, 0.54, 0.11)
-    );
-  }
-
-  flushFaces(ctx, allFaces);
+  const photoBuf = options.applyPhotoTexture ? getPhotoSampleBuffer(options.photoImg) : null;
+  rasterizeZBufferMeshes(
+    ctx,
+    w,
+    h,
+    meshes,
+    options.yaw,
+    options.pitch,
+    scale,
+    cx,
+    cy,
+    photoBuf,
+    options.interactive ? 0.72 : 0.92
+  );
 
   if (options.showHumanRef) {
     const hx = -dims.widthCm / 200 - 0.58;
@@ -1148,40 +684,11 @@ export function renderSoftwareWarehouseFrame(
   const slabW = cols * spacingX + 1.4;
   const slabD = rows * spacingZ + 1.4;
 
-  flushFaces(
-    ctx,
-    collectBoxFaces(
-      { w: slabW, h: 0.08, d: slabD, x: 0, y: -0.04, z: 0, color: '#24201d', finish: 'steel' },
-      yaw,
-      pitch,
-      scale,
-      cx,
-      cy,
-      { x: 0, y: 0, z: 0 },
-      1,
-      null,
-      0,
-      3.5,
-      0.1
-    )
-  );
-
-  ctx.strokeStyle = 'rgba(234, 179, 8, 0.25)';
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([6, 6]);
-  for (let c = 0; c <= cols; c++) {
-    const lx = (c - cols / 2) * spacingX;
-    const a = projectPoint({ x: lx, y: 0.01, z: -slabD / 2 + 0.2 }, yaw, pitch, scale, cx, cy);
-    const b = projectPoint({ x: lx, y: 0.01, z: slabD / 2 - 0.2 }, yaw, pitch, scale, cx, cy);
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-  }
-  ctx.setLineDash([]);
+  const allMeshes: ZTriMesh[] = [
+    { kind: 'box', w: slabW, h: 0.08, d: slabD, x: 0, y: -0.04, z: 0, color: '#24201d', finish: 'steel' },
+  ];
 
   const hits: { product: ProductRecord; cx: number; cy: number; radius: number; depth: number }[] = [];
-  const allFaces: RenderFace[] = [];
   const tagDrawCalls: { x: number; y: number; text: string; border: string; bg: string }[] = [];
 
   products.forEach((product, idx) => {
@@ -1198,83 +705,61 @@ export function renderSoftwareWarehouseFrame(
     const statusColor = isOut ? '#ef4444' : isLow ? '#eab308' : '#22c55e';
     const padBorder = isSelected ? '#e96034' : isHovered ? '#f6ae90' : statusColor;
 
-    allFaces.push(
-      ...collectBoxFaces(
-        {
-          kind: 'bevel',
-          w: 2.6,
-          h: isSelected ? 0.14 : 0.09,
-          d: 2.6,
-          x: 0,
-          y: isSelected ? 0.07 : 0.045,
-          z: 0,
-          color: isSelected ? '#522918' : isHovered ? '#3d332d' : '#312b27',
-          finish: 'steel',
-        },
-        yaw,
-        pitch,
-        scale,
-        cx,
-        cy,
-        { x, y: 0, z },
-        1,
-        null,
-        0,
-        1.4,
-        0.12
-      ),
-      ...collectBoxFaces(
-        { w: 2.58, h: 0.06, d: 0.14, x: 0, y: 0.11, z: 1.24, color: padBorder, finish: 'emissive' },
-        yaw,
-        pitch,
-        scale,
-        cx,
-        cy,
-        { x, y: 0, z },
-        1,
-        null,
-        0,
-        1.4,
-        0.1
-      )
+    allMeshes.push(
+      {
+        kind: 'bevel',
+        w: 2.6,
+        h: isSelected ? 0.14 : 0.09,
+        d: 2.6,
+        x: 0,
+        y: isSelected ? 0.07 : 0.045,
+        z: 0,
+        color: isSelected ? '#522918' : isHovered ? '#3d332d' : '#312b27',
+        finish: 'steel',
+        worldOffset: { x, y: 0, z },
+      },
+      {
+        kind: 'box',
+        w: 2.58,
+        h: 0.06,
+        d: 0.14,
+        x: 0,
+        y: 0.11,
+        z: 1.24,
+        color: padBorder,
+        finish: 'emissive',
+        worldOffset: { x, y: 0, z },
+      }
     );
 
     if (showRacks) {
       const rackH = 2.05;
       [[-1.22, -1.22], [1.22, -1.22]].forEach(([rx, rz]) => {
-        allFaces.push(
-          ...collectBoxFaces(
-            { w: 0.08, h: rackH, d: 0.08, x: rx!, y: rackH / 2 + 0.08, z: rz!, color: '#424752', finish: 'steel', metallic: true },
-            yaw,
-            pitch,
-            scale,
-            cx,
-            cy,
-            { x, y: 0, z },
-            1,
-            null,
-            0,
-            2,
-            0.12
-          )
-        );
+        allMeshes.push({
+          kind: 'box',
+          w: 0.08,
+          h: rackH,
+          d: 0.08,
+          x: rx!,
+          y: rackH / 2 + 0.08,
+          z: rz!,
+          color: '#424752',
+          finish: 'steel',
+          worldOffset: { x, y: 0, z },
+        });
       });
-      allFaces.push(
-        ...collectBoxFaces(
-          { w: 2.52, h: 0.07, d: 0.1, x: 0, y: rackH + 0.06, z: -1.22, color: '#d97706', finish: 'brass' },
-          yaw,
-          pitch,
-          scale,
-          cx,
-          cy,
-          { x, y: 0, z },
-          1,
-          null,
-          0,
-          1.4,
-          0.12
-        )
-      );
+      allMeshes.push({
+        kind: 'box',
+        w: 2.52,
+        h: 0.07,
+        d: 0.1,
+        x: 0,
+        y: rackH + 0.06,
+        z: -1.22,
+        color: '#d97706',
+        finish: 'brass',
+        worldOffset: { x, y: 0, z },
+      });
     }
 
     const shape = inferShape3D(product);
@@ -1292,57 +777,35 @@ export function renderSoftwareWarehouseFrame(
       y: p.y * norm,
       z: p.z * norm,
     }));
-    for (const p of parts) {
-      allFaces.push(
-        ...collectBoxFaces(p, yaw, pitch, scale, cx, cy, { x, y: 0.1, z }, 1, null, 0, 0.8, 0.1)
-      );
-    }
+    allMeshes.push(...boxPartsToZMeshes(parts, { worldOffset: { x, y: 0.1, z } }));
 
     const visualUnits = Math.min(8, Math.max(0, product.stock));
     if (visualUnits > 0) {
-      allFaces.push(
-        ...collectBoxFaces(
-          { w: 1.0, h: 0.04, d: 0.28, x: -0.58, y: 0.12, z: -0.92, color: '#a17c52', finish: 'wood' },
-          yaw,
-          pitch,
-          scale,
-          cx,
-          cy,
-          { x, y: 0, z },
-          1,
-          null,
-          0,
-          1,
-          0.1
-        )
-      );
+      allMeshes.push({
+        kind: 'box',
+        w: 1.0,
+        h: 0.04,
+        d: 0.28,
+        x: -0.58,
+        y: 0.12,
+        z: -0.92,
+        color: '#a17c52',
+        finish: 'wood',
+        worldOffset: { x, y: 0, z },
+      });
     }
     for (let u = 0; u < visualUnits; u++) {
-      allFaces.push(
-        ...collectBoxFaces(
-          {
-            kind: 'bevel',
-            w: 0.2,
-            h: 0.15,
-            d: 0.2,
-            x: -0.94 + (u % 4) * 0.24,
-            y: 0.21 + Math.floor(u / 4) * 0.16,
-            z: -0.92,
-            color: u < product.reserved ? '#3b82f6' : statusColor,
-          },
-          yaw,
-          pitch,
-          scale,
-          cx,
-          cy,
-          { x, y: 0, z },
-          1,
-          null,
-          0,
-          1,
-          0.12
-        )
-      );
+      allMeshes.push({
+        kind: 'bevel',
+        w: 0.2,
+        h: 0.15,
+        d: 0.2,
+        x: -0.94 + (u % 4) * 0.24,
+        y: 0.21 + Math.floor(u / 4) * 0.16,
+        z: -0.92,
+        color: u < product.reserved ? '#3b82f6' : statusColor,
+        worldOffset: { x, y: 0, z },
+      });
     }
 
     const frontTag = projectPoint({ x, y: 0.05, z: z + 1.48 }, yaw, pitch, scale, cx, cy);
@@ -1357,9 +820,23 @@ export function renderSoftwareWarehouseFrame(
     hits.push({ product, cx: proj.x, cy: proj.y, radius: Math.max(36, scale * 1.25), depth: proj.depth });
   });
 
-  flushFaces(ctx, allFaces);
-  tagDrawCalls.forEach((t) => drawTag(ctx, t.x, t.y, t.text, t.border, t.bg));
+  rasterizeZBufferMeshes(ctx, w, h, allMeshes, yaw, pitch, scale, cx, cy, null, 0.85);
 
+  ctx.strokeStyle = 'rgba(234, 179, 8, 0.22)';
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([6, 6]);
+  for (let c = 0; c <= cols; c++) {
+    const lx = (c - cols / 2) * spacingX;
+    const a = projectPoint({ x: lx, y: 0.02, z: -slabD / 2 + 0.2 }, yaw, pitch, scale, cx, cy);
+    const b = projectPoint({ x: lx, y: 0.02, z: slabD / 2 - 0.2 }, yaw, pitch, scale, cx, cy);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  tagDrawCalls.forEach((t) => drawTag(ctx, t.x, t.y, t.text, t.border, t.bg));
   return hits;
 }
 
@@ -1437,191 +914,22 @@ export function renderSoftwareRoomFrame(
   const cy = h * 0.62;
 
   const winW = Math.min(1.5, roomWidthM * 0.42);
-  const roomShellFaces: RenderFace[] = [
-    ...collectBoxFaces(
-      { w: roomWidthM, h: 0.08, d: roomDepthM, x: 0, y: -0.04, z: 0, color: palette.floor, finish: 'wood' },
-      yaw,
-      pitch,
-      scale,
-      cx,
-      cy,
-      { x: 0, y: 0, z: 0 },
-      1,
-      null,
-      0,
-      2,
-      0.08
-    ),
-    ...collectBoxFaces(
-      { w: roomWidthM, h: 2.35, d: 0.08, x: 0, y: 1.175, z: -roomDepthM / 2 - 0.04, color: palette.wallBack },
-      yaw,
-      pitch,
-      scale,
-      cx,
-      cy,
-      { x: 0, y: 0, z: 0 },
-      1,
-      null,
-      0,
-      2,
-      0.08
-    ),
-    ...collectBoxFaces(
-      { w: 0.08, h: 2.35, d: roomDepthM, x: -roomWidthM / 2 - 0.04, y: 1.175, z: 0, color: palette.wallLeft },
-      yaw,
-      pitch,
-      scale,
-      cx,
-      cy,
-      { x: 0, y: 0, z: 0 },
-      1,
-      null,
-      0,
-      2,
-      0.08
-    ),
-    // Architectural baseboards (zócalos)
-    ...collectBoxFaces(
-      { w: roomWidthM, h: 0.1, d: 0.025, x: 0, y: 0.05, z: -roomDepthM / 2 + 0.012, color: '#ffffff' },
-      yaw,
-      pitch,
-      scale,
-      cx,
-      cy,
-      { x: 0, y: 0, z: 0 },
-      1,
-      null,
-      0,
-      2,
-      0.08
-    ),
-    ...collectBoxFaces(
-      { w: 0.025, h: 0.1, d: roomDepthM, x: -roomWidthM / 2 + 0.012, y: 0.05, z: 0, color: '#f3efe8' },
-      yaw,
-      pitch,
-      scale,
-      cx,
-      cy,
-      { x: 0, y: 0, z: 0 },
-      1,
-      null,
-      0,
-      2,
-      0.08
-    ),
-    // Window frame + glass + mullion
-    ...collectBoxFaces(
-      { w: winW + 0.08, h: 1.13, d: 0.03, x: 0, y: 1.45, z: -roomDepthM / 2 + 0.01, color: '#453b34', finish: 'wood' },
-      yaw,
-      pitch,
-      scale,
-      cx,
-      cy,
-      { x: 0, y: 0, z: 0 },
-      1,
-      null,
-      0,
-      2,
-      0.1
-    ),
-    ...collectBoxFaces(
-      { w: winW, h: 1.05, d: 0.02, x: 0, y: 1.45, z: -roomDepthM / 2 + 0.018, color: '#d7e9f7', finish: 'glass' },
-      yaw,
-      pitch,
-      scale,
-      cx,
-      cy,
-      { x: 0, y: 0, z: 0 },
-      1,
-      null,
-      0,
-      2,
-      0.1
-    ),
-    ...collectBoxFaces(
-      { w: 0.03, h: 1.05, d: 0.03, x: 0, y: 1.45, z: -roomDepthM / 2 + 0.024, color: '#453b34' },
-      yaw,
-      pitch,
-      scale,
-      cx,
-      cy,
-      { x: 0, y: 0, z: 0 },
-      1,
-      null,
-      0,
-      2,
-      0.08
-    ),
-    // Framed minimalist wall art on left wall
-    ...collectBoxFaces(
-      { w: 0.03, h: 0.72, d: 0.56, x: -roomWidthM / 2 + 0.015, y: 1.42, z: 0, color: '#3b2e26' },
-      yaw,
-      pitch,
-      scale,
-      cx,
-      cy,
-      { x: 0, y: 0, z: 0 },
-      1,
-      null,
-      0,
-      2,
-      0.08
-    ),
-    ...collectBoxFaces(
-      { w: 0.02, h: 0.62, d: 0.46, x: -roomWidthM / 2 + 0.022, y: 1.42, z: 0, color: '#e8d7c3' },
-      yaw,
-      pitch,
-      scale,
-      cx,
-      cy,
-      { x: 0, y: 0, z: 0 },
-      1,
-      null,
-      0,
-      2,
-      0.08
-    ),
+  const sceneMeshes: ZTriMesh[] = [
+    { kind: 'box', w: roomWidthM, h: 0.08, d: roomDepthM, x: 0, y: -0.04, z: 0, color: palette.floor, finish: 'wood' },
+    { kind: 'box', w: roomWidthM, h: 2.35, d: 0.08, x: 0, y: 1.175, z: -roomDepthM / 2 - 0.04, color: palette.wallBack },
+    { kind: 'box', w: 0.08, h: 2.35, d: roomDepthM, x: -roomWidthM / 2 - 0.04, y: 1.175, z: 0, color: palette.wallLeft },
+    { kind: 'box', w: roomWidthM, h: 0.1, d: 0.025, x: 0, y: 0.05, z: -roomDepthM / 2 + 0.012, color: '#ffffff' },
+    { kind: 'box', w: 0.025, h: 0.1, d: roomDepthM, x: -roomWidthM / 2 + 0.012, y: 0.05, z: 0, color: '#f3efe8' },
+    { kind: 'box', w: winW + 0.08, h: 1.13, d: 0.03, x: 0, y: 1.45, z: -roomDepthM / 2 + 0.01, color: '#453b34', finish: 'wood' },
+    { kind: 'box', w: winW, h: 1.05, d: 0.02, x: 0, y: 1.45, z: -roomDepthM / 2 + 0.018, color: '#d7e9f7', finish: 'glass' },
+    { kind: 'box', w: 0.03, h: 1.05, d: 0.03, x: 0, y: 1.45, z: -roomDepthM / 2 + 0.024, color: '#453b34' },
+    { kind: 'box', w: 0.03, h: 0.72, d: 0.56, x: -roomWidthM / 2 + 0.015, y: 1.42, z: 0, color: '#3b2e26' },
+    { kind: 'box', w: 0.02, h: 0.62, d: 0.46, x: -roomWidthM / 2 + 0.022, y: 1.42, z: 0, color: '#e8d7c3' },
   ];
-  flushFaces(ctx, roomShellFaces);
-
-  // Subtle floor sunlight beam from window
-  const sunPts = [
-    projectPoint({ x: -winW / 2, y: 0.004, z: -roomDepthM / 2 + 0.1 }, yaw, pitch, scale, cx, cy),
-    projectPoint({ x: winW / 2, y: 0.004, z: -roomDepthM / 2 + 0.1 }, yaw, pitch, scale, cx, cy),
-    projectPoint({ x: winW * 0.68, y: 0.004, z: roomDepthM * 0.2 }, yaw, pitch, scale, cx, cy),
-    projectPoint({ x: -winW * 0.45, y: 0.004, z: roomDepthM * 0.2 }, yaw, pitch, scale, cx, cy),
-  ];
-  ctx.save();
-  ctx.fillStyle = 'rgba(255, 250, 232, 0.26)';
-  ctx.beginPath();
-  ctx.moveTo(sunPts[0]!.x, sunPts[0]!.y);
-  sunPts.slice(1).forEach((pt) => ctx.lineTo(pt.x, pt.y));
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-  ctx.strokeStyle = palette.grid;
-  ctx.lineWidth = 1;
-  for (let gx = -roomWidthM / 2; gx <= roomWidthM / 2 + 0.01; gx += 0.5) {
-    const a = projectPoint({ x: gx, y: 0.008, z: -roomDepthM / 2 }, yaw, pitch, scale, cx, cy);
-    const b = projectPoint({ x: gx, y: 0.008, z: roomDepthM / 2 }, yaw, pitch, scale, cx, cy);
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-  }
-  for (let gz = -roomDepthM / 2; gz <= roomDepthM / 2 + 0.01; gz += 0.5) {
-    const a = projectPoint({ x: -roomWidthM / 2, y: 0.008, z: gz }, yaw, pitch, scale, cx, cy);
-    const b = projectPoint({ x: roomWidthM / 2, y: 0.008, z: gz }, yaw, pitch, scale, cx, cy);
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-  }
 
   const hits: { uid: string; cx: number; cy: number; radius: number }[] = [];
-  const furnitureFaces: RenderFace[] = [];
   const tags: { x: number; y: number; text: string; border: string }[] = [];
+  const selectionHighlights: { corners: { x: number; y: number }[]; hasIssue: boolean }[] = [];
 
   items.forEach((entry) => {
     const shape = inferShape3D(entry.product);
@@ -1643,24 +951,24 @@ export function renderSoftwareRoomFrame(
         const r = rotateY(c, worldRotRad);
         return projectPoint({ x: r.x + entry.x, y: r.y, z: r.z + entry.z }, yaw, pitch, scale, cx, cy);
       });
-      ctx.save();
-      ctx.strokeStyle = hasIssue ? '#ef4444' : '#b4532a';
-      ctx.fillStyle = hasIssue ? 'rgba(239,68,68,0.16)' : 'rgba(180,83,42,0.14)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(corners[0]!.x, corners[0]!.y);
-      corners.slice(1).forEach((c) => ctx.lineTo(c.x, c.y));
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+      selectionHighlights.push({ corners, hasIssue });
     }
 
-    const parts = getFurnitureParts(shape, dims, entry.product.color_hex);
-    for (const p of parts) {
-      furnitureFaces.push(
-        ...collectBoxFaces(p, yaw, pitch, scale, cx, cy, { x: entry.x, y: 0, z: entry.z }, 1, null, worldRotRad, 0.55, 0.1)
+    if (entry.product.spec_3d?.parts?.length) {
+      sceneMeshes.push(
+        ...aiPartsToZMeshes(
+          entry.product.spec_3d.parts,
+          entry.product.color_hex,
+          { x: entry.x, y: 0, z: entry.z },
+          worldRotRad,
+          false,
+          entry.product.spec_3d,
+          entry.product.name
+        )
       );
+    } else {
+      const parts = getFurnitureParts(shape, dims, entry.product.color_hex);
+      sceneMeshes.push(...boxPartsToZMeshes(parts, { worldOffset: { x: entry.x, y: 0, z: entry.z }, worldRotY: worldRotRad }));
     }
 
     const pt = projectPoint({ x: entry.x, y: 0.45, z: entry.z }, yaw, pitch, scale, cx, cy);
@@ -1675,7 +983,41 @@ export function renderSoftwareRoomFrame(
     hits.push({ uid: entry.uid, cx: pt.x, cy: pt.y, radius: Math.max(30, scale * 0.85) });
   });
 
-  flushFaces(ctx, furnitureFaces);
+  rasterizeZBufferMeshes(ctx, w, h, sceneMeshes, yaw, pitch, scale, cx, cy, null, 0.85);
+
+  ctx.strokeStyle = palette.grid;
+  ctx.lineWidth = 1;
+  for (let gx = -roomWidthM / 2; gx <= roomWidthM / 2 + 0.01; gx += 0.5) {
+    const a = projectPoint({ x: gx, y: 0.008, z: -roomDepthM / 2 }, yaw, pitch, scale, cx, cy);
+    const b = projectPoint({ x: gx, y: 0.008, z: roomDepthM / 2 }, yaw, pitch, scale, cx, cy);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+  for (let gz = -roomDepthM / 2; gz <= roomDepthM / 2 + 0.01; gz += 0.5) {
+    const a = projectPoint({ x: -roomWidthM / 2, y: 0.008, z: gz }, yaw, pitch, scale, cx, cy);
+    const b = projectPoint({ x: roomWidthM / 2, y: 0.008, z: gz }, yaw, pitch, scale, cx, cy);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+
+  for (const sel of selectionHighlights) {
+    ctx.save();
+    ctx.strokeStyle = sel.hasIssue ? '#ef4444' : '#b4532a';
+    ctx.fillStyle = sel.hasIssue ? 'rgba(239,68,68,0.16)' : 'rgba(180,83,42,0.14)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(sel.corners[0]!.x, sel.corners[0]!.y);
+    sel.corners.slice(1).forEach((c) => ctx.lineTo(c.x, c.y));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   tags.forEach((t) => drawTag(ctx, t.x, t.y, t.text, t.border));
 
   const fl = projectPoint({ x: -roomWidthM / 2, y: 0.01, z: roomDepthM / 2 + 0.16 }, yaw, pitch, scale, cx, cy);

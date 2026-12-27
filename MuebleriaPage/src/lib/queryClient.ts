@@ -47,6 +47,7 @@ export const queryKeys = {
     list: (q?: string) => [...queryKeys.sales.all, 'list', q ?? ''] as const,
     detail: (id: string) => [...queryKeys.sales.all, 'detail', id] as const,
     quotes: () => [...queryKeys.sales.all, 'quotes'] as const,
+    invoices: () => [...queryKeys.sales.all, 'invoices'] as const,
   },
   customers: {
     all: ['customers'] as const,

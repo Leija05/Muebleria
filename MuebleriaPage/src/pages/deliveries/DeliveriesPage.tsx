@@ -41,6 +41,7 @@ export function DeliveriesPage() {
   const [receivedBy, setReceivedBy] = useState('');
   const [paidReported, setPaidReported] = useState(false);
   const [paidAmount, setPaidAmount] = useState('');
+  const [paidMethod, setPaidMethod] = useState('efectivo');
 
   const [failTarget, setFailTarget] = useState<DeliveryRecord | null>(null);
   const [failNotes, setFailNotes] = useState('');
@@ -68,6 +69,7 @@ export function DeliveriesPage() {
         status: 'entregada',
         received_by: receivedBy.trim(),
         paid: paidReported,
+        paid_method: paidReported ? paidMethod : undefined,
         paid_amount: paidReported && paidAmount ? Number(paidAmount) : undefined,
       });
       toastHelpers.success('Entrega confirmada; el inventario fue actualizado');
@@ -75,6 +77,7 @@ export function DeliveriesPage() {
       setReceivedBy('');
       setPaidReported(false);
       setPaidAmount('');
+      setPaidMethod('efectivo');
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo confirmar la entrega');
     }
@@ -306,20 +309,37 @@ export function DeliveriesPage() {
             </label>
           </div>
           {paidReported && (
-            <div>
-              <label htmlFor="paid-amount" className="block text-sm font-medium mb-1">
-                Monto reportado (opcional)
-              </label>
-              <input
-                id="paid-amount"
-                type="number"
-                min={0.01}
-                step="0.01"
-                value={paidAmount}
-                onChange={(e) => setPaidAmount(e.target.value)}
-                placeholder="0.00"
-                className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="paid-amount" className="block text-sm font-medium mb-1">
+                  Monto reportado ($)
+                </label>
+                <input
+                  id="paid-amount"
+                  type="number"
+                  min={0.01}
+                  step="0.01"
+                  value={paidAmount}
+                  onChange={(e) => setPaidAmount(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums"
+                />
+              </div>
+              <div>
+                <label htmlFor="paid-method" className="block text-sm font-medium mb-1">
+                  Forma de pago
+                </label>
+                <select
+                  id="paid-method"
+                  value={paidMethod}
+                  onChange={(e) => setPaidMethod(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+                >
+                  <option value="efectivo">Efectivo</option>
+                  <option value="tarjeta">Tarjeta</option>
+                  <option value="transferencia">Transferencia</option>
+                </select>
+              </div>
             </div>
           )}
           <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">

@@ -247,7 +247,7 @@ export function buildFurnitureGroup(
     return mesh;
   };
 
-  const addTaperedLeg = (x: number, z: number, legH: number, topR = 0.028, botR = 0.016, style: string = 'tapered') => {
+  const addTaperedLeg = (x: number, z: number, legH: number, topR = 0.028, botR = 0.016, style = 'tapered') => {
     const ferruleH = Math.min(0.035, legH * 0.22);
     if (style === 'metal' || style === 'acrylic') {
       const legMat = style === 'metal' ? steelMat : new THREE.MeshPhysicalMaterial({ color: '#e8e8e8', roughness: 0.1, metalness: 0.3, transmission: 0.8, thickness: 0.02, transparent: true });
@@ -838,7 +838,7 @@ export function buildFurnitureGroup(
       addRoundedBox(w * 0.72, 0.67, 0.05, 0, h + 0.35, -d / 2 + 0.055, accentMat, 0.01);
 
       // Side drawers
-      for (let side of [-1, 1]) {
+      for (const side of [-1, 1]) {
         addRoundedBox(0.3, h - 0.2, d - 0.1, side * (w / 2 - 0.15), (h - 0.1) / 2, 0, accentMat, 0.012);
         for (let i = 0; i < 3; i++) {
           const dy = 0.15 + i * (h - 0.3) / 3;
@@ -1113,7 +1113,7 @@ export function buildFurnitureGroup(
       addCylinder(0.03, 0.03, topT + 0.02, 0, h - topT / 2, -d / 2 + 0.08, new THREE.MeshStandardMaterial({ color: '#1a1a1a' }), 16);
 
       // Side drawers
-      for (let side of [-1, 1]) {
+      for (const side of [-1, 1]) {
         const dx = side * (centerW / 2 + sideW / 2);
         for (let i = 0; i < 2; i++) {
           const dy = legH + 0.05 + i * (bodyH - 0.1) / 2 + (bodyH - 0.1) / 4;
@@ -1267,12 +1267,14 @@ export function buildExplodedView(
   const mainGroup = buildFurnitureGroup(shape, dims, options);
   mainGroup.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
-      const clone = obj.clone();
-      clone.geometry = obj.geometry.clone();
-      clone.material = obj.material.clone();
-      clone.position.copy(obj.position);
-      clone.rotation.copy(obj.rotation);
-      clone.scale.copy(obj.scale);
+      const srcMesh = obj as THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>;
+      const rawMat = srcMesh.material;
+      const clonedMat = Array.isArray(rawMat) ? rawMat.map((m) => m.clone()) : rawMat.clone();
+      const clone = new THREE.Mesh(srcMesh.geometry.clone(), clonedMat);
+      clone.name = srcMesh.name;
+      clone.position.copy(srcMesh.position);
+      clone.rotation.copy(srcMesh.rotation);
+      clone.scale.copy(srcMesh.scale);
       // Explode based on object type
       const name = obj.name || '';
       let explodeFactor = 0.3;

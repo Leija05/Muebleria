@@ -7,6 +7,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/nueva-venta': 'Nueva venta',
   '/ventas': 'Ventas',
   '/cotizaciones': 'Cotizaciones',
+  '/facturacion': 'Facturación CFDI 4.0',
   '/clientes': 'Clientes',
   '/productos': 'Inventario',
   '/inventario-3d': 'Showroom & Inventario 3D',

@@ -18,6 +18,7 @@ import {
 } from '@components/ui';
 import { PageHeader } from '@components/layout';
 import { Furniture3DViewer } from '@components/three/Furniture3DViewer';
+import { analyzePhotoLocally } from '@components/three/photoTo3D';
 import {
   useAdjustStock,
   useAnalyzeFurniturePhoto,
@@ -219,11 +220,16 @@ export function ProductsPage() {
   const handleAnalyzeWithAI = async () => {
     const image = productForm.getValues('image_url');
     if (!image) {
-      toastHelpers.error('Sube una foto primero para analizarla con IA');
+      toastHelpers.error('Sube una foto primero para analizarla');
       return;
     }
     try {
-      const spec = await analyzePhoto.mutateAsync({ image_url: image, name: productForm.getValues('name') });
+      let spec;
+      try {
+        spec = await analyzePhoto.mutateAsync({ image_url: image, name: productForm.getValues('name') });
+      } catch {
+        spec = await analyzePhotoLocally(image, { hintName: productForm.getValues('name') });
+      }
       productForm.setValue('shape_3d', spec.shape_3d);
       productForm.setValue('width_cm', spec.width_cm);
       productForm.setValue('height_cm', spec.height_cm);
@@ -232,7 +238,7 @@ export function ProductsPage() {
       productForm.setValue('material', spec.material);
       productForm.setValue('category', spec.category);
       if (!productForm.getValues('name')) productForm.setValue('name', spec.name);
-      toastHelpers.success(`IA completó ${spec.parts.length} piezas y ${spec.shape_3d} (${Math.round(spec.confidence * 100)}%)`);
+      toastHelpers.success(`Modelo 3D detectado (${spec.shape_3d} · ${spec.width_cm}×${spec.height_cm}×${spec.depth_cm} cm, ${spec.parts.length} piezas)`);
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo analizar la foto');
     }

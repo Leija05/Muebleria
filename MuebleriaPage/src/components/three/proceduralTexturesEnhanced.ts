@@ -96,7 +96,7 @@ function createNormalFromHeight(heightMap: THREE.Texture, scale = 1): THREE.Text
   return tex;
 }
 
-function generateWoodGrain(ctx: CanvasRenderingContext2D, w: number, h: number, color: string, grainScale: number = 1): void {
+function generateWoodGrain(ctx: CanvasRenderingContext2D, w: number, h: number, color: string, grainScale = 1): void {
   const baseColor = new THREE.Color(color);
   const dark = new THREE.Color(color).offsetHSL(0, 0.05, -0.25);
   const light = new THREE.Color(color).offsetHSL(0, -0.05, 0.2);
@@ -152,7 +152,7 @@ function generateWoodGrain(ctx: CanvasRenderingContext2D, w: number, h: number, 
   }
 }
 
-function generateFabricWeave(ctx: CanvasRenderingContext2D, w: number, h: number, color: string, weaveScale: number = 1): void {
+function generateFabricWeave(ctx: CanvasRenderingContext2D, w: number, h: number, color: string, weaveScale = 1): void {
   const baseColor = new THREE.Color(color);
   const dark = new THREE.Color(color).offsetHSL(0, 0.08, -0.15);
   const light = new THREE.Color(color).offsetHSL(0, -0.08, 0.12);
@@ -435,11 +435,7 @@ export function createPBRTextures(color: string, type: 'wood' | 'fabric' | 'leat
 
   let map: THREE.Texture;
   let bumpMap: THREE.Texture;
-  let roughnessMap: THREE.Texture;
-  let aoMap: THREE.Texture;
   let displacementMap: THREE.Texture;
-  let metalnessMap: THREE.Texture;
-  let normalMap: THREE.Texture;
 
   if (type === 'wood') {
     map = createCanvasTexture(size, size, (ctx) => generateWoodGrain(ctx, size, size, color, scale));
@@ -468,15 +464,15 @@ export function createPBRTextures(color: string, type: 'wood' | 'fabric' | 'leat
     displacementMap = createCanvasTexture(size, size, (ctx) => { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, size, size); });
   }
 
-  roughnessMap = createCanvasTexture(size, size, (ctx) => generateRoughnessMap(ctx, size, size, roughness, 0.15));
-  aoMap = createCanvasTexture(size, size, (ctx) => generateAOMap(ctx, size, size, 0.5));
-  metalnessMap = createCanvasTexture(size, size, (ctx) => {
+  const roughnessMap = createCanvasTexture(size, size, (ctx) => generateRoughnessMap(ctx, size, size, roughness, 0.15));
+  const aoMap = createCanvasTexture(size, size, (ctx) => generateAOMap(ctx, size, size, 0.5));
+  const metalnessMap = createCanvasTexture(size, size, (ctx) => {
     const val = Math.floor(metalness * 255);
     ctx.fillStyle = `rgb(${val}, ${val}, ${val})`;
     ctx.fillRect(0, 0, size, size);
   });
 
-  normalMap = createNormalFromHeight(bumpMap, type === 'fabric' ? 1.5 : type === 'leather' ? 1.2 : 1);
+  const normalMap = createNormalFromHeight(bumpMap, type === 'fabric' ? 1.5 : type === 'leather' ? 1.2 : 1);
 
   const textures: PBRTextures = {
     map,
@@ -886,7 +882,7 @@ export function getMaterialPreset(type: 'wood' | 'fabric' | 'leather' | 'metal' 
     case 'metal': presets = getMetalPresets(baseColor); break;
     case 'ceramic': presets = getCeramicPresets(baseColor); break;
     case 'glass': presets = getGlassPresets(); break;
-    default: throw new Error(`Unknown material type: ${type}`);
+    default: throw new Error(`Unknown material type: ${String(type)}`);
   }
   return presets[index % presets.length]!;
 }

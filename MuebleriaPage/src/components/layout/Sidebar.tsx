@@ -43,6 +43,7 @@ const NAV_ITEMS: NavItem[] = [
   { path: '/nueva-venta', label: 'Nueva venta', icon: <ShoppingCart className="h-4 w-4" />, section: 'Comercial' },
   { path: '/ventas', label: 'Ventas', icon: <Receipt className="h-4 w-4" />, section: 'Comercial' },
   { path: '/cotizaciones', label: 'Cotizaciones', icon: <FileText className="h-4 w-4" />, section: 'Comercial' },
+  { path: '/facturacion', label: 'Facturación CFDI', icon: <Receipt className="h-4 w-4" />, section: 'Comercial' },
   { path: '/clientes', label: 'Clientes', icon: <Users className="h-4 w-4" />, section: 'Comercial' },
   { path: '/productos', label: 'Inventario', icon: <Package className="h-4 w-4" />, section: 'Operaciones' },
   { path: '/inventario-3d', label: 'Showroom & 3D', icon: <Box className="h-4 w-4" />, section: 'Operaciones' },

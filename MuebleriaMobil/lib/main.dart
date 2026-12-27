@@ -20,7 +20,7 @@ class MuebleriaApp extends StatelessWidget {
         builder: (context, mode, _) => ValueListenableBuilder<String?>(
           valueListenable: Session.tokenNotifier,
           builder: (context, token, _) => MaterialApp(
-            title: 'Mueblería Móvil',
+            title: 'Nova Furniture',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.light(),
             darkTheme: AppTheme.dark(),
