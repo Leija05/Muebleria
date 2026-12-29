@@ -1,9 +1,16 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import '../design_system.dart';
+import '../geo.dart';
 import '../models.dart';
+import '../widgets/action_success.dart';
+import '../widgets/signature_pad.dart';
 
 class DeliveriesPage extends StatefulWidget {
   const DeliveriesPage({super.key});
@@ -16,18 +23,34 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
   String? _date;
   String _status = 'abiertas';
   Future<List<Delivery>>? _future;
+  Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
     _reload();
+    _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (mounted) _reload();
+    });
   }
 
-  void _reload() {
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _reload() async {
+    final request = Api.getList('/deliveries', _date == null ? null : {'date': _date!})
+        .then((rows) => rows.map(Delivery.fromJson).toList());
     setState(() {
-      _future = Api.getList('/deliveries', _date == null ? null : {'date': _date!})
-          .then((rows) => rows.map(Delivery.fromJson).toList());
+      _future = request;
     });
+    try {
+      await request;
+    } catch (_) {
+      // FutureBuilder muestra el error y permite reintentar.
+    }
   }
 
   List<Delivery> _filter(List<Delivery> rows) {
@@ -65,11 +88,19 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
     }
   }
 
-  Future<void> _changeStatus(Delivery d, String status,
-      {String? receivedBy, bool? paid, double? paidAmount, String? paidMethod, String? notes}) async {
+  Future<bool> _changeStatus(Delivery d, String status,
+      {String? receivedBy,
+      bool? paid,
+      double? paidAmount,
+      String? paidMethod,
+      String? signature,
+      String? notes,
+      RoutePoint? gps}) async {
     final body = <String, dynamic>{'status': status};
+    if (gps != null) body['gps_coords'] = {'lat': gps.lat, 'lng': gps.lng};
     if (status == 'entregada') {
       body['received_by'] = receivedBy;
+      body['signature'] = signature;
       if (paid == true) {
         body['paid'] = true;
         if (paidMethod != null) body['paid_method'] = paidMethod;
@@ -81,21 +112,114 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
     try {
       await Api.post('/deliveries/${d.id}/status', body);
       if (mounted) {
-        toast(context, 'Entrega #${d.id} actualizada');
         _reload();
+        if (status == 'entregada') {
+          await showActionSuccess(
+            context,
+            title: '¡Entrega completada!',
+            detail: 'Pedido #${d.id} recibido por ${receivedBy ?? 'el cliente'}',
+            amount: paid == true && paidAmount != null ? money(paidAmount) : null,
+            icon: Icons.local_shipping_rounded,
+          );
+        } else {
+          toast(context, 'Entrega #${d.id} actualizada');
+        }
       }
+      return true;
     } catch (e) {
       if (mounted) toast(context, e, error: true);
+      return false;
     }
   }
 
-  Future<void> _startRoute(Delivery d) => _changeStatus(d, 'en_ruta');
+  Future<void> _startRoute(Delivery d) async {
+    final gps = await GeoService.currentPosition();
+    if (!await _changeStatus(d, 'en_ruta', gps: gps)) return;
+    await _openDirections(d);
+  }
 
-  Future<void> _openMaps(String address) async {
-    final uri = Uri.parse('https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(address)}');
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication) && mounted) {
-      toast(context, 'No se pudo abrir Maps', error: true);
+  Future<void> _goToBranch(Delivery d) async {
+    final branch = GeoService.parse(d.branchLat, d.branchLng);
+    final address = d.branchAddress ?? '';
+    final ok = await GeoService.openDirections(null, branch, address);
+    if (!ok && mounted) toast(context, 'No se pudo abrir Google Maps', error: true);
+  }
+
+  Future<void> _afterDelivered(Delivery d) async {
+    late final List<Delivery> remaining;
+    try {
+      final rows = await Api.getList('/deliveries');
+      remaining = rows.map(Delivery.fromJson)
+          .where((x) => x.status == 'programada' || x.status == 'en_ruta')
+          .toList()
+        ..sort((a, b) {
+          final route = a.route.compareTo(b.route);
+          if (route != 0) return route;
+          final stop = a.stopOrder.compareTo(b.stopOrder);
+          return stop != 0 ? stop : a.id.compareTo(b.id);
+        });
+    } catch (e) {
+      if (mounted) toast(context, 'No se pudo consultar las siguientes entregas: $e', error: true);
+      return;
     }
+    if (!mounted) return;
+    if (remaining.isEmpty) {
+      await _goToBranch(d);
+      return;
+    }
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('Entrega completada'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('¿Deseas marcar la siguiente ubicación de entrega?',
+                style: const TextStyle(fontSize: 14)),
+            const SizedBox(height: 12),
+            ...remaining.take(5).map(
+                  (x) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    leading: const Icon(Icons.place_outlined, size: 18),
+                    title: Text('Entrega #${x.id} · ${x.customer}',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                    subtitle: Text(x.address,
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12)),
+                    onTap: () => Navigator.pop(ctx, 'next:${x.id}'),
+                  ),
+                ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, 'close'),
+              child: const Text('Cerrar')),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.pop(ctx, 'branch'),
+            icon: const Icon(Icons.storefront_outlined, size: 17),
+            label: const Text('Regresar a sucursal'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null || choice == 'close') return;
+    if (choice == 'branch') {
+      await _goToBranch(d);
+      return;
+    }
+    final nextId = int.tryParse(choice.replaceFirst('next:', ''));
+    final next = remaining.where((x) => x.id == nextId).firstOrNull;
+    if (next != null) await _startRoute(next);
+  }
+
+  Future<void> _openDirections(Delivery d) async {
+    final dest = GeoService.parse(d.lat, d.lng);
+    final ok = await GeoService.openDirections(null, dest, d.address);
+    if (!ok && mounted) toast(context, 'No se pudo abrir Maps', error: true);
   }
 
   Future<void> _callPhone(String phone) async {
@@ -110,21 +234,30 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
     final received = TextEditingController();
     final amount = TextEditingController();
     final notesCtrl = TextEditingController();
+    final signatureKey = GlobalKey<SignaturePadState>();
     bool paid = false;
     String paidMethod = 'efectivo';
     try {
-      final ok = await showDialog<bool>(
+      final dialogRoute = DialogRoute<String>(
         context: context,
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setState) => AlertDialog(
+          builder: (ctx, setState) {
+            final contentWidth = math.max(
+              0.0,
+              math.min(480.0, MediaQuery.sizeOf(ctx).width - 64.0),
+            ).toDouble();
+            return AlertDialog(
             title: Text('Entregar #${d.id}'),
-            content: SingleChildScrollView(
-              child: Column(
+            content: SizedBox(
+              width: contentWidth,
+              child: SingleChildScrollView(
+                child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   TextField(
                     controller: received,
-                    decoration: fieldDecoration('Recibido por (nombre y firma)'),
+                    decoration: fieldDecoration('Nombre de quien recibe'),
                     autofocus: true,
                   ),
                   const SizedBox(height: 10),
@@ -132,6 +265,8 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                     controller: notesCtrl,
                     decoration: fieldDecoration('Notas de entrega (opcional)'),
                   ),
+                  const SizedBox(height: 12),
+                  SignaturePad(key: signatureKey),
                   const SizedBox(height: 8),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
@@ -160,41 +295,63 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                     ),
                   ],
                 ],
+                ),
               ),
             ),
             actions: [
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
               TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
+                  onPressed: () => Navigator.pop(ctx),
                   child: const Text('Cancelar')),
               FilledButton(
-                onPressed: () {
+                onPressed: () async {
                   if (received.text.trim().isEmpty) {
                     toast(ctx, 'Indica quién recibió la entrega', error: true);
                     return;
                   }
-                  Navigator.pop(ctx, true);
+                  final signature = await signatureKey.currentState?.exportDataUrl();
+                  if (signature == null) {
+                    toast(ctx, 'El cliente debe firmar para confirmar la entrega', error: true);
+                    return;
+                  }
+                  if (ctx.mounted) Navigator.pop(ctx, signature);
                 },
                 child: const Text('Confirmar entrega'),
               ),
+                ],
+              ),
             ],
-          ),
+            );
+          },
         ),
       );
-      if (ok != true || !mounted) return;
+      final signature = await Navigator.of(context).push<String>(dialogRoute);
+      // showDialog resolves before its exit animation ends; wait before disposing
+      // controllers still attached to the closing TextFields.
+      await dialogRoute.completed;
+      if (signature == null || !mounted) return;
       final parsed = paid ? double.tryParse(amount.text.trim()) : null;
       if (paid && (parsed == null || parsed <= 0)) {
         toast(context, 'Ingresa un monto válido', error: true);
         return;
       }
-      await _changeStatus(
+      final gps = await GeoService.currentPosition();
+      final okStatus = await _changeStatus(
         d,
         'entregada',
         receivedBy: received.text.trim(),
+        signature: signature,
         paid: paid,
         paidAmount: parsed,
         paidMethod: paidMethod,
         notes: notesCtrl.text,
+        gps: gps,
       );
+      if (okStatus) await _afterDelivered(d);
     } finally {
       received.dispose();
       amount.dispose();
@@ -209,12 +366,62 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
     await _changeStatus(d, 'fallida', notes: reason);
   }
 
+  Future<void> _viewEvidence(Delivery d) async {
+    try {
+      final data = await Api.getMap('/deliveries/${d.id}/evidence');
+      final signature = data['signature'] as String? ?? '';
+      final imageData = signature.contains(',') ? signature.split(',').last : signature;
+      final bytes = imageData.isEmpty ? null : base64Decode(imageData);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Evidencia · Entrega #${d.id}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Recibió: ${data['received_by'] ?? '—'}'),
+                const SizedBox(height: 4),
+                Text('Fecha: ${data['delivered_at'] ?? '—'}'),
+                const SizedBox(height: 4),
+                Text('Repartidor: ${data['delivered_by_name'] ?? '—'}'),
+                const SizedBox(height: 12),
+                if (bytes != null)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.memory(bytes, height: 160, fit: BoxFit.contain),
+                  )
+                else
+                  const Text('No hay firma guardada.'),
+                if (data['gps_coords'] is Map) ...[
+                  const SizedBox(height: 10),
+                  Text('GPS: ${(data['gps_coords'] as Map)['lat']}, ${(data['gps_coords'] as Map)['lng']}'),
+                ],
+                if ('${data['notes'] ?? ''}'.trim().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text('Nota: ${data['notes']}'),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar')),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (mounted) toast(context, error, error: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final canManage = Session.can(['repartidor', 'bodega']);
 
     return RefreshIndicator(
-      onRefresh: () async => _reload(),
+      onRefresh: _reload,
       child: FutureBuilder<List<Delivery>>(
         future: _future,
         builder: (context, snap) {
@@ -232,6 +439,7 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
               .length;
 
           return ListView(
+            primary: false,
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
               Row(
@@ -352,12 +560,12 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                               spacing: 8,
                               runSpacing: 6,
                               children: [
-                                if (d.address.isNotEmpty)
-                                  ActionChip(
-                                    avatar: const Icon(Icons.map_outlined, size: 16),
-                                    label: const Text('Abrir Maps', style: TextStyle(fontSize: 12)),
-                                    onPressed: () => _openMaps(d.address),
-                                  ),
+                                 if (d.address.isNotEmpty)
+                                   ActionChip(
+                                     avatar: const Icon(Icons.map_outlined, size: 16),
+                                     label: const Text('Abrir en Maps', style: TextStyle(fontSize: 12)),
+                                     onPressed: () => _openDirections(d),
+                                   ),
                                 if (d.phone.isNotEmpty)
                                   ActionChip(
                                     avatar: const Icon(Icons.phone_outlined, size: 16),
@@ -440,6 +648,17 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                                       foregroundColor: AppColors.error),
                                 ),
                               ],
+                            ),
+                          ],
+                          if (d.status == 'entregada') ...[
+                            const SizedBox(height: 8),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: () => _viewEvidence(d),
+                                icon: const Icon(Icons.fact_check_outlined, size: 18),
+                                label: const Text('Ver evidencia de entrega'),
+                              ),
                             ),
                           ],
                         ],

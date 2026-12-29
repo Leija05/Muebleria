@@ -20,7 +20,6 @@ const PurchasesPage = lazy(() => import('@pages/purchases/PurchasesPage').then((
 const UsersPage = lazy(() => import('@pages/users/UsersPage').then((m) => ({ default: m.UsersPage })));
 const SettingsPage = lazy(() => import('@pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const AIStudioPage = lazy(() => import('@pages/ai/AIStudioPage').then((m) => ({ default: m.AIStudioPage })));
-const InvoicesPage = lazy(() => import('@pages/invoices/InvoicesPage').then((m) => ({ default: m.InvoicesPage })));
 
 export const routes = [
   {
@@ -91,16 +90,6 @@ export const routes = [
           <ProtectedRoute allowedRoles={['vendedor']}>
             <PageWrapper>
               <QuotesPage />
-            </PageWrapper>
-          </ProtectedRoute>
-        ),
-      },
-      {
-        path: 'facturacion',
-        element: (
-          <ProtectedRoute allowedRoles={['vendedor', 'cobrador']}>
-            <PageWrapper>
-              <InvoicesPage />
             </PageWrapper>
           </ProtectedRoute>
         ),

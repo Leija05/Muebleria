@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Search, User, LogOut, Menu, Plus, ShieldCheck, Bell, KeyRound, AlertTriangle, Truck, Package, DollarSign } from 'lucide-react';
+import { Search, User, LogOut, Menu, Plus, ShieldCheck, Bell, KeyRound, AlertTriangle, Truck, Package, DollarSign, CreditCard, CheckCircle2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@components/ui/Button';
 import { Avatar } from '@components/ui/Avatar';
@@ -12,7 +12,7 @@ import { ThemeToggle } from '@components/theme/ThemeToggle';
 import { Breadcrumb, type BreadcrumbItem } from './Breadcrumb';
 import { useAuth } from '@lib/auth';
 import { canAccessPage, getRoleLabel } from '@lib/auth/permissions';
-import { useAlerts, useChangePassword } from '@hooks/useApi';
+import { useAlerts, useChangePassword, useMarkNotificationRead, useNotifications } from '@hooks/useApi';
 import type { Role } from '@lib/utils/constants';
 
 interface HeaderProps {
@@ -28,8 +28,21 @@ export function Header({ onMenuClick, onOpenCommandPalette, breadcrumbs }: Heade
   const canCreateSale = canAccessPage(userRole, '/nueva-venta');
 
   const { data: alerts } = useAlerts(Boolean(user));
+  const { data: notifications } = useNotifications(Boolean(user) && userRole === 'admin');
+  const markNotificationRead = useMarkNotificationRead();
   const changePassword = useChangePassword();
   const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const seenNotificationIds = useRef<Set<number> | null>(null);
+
+  useEffect(() => {
+    if (!notifications?.items) return;
+    const currentIds = new Set(notifications.items.map((item) => item.id));
+    if (seenNotificationIds.current) {
+      const newest = notifications.items.find((item) => !item.read_at && !seenNotificationIds.current?.has(item.id));
+      if (newest) toastHelpers.info(`${newest.title}: ${newest.message}`);
+    }
+    seenNotificationIds.current = currentIds;
+  }, [notifications?.items]);
 
   const passwordForm = useForm<{ current_password: string; new_password: string; confirm_password: string }>();
 
@@ -37,7 +50,8 @@ export function Header({ onMenuClick, onOpenCommandPalette, breadcrumbs }: Heade
     (alerts?.low_stock_count ?? 0) +
     (alerts?.pending_payments_count ?? 0) +
     (alerts?.overdue_count ?? 0) +
-    (alerts?.pending_deliveries_count ?? 0);
+    (alerts?.pending_deliveries_count ?? 0) +
+    (notifications?.unread_count ?? 0);
 
   const alertItems: DropdownItem[] = [
     ...(alerts?.pending_payments_count
@@ -52,6 +66,13 @@ export function Header({ onMenuClick, onOpenCommandPalette, breadcrumbs }: Heade
     ...(alerts?.pending_deliveries_count
       ? [{ label: `${alerts.pending_deliveries_count} entregas pendientes`, value: '/entregas', icon: <Truck className="h-4 w-4 text-info-DEFAULT" /> }]
       : []),
+    ...(notifications?.items.map((notification) => ({
+      label: `${notification.read_at ? '' : 'Nuevo · '}${notification.title}: ${notification.message}`,
+      value: `notification:${notification.id}`,
+      icon: notification.type === 'delivery_completed'
+        ? <CheckCircle2 className="h-4 w-4 text-success-DEFAULT" />
+        : <CreditCard className="h-4 w-4 text-primary-DEFAULT" />,
+    })) ?? []),
     ...(totalAlerts === 0
       ? [{ label: 'Todo al día: sin alertas pendientes', value: 'none', disabled: true }]
       : []),
@@ -94,8 +115,8 @@ export function Header({ onMenuClick, onOpenCommandPalette, breadcrumbs }: Heade
 
   return (
     <>
-      <header className="sticky top-0 z-20 bg-white/85 dark:bg-neutral-950/85 backdrop-blur-md border-b border-neutral-200 dark:border-neutral-800 print-hidden">
-        <div className="flex items-center justify-between h-16 px-4 lg:px-6 gap-3">
+      <header className="sticky top-0 z-20 bg-[#fffdfa]/90 dark:bg-neutral-950/90 backdrop-blur-xl border-b border-[#e9e2dc] dark:border-neutral-800 print-hidden">
+        <div className="flex items-center justify-between h-[68px] px-4 lg:px-7 gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Button
               type="button"
@@ -118,7 +139,7 @@ export function Header({ onMenuClick, onOpenCommandPalette, breadcrumbs }: Heade
               type="button"
               onClick={onOpenCommandPalette}
               aria-label="Abrir paleta de comandos y búsqueda"
-              className="flex items-center gap-2.5 px-3 py-1.5 text-sm text-neutral-500 dark:text-neutral-400 bg-neutral-100 dark:bg-neutral-900 hover:bg-neutral-200/70 dark:hover:bg-neutral-800 border border-neutral-200 dark:border-neutral-800 rounded-lg transition-colors"
+              className="flex items-center gap-2.5 px-3.5 py-2 text-sm text-neutral-500 dark:text-neutral-400 bg-[#f6f3ef] dark:bg-neutral-900 hover:bg-neutral-100 dark:hover:bg-neutral-800 border border-neutral-200/80 dark:border-neutral-800 rounded-xl transition-colors"
             >
               <Search className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline text-xs">Ir a módulo o acción...</span>
@@ -147,7 +168,7 @@ export function Header({ onMenuClick, onOpenCommandPalette, breadcrumbs }: Heade
                   type="button"
                   variant="ghost"
                   size="sm"
-                  aria-label="Alertas operativas"
+                  aria-label="Alertas y notificaciones"
                   aria-expanded={isOpen}
                   className="relative px-2"
                 >
@@ -160,8 +181,19 @@ export function Header({ onMenuClick, onOpenCommandPalette, breadcrumbs }: Heade
                 </Button>
               )}
               items={alertItems}
-              onSelect={(path) => {
-                if (path !== 'none') navigate(path);
+              className="max-h-[70vh] overflow-y-auto"
+              onSelect={(value) => {
+                if (value === 'none') return;
+                if (value.startsWith('notification:')) {
+                  const id = Number(value.slice('notification:'.length));
+                  const notification = notifications?.items.find((item) => item.id === id);
+                  if (notification) {
+                    markNotificationRead.mutate(id);
+                    navigate(notification.href);
+                  }
+                  return;
+                }
+                navigate(value);
               }}
               align="right"
             />

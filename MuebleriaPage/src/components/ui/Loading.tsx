@@ -50,7 +50,7 @@ interface SkeletonProps {
 }
 
 export function Skeleton({ className, variant = 'text', width, height }: SkeletonProps) {
-  const baseStyles = 'animate-pulse bg-neutral-200 dark:bg-neutral-700 rounded';
+  const baseStyles = 'skeleton-shimmer rounded';
 
   switch (variant) {
     case 'circular':
@@ -84,7 +84,7 @@ interface SkeletonCardProps {
 
 export function SkeletonCard({ className }: SkeletonCardProps) {
   return (
-    <div className={cn('bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 p-4 space-y-3', className)}>
+    <div className={cn('bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-700 p-4 space-y-3', className)}>
       <div className="flex items-center gap-4">
         <Skeleton variant="circular" width="h-12 w-12" />
         <div className="flex-1 space-y-2">

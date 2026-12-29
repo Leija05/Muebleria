@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../design_system.dart';
 import '../models.dart';
+import '../widgets/first_run_tutorial.dart';
 import 'ai_studio.dart';
 import 'collections.dart';
 import 'dashboard.dart';
@@ -35,6 +38,8 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> {
   int _index = 0;
   Future<AlertsData>? _alertsFuture;
+  Timer? _alertsTimer;
+  bool _tutorialShown = false;
 
   static const _aiTab = _TabItem(
     label: 'IA 3D',
@@ -132,7 +137,6 @@ class _HomeState extends State<Home> {
           selectedIcon: Icons.local_shipping,
           builder: DeliveriesPage.new,
         ),
-        _aiTab,
         _accountTab,
       ];
     }
@@ -158,6 +162,31 @@ class _HomeState extends State<Home> {
   void initState() {
     super.initState();
     _alertsFuture = _loadAlerts();
+    if (Session.tutorialPending) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showFirstRunTutorial());
+    }
+    _alertsTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) _refreshAlerts();
+    });
+  }
+
+  Future<void> _showFirstRunTutorial() async {
+    if (!mounted || _tutorialShown || !Session.tutorialPending) return;
+    _tutorialShown = true;
+    final finished = await showFirstRunTutorial(context, isDriver: Session.role == 'repartidor');
+    if (!finished || !mounted) return;
+    try {
+      await Api.post('/tutorial/complete', {});
+      await Session.completeTutorialLocally();
+    } catch (error) {
+      if (mounted) toast(context, error, error: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _alertsTimer?.cancel();
+    super.dispose();
   }
 
   Future<AlertsData> _loadAlerts() async {
@@ -182,12 +211,16 @@ class _HomeState extends State<Home> {
     if (!mounted) return;
     showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * .82),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
             Text(
               'Alertas del día',
               style: Theme.of(ctx)
@@ -216,7 +249,9 @@ class _HomeState extends State<Home> {
                 label: const Text('Actualizar'),
               ),
             ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -254,6 +289,7 @@ class _HomeState extends State<Home> {
 
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 18,
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -261,7 +297,7 @@ class _HomeState extends State<Home> {
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
                 color: scheme.primaryContainer,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(13),
               ),
               child: Icon(
                 Icons.bed_outlined,
@@ -275,13 +311,31 @@ class _HomeState extends State<Home> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text('Nova Furniture',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                Text(
-                  '${tabs[selected].label} · ${Session.roleLabel}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: scheme.onSurfaceVariant,
+                    style: TextStyle(fontSize: 16, letterSpacing: -.2, fontWeight: FontWeight.w800)),
+                AnimatedSwitcher(
+                  duration: MediaQuery.of(context).disableAnimations
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0, .18),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                  child: Text(
+                    '${tabs[selected].label} · ${Session.roleLabel}',
+                    key: ValueKey(tabs[selected].label),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
@@ -364,41 +418,103 @@ class _HomeState extends State<Home> {
       ),
       body: Column(
         children: [
-          Container(
-            height: 3,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [scheme.primary, AppColors.brandLight, AppColors.warning],
+          Expanded(
+            child: _TabTransition(
+              tabIndex: selected,
+              child: IndexedStack(
+                index: selected,
+                children: [
+                  for (int i = 0; i < tabs.length; i++)
+                    KeyedSubtree(key: ValueKey('tab_$i'), child: tabs[i].builder()),
+                ],
               ),
             ),
           ),
-          Expanded(
-            child: IndexedStack(
-              index: selected,
-              children: [
-                for (int i = 0; i < tabs.length; i++)
-                  KeyedSubtree(key: ValueKey('tab_$i'), child: tabs[i].builder()),
-              ],
-            ),
-          ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: selected,
-        onDestinationSelected: (i) {
-          setState(() => _index = i);
-          if (i == 0) _refreshAlerts();
-        },
-        destinations: [
-          for (final tab in tabs)
-            NavigationDestination(
-              icon: Icon(tab.icon),
-              selectedIcon: Icon(tab.selectedIcon),
-              label: tab.label,
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          color: scheme.surface,
+          border: Border(top: BorderSide(color: scheme.outlineVariant.withValues(alpha: .65))),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: .045),
+              blurRadius: 16,
+              offset: const Offset(0, -5),
             ),
-        ],
+          ],
+        ),
+        child: NavigationBar(
+          selectedIndex: selected,
+          onDestinationSelected: (i) {
+            setState(() => _index = i);
+            if (i == 0) _refreshAlerts();
+          },
+          destinations: [
+            for (final tab in tabs)
+              NavigationDestination(
+                icon: Icon(tab.icon),
+                selectedIcon: Icon(tab.selectedIcon),
+                label: tab.label,
+              ),
+          ],
+        ),
       ),
     );
+  }
+}
+
+class _TabTransition extends StatefulWidget {
+  final int tabIndex;
+  final Widget child;
+
+  const _TabTransition({required this.tabIndex, required this.child});
+
+  @override
+  State<_TabTransition> createState() => _TabTransitionState();
+}
+
+class _TabTransitionState extends State<_TabTransition>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
+  late final Animation<Offset> _offset;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 250),
+      value: 1,
+    );
+    final curve = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
+    _opacity = curve;
+    _offset = Tween<Offset>(begin: const Offset(0, .018), end: Offset.zero)
+        .animate(curve);
+  }
+
+  @override
+  void didUpdateWidget(covariant _TabTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tabIndex == widget.tabIndex) return;
+    if (MediaQuery.of(context).disableAnimations) {
+      _controller.value = 1;
+    } else {
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+        opacity: _opacity,
+        child: SlideTransition(position: _offset, child: widget.child),
+      );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
   }
 }
 

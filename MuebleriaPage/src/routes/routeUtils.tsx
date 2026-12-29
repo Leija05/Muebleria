@@ -1,4 +1,4 @@
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@lib/auth';
 import { getDefaultRouteForRole } from '@lib/auth/permissions';
 import { Suspense } from 'react';
@@ -27,7 +27,12 @@ function PageLoadingFallback() {
 }
 
 export function PageWrapper({ children }: { children: React.ReactNode }) {
-  return <Suspense fallback={<PageLoadingFallback />}>{children}</Suspense>;
+  const location = useLocation();
+  return (
+    <div key={location.pathname} className="page-transition">
+      <Suspense fallback={<PageLoadingFallback />}>{children}</Suspense>
+    </div>
+  );
 }
 
 export function ProtectedRoute({

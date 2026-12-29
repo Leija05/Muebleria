@@ -3,8 +3,10 @@ import { QueryClient } from '@tanstack/react-query';
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 1000 * 60 * 2,
+      staleTime: 1000 * 5,
       gcTime: 1000 * 60 * 20,
+      refetchInterval: 10000,
+      refetchIntervalInBackground: false,
       retry: (failureCount, error) => {
         if (error instanceof Response && error.status === 401) return false;
         if (error instanceof Error && error.name === 'ApiError') {
@@ -16,7 +18,7 @@ export const queryClient = new QueryClient({
         return failureCount < 2;
       },
       retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 10000),
-      refetchOnWindowFocus: false,
+      refetchOnWindowFocus: true,
       refetchOnReconnect: 'always',
     },
     mutations: {
@@ -39,6 +41,9 @@ export const queryKeys = {
   alerts: {
     all: ['alerts'] as const,
   },
+  notifications: {
+    all: ['notifications'] as const,
+  },
   settings: {
     all: ['settings'] as const,
   },
@@ -47,7 +52,6 @@ export const queryKeys = {
     list: (q?: string) => [...queryKeys.sales.all, 'list', q ?? ''] as const,
     detail: (id: string) => [...queryKeys.sales.all, 'detail', id] as const,
     quotes: () => [...queryKeys.sales.all, 'quotes'] as const,
-    invoices: () => [...queryKeys.sales.all, 'invoices'] as const,
   },
   customers: {
     all: ['customers'] as const,

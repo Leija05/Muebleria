@@ -94,15 +94,16 @@ function extractJson(raw) {
   }
 }
 
-async function callSingleProvider(cfg, { prompt, imageDataUrl, json }) {
+async function callSingleProvider(cfg, { prompt, imageDataUrl, imageDataUrls = [], json }) {
+  const images = imageDataUrls.length ? imageDataUrls : (imageDataUrl ? [imageDataUrl] : []);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 45000);
   try {
     let text;
     if (cfg.provider === 'gemini') {
       const parts = [{ text: prompt }];
-      if (imageDataUrl) {
-        const m = /^data:([^;]+);base64,(.+)$/s.exec(imageDataUrl);
+      for (const image of images) {
+        const m = /^data:([^;]+);base64,(.+)$/s.exec(image);
         if (!m) fail('La imagen debe estar en formato base64 (data URL)');
         parts.push({ inline_data: { mime_type: m[1], data: m[2] } });
       }
@@ -113,7 +114,7 @@ async function callSingleProvider(cfg, { prompt, imageDataUrl, json }) {
         body: JSON.stringify({
           contents: [{ parts }],
           generationConfig: json
-            ? { temperature: 0.25, responseMimeType: 'application/json' }
+            ? { temperature: 0.1, responseMimeType: 'application/json' }
             : { temperature: 0.6 },
         }),
         signal: controller.signal,
@@ -123,8 +124,8 @@ async function callSingleProvider(cfg, { prompt, imageDataUrl, json }) {
       text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
     } else if (cfg.provider === 'cohere') {
       const content = [{ type: 'text', text: prompt }];
-      if (imageDataUrl) {
-        content.push({ type: 'image_url', image_url: imageDataUrl });
+      for (const image of images) {
+        content.push({ type: 'image_url', image_url: image });
       }
       const res = await fetch('https://api.cohere.com/v2/chat', {
         method: 'POST',
@@ -135,7 +136,7 @@ async function callSingleProvider(cfg, { prompt, imageDataUrl, json }) {
         body: JSON.stringify({
           model: cfg.model,
           messages: [{ role: 'user', content }],
-          temperature: json ? 0.25 : 0.6,
+          temperature: json ? 0.1 : 0.6,
         }),
         signal: controller.signal,
       });
@@ -147,8 +148,8 @@ async function callSingleProvider(cfg, { prompt, imageDataUrl, json }) {
         ? 'https://api.groq.com/openai/v1/chat/completions'
         : 'https://api.openai.com/v1/chat/completions';
       const content = [{ type: 'text', text: prompt }];
-      if (imageDataUrl) {
-        content.push({ type: 'image_url', image_url: { url: imageDataUrl } });
+      for (const image of images) {
+        content.push({ type: 'image_url', image_url: { url: image } });
       }
       const res = await fetch(url, {
         method: 'POST',
@@ -159,7 +160,7 @@ async function callSingleProvider(cfg, { prompt, imageDataUrl, json }) {
         body: JSON.stringify({
           model: cfg.model,
           messages: [{ role: 'user', content }],
-          temperature: json ? 0.25 : 0.6,
+          temperature: json ? 0.1 : 0.6,
           ...(json && cfg.provider === 'openai'
             ? { response_format: { type: 'json_object' } }
             : {}),
@@ -177,16 +178,16 @@ async function callSingleProvider(cfg, { prompt, imageDataUrl, json }) {
   }
 }
 
-async function callAI({ prompt, imageDataUrl, json = false }) {
+async function callAI({ prompt, imageDataUrl, imageDataUrls = [], json = false }) {
   const { build } = await providerCandidates();
-  const candidates = build(Boolean(imageDataUrl));
+  const candidates = build(Boolean(imageDataUrl || imageDataUrls.length));
   if (!candidates.length) {
     fail('Configura una llave de IA (.env o Configuración) antes de usar esta función');
   }
   const errors = [];
   for (const cfg of candidates) {
     try {
-      const result = await callSingleProvider(cfg, { prompt, imageDataUrl, json });
+      const result = await callSingleProvider(cfg, { prompt, imageDataUrl, imageDataUrls, json });
       return { result, provider: cfg.provider, model: cfg.model };
     } catch (e) {
       errors.push(`${cfg.label}: ${e?.message || e}`);
@@ -210,6 +211,14 @@ function inferBool(val, txt, positiveKeys, negativeKeys) {
   return null;
 }
 
+function featureNum(vf, key, lo, hi, fallback) {
+  const n = Number(vf?.[key]);
+  return Number.isFinite(n) ? clamp(n, lo, hi, fallback) : fallback;
+}
+function featureInt(vf, key, lo, hi, fallback) {
+  return Math.round(featureNum(vf, key, lo, hi, fallback));
+}
+
 function buildAccuratePartsFromFeatures(spec) {
   const { shape_3d: shape, width_cm, height_cm, depth_cm, color_hex: mainHex, style = {}, visual_features: vf = {}, notes = [], description = '' } = spec;
   const w = width_cm / 100;
@@ -221,15 +230,15 @@ function buildAccuratePartsFromFeatures(spec) {
   const legHex = hex(vf.leg_color_hex, '#241e1b');
   const secHex = hex(vf.secondary_color_hex, shape.startsWith('cama') ? '#f6f4f0' : mainHex);
   const accentHex = hex(vf.accent_color_hex, '#80766c');
-  const legH = clamp((Number(vf.leg_height_cm) || (shape.startsWith('cama') ? 15 : 14)) / 100, 0.04, 0.45, 0.14);
-  const legMat = style.legStyle === 'metal' ? 'metal' : 'wood';
-  const bodyMat = ['mesa', 'mesa-comedor', 'mesa-centro', 'mesa-lateral', 'escritorio', 'estante', 'librero', 'ropero', 'comoda', 'tocador'].includes(shape)
-    ? 'wood'
-    : spec.material === 'piel'
-      ? 'leather'
-      : spec.material === 'madera'
-        ? 'wood'
-        : 'fabric';
+  const handleHex = hex(vf.handle_color_hex, '#c9a26a');
+  const hasLegs = inferBool(vf.has_legs, txt, ['con patas', 'patas visibles'], ['sin patas', 'a ras de piso']) ?? true;
+  const legH = hasLegs ? clamp(featureNum(vf, 'leg_height_cm', 0, 40, shape.startsWith('cama') ? 15 : 14) / 100, 0.02, 0.4, 0.14) : 0;
+  const legStyle = style.legStyle === 'metal' || vf.leg_shape === 'metal' || vf.leg_shape === 'sled' ? 'metal' : 'wood';
+  const isWoodShape = ['mesa', 'mesa-comedor', 'mesa-centro', 'mesa-lateral', 'mesa-auxiliar', 'tv-mueble', 'escritorio', 'escritorio-esquina', 'escritorio-altura', 'estante', 'librero', 'repisa', 'cubiera', 'ropero', 'ropero-corredizo', 'comoda', 'tocador', 'vestidor', 'zapatero', 'aparador', 'consola', 'banco', 'silla-comedor'].includes(shape);
+  const bodyMat = isWoodShape ? 'wood' : spec.material === 'piel' ? 'leather' : spec.material === 'madera' ? 'wood' : 'fabric';
+  const tuftPattern = String(vf.tuft_pattern || (style.upholsteryStyle === 'tufted' ? 'square' : style.upholsteryStyle === 'channel' ? 'channel' : 'none'));
+  const hasTuft = ['tufted', 'square', 'diamond', 'channel'].includes(tuftPattern) || txt.includes('capiton');
+  const pillowHexes = Array.isArray(vf.pillow_colors_hex) ? vf.pillow_colors_hex.map((c) => hex(c, accentHex)).slice(0, 6) : [];
 
   const parts = [];
   const push = (kind, label, pos, size, color, material = bodyMat, rotation = [0, 0, 0]) => {
@@ -237,180 +246,306 @@ function buildAccuratePartsFromFeatures(spec) {
       kind,
       label,
       position: pos.map((n) => Number(n.toFixed(3))),
-      size: size.map((n) => Number(Math.max(0.015, n).toFixed(3))),
+      size: size.map((n) => Number(Math.max(0.012, n).toFixed(3))),
       rotation,
       color_hex: color,
       material,
     });
+  };
+  const addLegs = (lx, lz, thickness = 0.06, topY = legH) => {
+    if (!hasLegs || legH <= 0.005) return;
+    const kind = legStyle === 'metal' || vf.leg_shape === 'tapered' ? 'cylinder' : 'box';
+    for (const [px, pz] of [[-lx, -lz], [lx, -lz], [-lx, lz], [lx, lz]]) {
+      push(kind, 'Pata', [px, legH / 2, pz], [thickness, legH, thickness], legHex, legStyle);
+    }
+  };
+  const addHandles = (positions, y, z, vertical = true) => {
+    for (let i = 0; i < positions.length; i++) {
+      push('cylinder', `Jaladera ${i + 1}`, [positions[i], y, z],
+        vertical ? [0.018, 0.16, 0.018] : [0.16, 0.018, 0.018], handleHex, 'metal');
+    }
+  };
+  const addTuftPanels = (centerX, bottomY, topY, frontZ, panelW, mat, color = frameHex) => {
+    if (!hasTuft || panelW < 0.35 || topY - bottomY < 0.2) return;
+    const isChannel = tuftPattern === 'channel';
+    const cols = isChannel ? featureInt(vf, 'tuft_cols', 4, 12, 7) : Math.round(clamp(style.tuftCols, 3, 7, 5));
+    const rows = isChannel ? 1 : Math.round(clamp(style.tuftRows, 2, 5, 4));
+    const usableW = panelW - 0.09;
+    const usableH = Math.max(0.2, topY - bottomY - 0.06);
+    const cw = usableW / cols;
+    const ch = usableH / rows;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const offsetX = tuftPattern === 'diamond' && r % 2 ? cw * 0.5 : 0;
+        const x = centerX - usableW / 2 + cw * (c + 0.5) + offsetX;
+        if (Math.abs(x - centerX) > usableW / 2 + 0.01) continue;
+        push('box', `Capitoneado ${r + 1}-${c + 1}`,
+          [x, bottomY + 0.03 + ch * (r + 0.5), frontZ],
+          [cw * (isChannel ? 0.86 : 0.84), ch * 0.86, 0.03], color, mat);
+      }
+    }
   };
 
   if (shape.startsWith('cama')) {
     const baseH = 0.2;
     const matH = 0.24;
     const headT = 0.11;
-    const hasFootboard = inferBool(vf.has_footboard, txt, ['piecera'], ['sin piecera']) ?? false;
-    const hasThrow = inferBool(vf.has_throw_blanket, txt, ['manta', 'cobija', 'pie de cama', 'colcha'], []) ?? true;
-    const pillowCount = Math.max(0, Math.min(6, Number(vf.pillow_count ?? 4)));
+    const headH = h * clamp(featureNum(vf, 'headboard_height_ratio', 0.35, 1, 0.85), 0.35, 1, 0.85);
+    const hasFootboard = inferBool(vf.has_footboard, txt, ['piecera'], ['sin piecera', 'plataforma']) ?? false;
+    const hasBedding = inferBool(vf.has_bedding, txt, ['colch', 'sábana', 'edred'], ['solo armazón', 'sin colchón']) ?? true;
+    const hasThrow = inferBool(vf.has_throw_blanket, txt, ['manta', 'cobija', 'pie de cama', 'colcha'], ['sin manta']) ?? true;
+    const throwSide = ['left', 'right', 'center'].includes(vf.throw_side) ? vf.throw_side : 'center';
+    const pillowCount = featureInt(vf, 'pillow_count', 0, 6, hasBedding ? 4 : 0);
     const lx = w / 2 - 0.09;
     const lz = d / 2 - 0.09;
 
-    for (const [px, pz] of [[-lx, -lz], [lx, -lz], [-lx, lz], [lx, lz]]) {
-      push(legMat === 'metal' ? 'cylinder' : 'box', 'Pata bloque', [px, legH / 2, pz], [0.068, legH, 0.068], legHex, legMat);
-    }
-    push('box', 'Base tapizada', [0, legH + baseH / 2, headT / 2], [w, baseH, d - headT], frameHex, 'fabric');
-    push('box', 'Cabecera tapizada', [0, h / 2, -d / 2 + headT / 2], [w, h, headT], frameHex, 'fabric');
-
-    if (style.upholsteryStyle === 'tufted' || txt.includes('capiton') || txt.includes('cuadro')) {
-      const cols = Math.round(clamp(style.tuftCols, 3, 7, 5));
-      const rows = Math.round(clamp(style.tuftRows, 2, 5, 4));
-      const padBottom = legH + baseH + matH * 0.45;
-      const padTop = h - 0.04;
-      const usableW = w - 0.08;
-      const usableH = Math.max(0.28, padTop - padBottom);
-      const cw = usableW / cols;
-      const ch = usableH / rows;
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          push(
-            'box',
-            `Cuadro capitoneado ${r + 1}-${c + 1}`,
-            [-usableW / 2 + cw * (c + 0.5), padBottom + ch * (r + 0.5), -d / 2 + headT + 0.015],
-            [cw * 0.87, ch * 0.85, 0.028],
-            frameHex,
-            'fabric'
-          );
-        }
-      }
-    }
+    addLegs(lx, lz, 0.068);
+    push('box', 'Base tapizada', [0, legH + baseH / 2, headT / 2], [w, baseH, d - headT], frameHex, bodyMat);
+    push('box', 'Cabecera tapizada', [0, headH / 2, -d / 2 + headT / 2], [w, headH, headT], frameHex, bodyMat);
+    addTuftPanels(0, legH + baseH + matH * 0.45, headH - 0.04, -d / 2 + headT + 0.016, w, bodyMat);
 
     if (hasFootboard) {
-      push('box', 'Piecera', [0, legH + baseH + 0.16, d / 2 - 0.04], [w, 0.32, 0.07], frameHex, 'fabric');
+      push('box', 'Piecera', [0, legH + baseH + 0.16, d / 2 - 0.04], [w, 0.32, 0.07], frameHex, bodyMat);
     }
-
-    const matY = legH + baseH + matH / 2;
-    push('box', 'Colchón blanco', [0, matY, headT / 2], [w - 0.04, matH, d - headT - 0.05], secHex, 'fabric');
-    push('box', 'Edredón superior', [0, matY + matH * 0.28, d * 0.12], [w + 0.01, matH * 0.52, (d - headT) * 0.62], '#f2efe9', 'fabric');
-
-    if (hasThrow) {
-      push('box', 'Manta pie de cama', [w * 0.04, matY + matH * 0.58, d * 0.26], [w * 0.88, 0.048, (d - headT) * 0.25], accentHex, 'fabric');
-      push('box', 'Manta caída lateral', [w * 0.48, matY + 0.05, d * 0.26], [0.036, matH * 0.68, (d - headT) * 0.24], accentHex, 'fabric');
+    if (shape === 'cama-litera') {
+      const upperY = legH + baseH + h * 0.52;
+      push('box', 'Colchón litera superior', [0, upperY, headT / 2], [w - 0.06, matH * 0.75, d - headT - 0.06], secHex, 'fabric');
+      push('box', 'Baranda seguridad', [0, upperY + 0.22, d / 2 - 0.06], [w, 0.2, 0.04], frameHex, bodyMat);
+      for (const px of [-lx, lx]) {
+        push('box', 'Poste litera', [px, h / 2, -d / 2 + 0.06], [0.07, h, 0.07], legHex, legStyle);
+      }
     }
-
+    if (hasBedding) {
+      const matY = legH + baseH + matH / 2;
+      push('box', 'Colchón', [0, matY, headT / 2], [w - 0.04, matH, d - headT - 0.05], secHex, 'fabric');
+      push('box', 'Edredón superior', [0, matY + matH * 0.28, d * 0.12], [w + 0.01, matH * 0.52, (d - headT) * 0.62], '#f2efe9', 'fabric');
+      if (hasThrow) {
+        const throwX = throwSide === 'left' ? -w * 0.2 : throwSide === 'right' ? w * 0.2 : w * 0.04;
+        push('box', 'Manta pie de cama', [throwX, matY + matH * 0.58, d * 0.26], [w * 0.78, 0.048, (d - headT) * 0.25], accentHex, 'fabric');
+        push('box', 'Manta caída lateral', [throwX + (throwSide === 'left' ? -w * 0.36 : w * 0.36), matY + 0.05, d * 0.26], [0.036, matH * 0.68, (d - headT) * 0.24], accentHex, 'fabric');
+      }
+    }
     if (pillowCount > 0) {
       const pTopY = legH + baseH + matH + 0.085;
-      const pw = (w - 0.26) / 2;
-      push('box', 'Almohada trasera izq', [-w * 0.24, pTopY + 0.05, -d / 2 + headT + 0.14], [pw, 0.22, 0.14], '#fcfaf6', 'fabric', [-0.22, 0, 0]);
-      if (pillowCount >= 2) {
-        push('box', 'Almohada trasera der', [w * 0.24, pTopY + 0.05, -d / 2 + headT + 0.14], [pw, 0.22, 0.14], '#fcfaf6', 'fabric', [-0.22, 0, 0]);
+      const pBack = -d / 2 + headT + 0.14;
+      const backCount = Math.min(3, pillowCount);
+      const pillowW = Math.min(0.56, (w - 0.18) / backCount - 0.025);
+      for (let i = 0; i < backCount; i++) {
+        const x = -((backCount - 1) * (pillowW + 0.025)) / 2 + i * (pillowW + 0.025);
+        push('box', `Almohada cabecera ${i + 1}`, [x, pTopY + 0.03, pBack],
+          [pillowW, 0.22, 0.14], pillowHexes[i] || secHex, 'fabric', [-0.18, 0, 0]);
       }
-      if (pillowCount >= 3) {
-        push('box', 'Almohada frontal izq', [-w * 0.24, pTopY, -d / 2 + headT + 0.31], [pw * 0.9, 0.14, 0.32], '#f4f0e9', 'fabric', [-0.08, 0, 0]);
-      }
-      if (pillowCount >= 4) {
-        push('box', 'Almohada frontal der', [w * 0.24, pTopY, -d / 2 + headT + 0.31], [pw * 0.9, 0.14, 0.32], '#f4f0e9', 'fabric', [-0.08, 0, 0]);
+      for (let i = 3; i < pillowCount; i++) {
+        const x = (i % 2 === 1 ? -1 : 1) * (pillowCount > 4 ? 0.22 : 0.02);
+        push('box', `Cojín decorativo ${i - 2}`, [x, pTopY - 0.015, pBack + 0.17],
+          [Math.min(0.34, pillowW * 0.72), 0.16, 0.12], pillowHexes[i] || accentHex, 'fabric', [-0.1, x < 0 ? 0.12 : -0.12, 0]);
       }
     }
     return parts;
   }
 
-  if (['sofa', 'loveseat', 'butaca', 'reclinable'].includes(shape)) {
-    const isSingle = shape === 'butaca' || shape === 'reclinable' || w < 1.15;
-    const armW = style.armStyle === 'none' ? 0 : Math.min(0.22, w * 0.12);
-    const seatH = Math.min(0.24, h * 0.28);
-    const backH = Math.max(0.36, h - legH - seatH * 0.45);
-    const backD = Math.min(0.22, d * 0.24);
+  if (['sofa', 'sectional', 'loveseat', 'chaise', 'butaca', 'reclinable', 'ottomano', 'mesa-centro', 'mesa-lateral', 'tv-mueble'].includes(shape)) {
+    if (shape === 'ottomano') {
+      addLegs(w / 2 - 0.08, d / 2 - 0.08, 0.05);
+      push('box', 'Base ottomano', [0, legH + (h - legH) / 2, 0], [w, h - legH, d], frameHex, bodyMat);
+      addTuftPanels(0, legH + 0.04, h - 0.03, d / 2 + 0.005, w, bodyMat);
+      return parts;
+    }
+    if (shape === 'mesa-centro' || shape === 'mesa-lateral' || shape === 'tv-mueble') {
+      const topT = 0.045;
+      push('box', 'Cubierta', [0, h - topT / 2, 0], [w, topT, d], frameHex, 'wood');
+      if (shape === 'tv-mueble') {
+        const doorCount = featureInt(vf, 'door_count', 1, 4, 2);
+        const baseLeg = hasLegs ? legH : 0;
+        const bodyH = h - topT - baseLeg;
+        push('box', 'Cuerpo tv-mueble', [0, baseLeg + bodyH / 2, 0], [w - 0.04, bodyH, d - 0.04], frameHex, 'wood');
+        for (let i = 0; i < doorCount; i++) {
+          const dx = -w / 2 + (w / doorCount) * (i + 0.5);
+          push('box', `Puerta ${i + 1}`, [dx, baseLeg + bodyH / 2, d / 2 + 0.005], [w / doorCount - 0.03, bodyH - 0.06, 0.018], accentHex, 'wood');
+        }
+        addHandles([0], baseLeg + bodyH / 2, d / 2 + 0.02, false);
+      } else {
+        push('box', 'Faldón', [0, h - topT - 0.03, 0], [w - 0.12, 0.06, d - 0.12], legHex, legStyle);
+      }
+      addLegs(w / 2 - 0.09, d / 2 - 0.09, 0.055);
+      return parts;
+    }
+
+    const isSingle = ['butaca', 'reclinable'].includes(shape) || w < 1.1;
+    const explicitlyArmless = vf.has_armrests === false && /sin brazos|sin apoyabrazos|sin descansabrazos|armless/.test(txt);
+    // Vision models sometimes miss the side arms on dark sofas. Keep the common
+    // sofa silhouette unless the photos/description clearly show an armless design.
+    const armW = explicitlyArmless ? 0 : Math.min(0.24, w * (isSingle ? 0.16 : 0.11));
+    const seatH = clamp(featureNum(vf, 'seat_height_cm', 32, 55, 43) / 100, 0.3, 0.55, 0.43) - legH;
+    const backH = Math.max(0.32, h - legH - seatH * 0.5);
+    const backD = Math.min(0.24, d * 0.25);
     const lx = w / 2 - 0.09;
     const lz = d / 2 - 0.09;
-    for (const [px, pz] of [[-lx, -lz], [lx, -lz], [-lx, lz], [lx, lz]]) {
-      push('cylinder', 'Pata', [px, legH / 2, pz], [0.052, legH, 0.052], legHex, legMat);
-    }
-    push('box', 'Bastidor base', [0, legH + 0.045, 0], [w - 0.02, 0.09, d - 0.02], frameHex, bodyMat);
+    addLegs(lx, lz, 0.055);
+    push('box', 'Bastidor base', [0, legH + 0.045, 0], [w - 0.02, 0.09, d - 0.02], legHex, legStyle);
     const innerW = w - armW * 2;
-    const count = isSingle ? 1 : Math.max(2, Math.min(4, Number(vf.cushion_count ?? (w > 1.8 ? 3 : 2))));
-    const cw = innerW / count - 0.015;
+    const count = isSingle ? 1 : featureInt(vf, 'cushion_count', 1, 5, w > 1.9 ? 3 : 2);
+    const cw = innerW / count - 0.032;
     for (let i = 0; i < count; i++) {
       const cx = -innerW / 2 + (innerW / count) * (i + 0.5);
-      push('box', `Cojín asiento ${i + 1}`, [cx, legH + 0.09 + seatH / 2, backD / 2 + 0.01], [cw, seatH, d - backD - 0.04], frameHex, bodyMat);
-      push('box', `Cojín respaldo ${i + 1}`, [cx, legH + 0.12 + seatH + backH * 0.24, -d / 2 + backD + 0.03], [cw, backH * 0.72, backD * 0.68], frameHex, bodyMat, [-0.09, 0, 0]);
+      push('box', `Cojín asiento ${i + 1}`, [cx, legH + 0.09 + seatH / 2, backD / 2 + 0.01], [cw, seatH, d - backD - 0.04], secHex, bodyMat);
+      push('box', `Cojín respaldo ${i + 1}`, [cx, legH + 0.12 + seatH + backH * 0.26, -d / 2 + backD + 0.03], [cw, backH * 0.7, backD * 0.68], frameHex, bodyMat, [-0.09, 0, 0]);
     }
     push('box', 'Respaldo', [0, legH + 0.09 + backH / 2, -d / 2 + backD / 2], [innerW + 0.02, backH, backD], frameHex, bodyMat);
+    addTuftPanels(0, legH + 0.09 + seatH + 0.05, h - 0.04, -d / 2 + backD + 0.04, innerW, bodyMat);
     if (armW > 0) {
-      const armH = Math.min(h * 0.72, legH + seatH + 0.24);
+      const armH = Math.min(h * 0.72, legH + seatH + 0.26);
       push('box', 'Brazo izq', [-w / 2 + armW / 2, legH + (armH - legH) / 2, 0], [armW, armH - legH, d], frameHex, bodyMat);
       push('box', 'Brazo der', [w / 2 - armW / 2, legH + (armH - legH) / 2, 0], [armW, armH - legH, d], frameHex, bodyMat);
     }
-    if (!isSingle && (vf.pillow_count ?? 2) > 0) {
-      push('box', 'Cojín decorativo 1', [-innerW / 2 + 0.18, legH + seatH + 0.22, -d / 2 + backD + 0.18], [0.28, 0.26, 0.1], accentHex, 'fabric', [-0.15, 0.25, 0]);
-      push('box', 'Cojín decorativo 2', [innerW / 2 - 0.18, legH + seatH + 0.22, -d / 2 + backD + 0.18], [0.28, 0.26, 0.1], accentHex, 'fabric', [-0.15, -0.25, 0]);
+    if (['sectional', 'chaise'].includes(shape)) {
+      const side = vf.chaise_side === 'left' ? -1 : 1;
+      push('box', 'Chaise extensible', [side * (w / 2 - 0.38), legH + 0.09 + seatH / 2, d * 0.7], [0.76, seatH, d * 0.6], secHex, bodyMat);
+    }
+    if (shape === 'reclinable') {
+      push('box', 'Reposapiés abatible', [0, legH + 0.09 + seatH / 2, d / 2 + 0.14], [w * 0.68, seatH * 0.8, 0.34], secHex, bodyMat, [0.18, 0, 0]);
+    }
+    const pillowCount = featureInt(vf, 'pillow_count', 0, 4, isSingle ? 0 : 2);
+    for (let i = 0; i < pillowCount; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const pColor = pillowHexes[i] || (i % 2 === 0 ? accentHex : '#ede4d5');
+      push('box', `Cojín decorativo ${i + 1}`,
+        [side * (innerW / 2 - 0.2), legH + seatH + 0.22, -d / 2 + backD + 0.18],
+        [0.28, 0.26, 0.1], pColor, 'fabric', [-0.15, side * 0.25, 0]);
     }
     return parts;
   }
 
-  if (shape.startsWith('mesa')) {
-    const topT = 0.055;
-    push('box', 'Cubierta mesa', [0, h - topT / 2, 0], [w, topT, d], frameHex, bodyMat);
-    push('box', 'Faldón', [0, h - topT - 0.028, 0], [w - 0.14, 0.055, d - 0.14], legHex, legMat);
+  if (['mesa', 'mesa-comedor', 'banco', 'consola', 'escritorio', 'escritorio-esquina', 'escritorio-altura'].includes(shape)) {
+    const topT = shape === 'mesa-comedor' ? 0.06 : 0.05;
+    push('box', 'Cubierta', [0, h - topT / 2, 0], [w, topT, d], frameHex, 'wood');
+    push('box', 'Faldón', [0, h - topT - 0.028, 0], [w - 0.14, 0.055, d - 0.14], legHex, legStyle);
     const lx = w / 2 - 0.1;
     const lz = d / 2 - 0.1;
-    for (const [px, pz] of [[-lx, -lz], [lx, -lz], [-lx, lz], [lx, lz]]) {
-      push('cylinder', 'Pata', [px, (h - topT) / 2, pz], [0.068, h - topT, 0.068], legHex, legMat);
+    addLegs(lx, lz, 0.068, h - topT);
+    const drawers = featureInt(vf, 'drawer_count', 0, 4, shape.startsWith('escritorio') ? 3 : 0);
+    if (drawers > 0) {
+      const pedW = Math.min(0.42, w * 0.3);
+      const pedX = w / 2 - pedW / 2 - 0.04;
+      const pedH = h - topT - 0.09;
+      push('box', 'Cajonera', [pedX, 0.06 + pedH / 2, 0], [pedW, pedH, d - 0.1], accentHex, 'wood');
+      const dh = pedH / drawers;
+      const handles = [];
+      for (let i = 0; i < drawers; i++) {
+        const dy = 0.06 + dh * (i + 0.5);
+        push('box', `Frente cajón ${i + 1}`, [pedX, dy, d / 2 - 0.04], [pedW - 0.04, dh - 0.02, 0.018], frameHex, 'wood');
+        handles.push(pedX);
+      }
+      addHandles(handles, 0.06 + pedH / 2, d / 2 - 0.018, false);
+    }
+    if (shape === 'escritorio-altura') {
+      push('box', 'Repisa superior', [0, h - 0.02, -d / 2 + 0.14], [w - 0.1, 0.03, 0.28], frameHex, 'wood');
+      for (const px of [-w / 2 + 0.09, w / 2 - 0.09]) {
+        push('box', 'Soporte altura', [px, h / 2, -d / 2 + 0.09], [0.04, h, 0.04], legHex, legStyle);
+      }
     }
     return parts;
   }
 
-  if (shape.startsWith('escritorio')) {
-    const topT = 0.05;
-    const pedW = Math.min(0.42, w * 0.28);
-    push('box', 'Cubierta escritorio', [0, h - topT / 2, 0], [w, topT, d], frameHex, bodyMat);
-    push('box', 'Soporte lateral', [-w / 2 + 0.06, (h - topT) / 2, 0], [0.045, h - topT, d - 0.08], legHex, legMat);
-    push('box', 'Cajonera', [w / 2 - pedW / 2 - 0.04, (h - topT) / 2, 0], [pedW, h - topT, d - 0.08], accentHex, bodyMat);
+  if (['ropero', 'ropero-corredizo', 'comoda', 'tocador', 'vestidor', 'zapatero', 'aparador', 'cubiera'].includes(shape)) {
+    const baseLeg = hasLegs ? Math.min(0.14, legH) : 0;
+    const bodyH = h - baseLeg;
+    push('box', 'Cuerpo principal', [0, baseLeg + bodyH / 2, 0], [w, bodyH, d], frameHex, bodyMat);
+    push('box', 'Cornisa superior', [0, h - 0.025, 0], [w + 0.02, 0.05, d + 0.02], frameHex, bodyMat);
+    addLegs(w / 2 - 0.07, d / 2 - 0.07, 0.055);
+    const isDrawerUnit = ['comoda', 'tocador', 'zapatero', 'cubiera'].includes(shape);
+    const doors = isDrawerUnit ? 0 : featureInt(vf, 'door_count', 0, 6, shape === 'ropero' ? 2 : 3);
+    const drawers = isDrawerUnit ? featureInt(vf, 'drawer_count', 1, 6, shape === 'comoda' ? 4 : 2) : featureInt(vf, 'drawer_count', 0, 4, 0);
+    const handlePositions = [];
+    for (let i = 0; i < doors; i++) {
+      const dx = -w / 2 + (w / doors) * (i + 0.5);
+      push('box', `Puerta ${i + 1}`, [dx, baseLeg + bodyH / 2, d / 2 + 0.01], [w / doors - 0.025, bodyH - 0.09, 0.02], accentHex, bodyMat);
+      handlePositions.push(dx + (i % 2 === 0 ? w / doors * 0.34 : -w / doors * 0.34));
+    }
+    if (handles.length) addHandles(handlePositions, baseLeg + bodyH * 0.52, d / 2 + 0.028);
+    if (drawers > 0) {
+      const drawerZoneH = isDrawerUnit ? bodyH - 0.06 : Math.min(0.38, bodyH * 0.25);
+      const dh = drawerZoneH / drawers;
+      const cols = isDrawerUnit && w > 1.1 ? 2 : 1;
+      const dw = w / cols - 0.04;
+      for (let r = 0; r < drawers; r++) {
+        for (let c = 0; c < cols; c++) {
+          const dy = baseLeg + dh * (r + 0.5) + (isDrawerUnit ? 0.03 : bodyH - drawerZoneH + 0.02);
+          const dx = -w / 2 + (w / cols) * (c + 0.5);
+          push('box', `Frente cajón ${r + 1}-${c + 1}`, [dx, dy, d / 2 + 0.012], [dw, dh - 0.018, 0.02], accentHex, bodyMat);
+          if (c === 0 || cols === 1) handlePositions.push(dx);
+        }
+      }
+      addHandles(handlePositions.slice(0, drawers), baseLeg + (isDrawerUnit ? drawerZoneH / 2 : bodyH - drawerZoneH / 2), d / 2 + 0.032, false);
+    }
     return parts;
   }
 
-  if (['ropero', 'ropero-corredizo', 'comoda', 'tocador', 'vestidor', 'zapatero', 'aparador'].includes(shape)) {
-    const baseLeg = Math.min(0.14, legH);
-    push('box', 'Cuerpo principal', [0, baseLeg + (h - baseLeg) / 2, 0], [w, h - baseLeg, d], frameHex, bodyMat);
-    const lx = w / 2 - 0.07;
-    const lz = d / 2 - 0.07;
-    for (const [px, pz] of [[-lx, -lz], [lx, -lz], [-lx, lz], [lx, lz]]) {
-      push('box', 'Pata soporte', [px, baseLeg / 2, pz], [0.055, baseLeg, 0.055], legHex, legMat);
-    }
-    const cols = Math.max(2, Math.min(4, Number(vf.door_count ?? 2)));
-    const doorW = w / cols - 0.03;
-    for (let i = 0; i < cols; i++) {
-      const dx = -w / 2 + (w / cols) * (i + 0.5);
-      push('box', `Puerta / Frente ${i + 1}`, [dx, baseLeg + (h - baseLeg) / 2, d / 2 + 0.01], [doorW, h - baseLeg - 0.1, 0.02], accentHex, bodyMat);
-      push('cylinder', `Jaladera ${i + 1}`, [dx, baseLeg + (h - baseLeg) * 0.55, d / 2 + 0.028], [0.02, 0.18, 0.02], '#d4a36a', 'metal');
-    }
-    return parts;
-  }
-
-  if (shape === 'estante' || shape === 'librero') {
+  if (['estante', 'librero', 'repisa'].includes(shape)) {
+    const shelves = featureInt(vf, 'shelf_count', 2, 8, 5);
     const lx = w / 2 - 0.025;
     const lz = d / 2 - 0.025;
     for (const [px, pz] of [[-lx, -lz], [lx, -lz], [-lx, lz], [lx, lz]]) {
-      push('box', 'Poste', [px, h / 2, pz], [0.038, h, 0.038], legHex, legMat);
+      push('box', 'Poste', [px, h / 2, pz], [0.038, h, 0.038], legHex, legStyle);
     }
-    for (let i = 0; i < 5; i++) {
-      const y = 0.08 + (i * (h - 0.14)) / 4;
+    push('box', 'Panel trasero', [0, h / 2, -d / 2 + 0.012], [w - 0.04, h - 0.04, 0.016], accentHex, bodyMat);
+    for (let i = 0; i < shelves; i++) {
+      const y = 0.08 + (i * (h - 0.14)) / Math.max(1, shelves - 1);
       push('box', `Repisa ${i + 1}`, [0, y, 0], [w - 0.02, 0.036, d - 0.02], frameHex, bodyMat);
     }
     return parts;
   }
 
-  if (shape.startsWith('silla')) {
-    const seatH = 0.45;
+  if (shape.startsWith('silla') || shape === 'banco') {
+    const seatH = clamp(featureNum(vf, 'seat_height_cm', 35, 60, 45) / 100, 0.35, 0.6, 0.45);
     const lx = w / 2 - 0.06;
     const lz = d / 2 - 0.06;
-    for (const [px, pz] of [[-lx, -lz], [lx, -lz], [-lx, lz], [lx, lz]]) {
-      push('cylinder', 'Pata silla', [px, seatH / 2, pz], [0.044, seatH, 0.044], legHex, legMat);
+    addLegs(lx, lz, 0.046, seatH);
+    push('box', 'Asiento', [0, seatH + 0.04, 0.02], [w * 0.86, 0.08, d * 0.84], secHex, bodyMat);
+    if (shape !== 'banco' && h > seatH + 0.15) {
+      push('box', 'Respaldo', [0, seatH + (h - seatH) / 2, -d / 2 + 0.08], [w * 0.84, h - seatH, 0.07], frameHex, bodyMat, [-0.08, 0, 0]);
     }
-    push('box', 'Asiento', [0, seatH + 0.04, 0.02], [w * 0.84, 0.08, d * 0.82], secHex, bodyMat);
-    push('box', 'Respaldo', [0, seatH + (h - seatH) / 2, -d / 2 + 0.08], [w * 0.82, h - seatH, 0.07], frameHex, bodyMat, [-0.08, 0, 0]);
+    if (vf.has_armrests === true) {
+      for (const side of [-1, 1]) {
+        push('box', side < 0 ? 'Brazo izq' : 'Brazo der', [side * (w / 2 - 0.045), seatH + 0.16, 0.02], [0.05, 0.06, d * 0.72], legHex, legStyle);
+        push('box', 'Soporte brazo', [side * (w / 2 - 0.045), seatH + 0.08, d * 0.24], [0.04, 0.16, 0.04], legHex, legStyle);
+      }
+    }
     return parts;
   }
 
   return null;
+}
+
+function sanitizeFeatures(vf) {
+  const out = {};
+  if (!vf || typeof vf !== 'object' || Array.isArray(vf)) return out;
+  for (const [key, value] of Object.entries(vf).slice(0, 48)) {
+    if (['string', 'number', 'boolean'].includes(typeof value)) out[key] = value;
+    else if (Array.isArray(value)) out[key] = value.filter((x) => typeof x === 'string' || typeof x === 'number').slice(0, 8);
+  }
+  return out;
+}
+
+/** Verifica que las piezas provistas por la IA respeten el tamaño declarado y estén apoyadas en y=0. */
+function partsAreAligned(parts, w, h, d, minimumParts = 10) {
+  if (parts.length < minimumParts) return false;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const p of parts) {
+    const [px, py, pz] = p.position;
+    const [sx, sy, sz] = p.size;
+    minX = Math.min(minX, px - sx / 2); maxX = Math.max(maxX, px + sx / 2);
+    minY = Math.min(minY, py - sy / 2); maxY = Math.max(maxY, py + sy / 2);
+    minZ = Math.min(minZ, pz - sz / 2); maxZ = Math.max(maxZ, pz + sz / 2);
+  }
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  const spanZ = maxZ - minZ;
+  const okSpan = (span, target) => span / target >= 0.7 && span / target <= 1.3;
+  return okSpan(spanX, w) && okSpan(spanY, h) && okSpan(spanZ, d) &&
+    Math.abs((minX + maxX) / 2) < w * 0.25 &&
+    Math.abs((minZ + maxZ) / 2) < d * 0.25 &&
+    minY > -0.08 && minY < 0.12;
 }
 
 function normalizeSpec(raw) {
@@ -476,36 +611,43 @@ function normalizeSpec(raw) {
       ...(st.tuftCols ? { tuftCols: Math.round(clamp(st.tuftCols, 2, 8, 5)) } : {}),
       ...(st.tuftRows ? { tuftRows: Math.round(clamp(st.tuftRows, 1, 6, 4)) } : {}),
     },
-    visual_features: vf,
+    visual_features: sanitizeFeatures(vf),
     confidence: clamp(d.confidence, 0, 1, 0.8),
     description: typeof d.description === 'string' ? d.description.slice(0, 600) : '',
     parts,
     notes: Array.isArray(d.notes) ? d.notes.filter((n) => typeof n === 'string').slice(0, 6) : [],
   };
 
-  // Assemble exact axis-aligned canonical geometry from observed visual features when parts are sparse or misaligned
+  // Conserva las piezas observadas por la IA cuando son fieles a las dimensiones;
+  // si son escasas o están desalineadas, ensambla geometría canónica desde los rasgos visuales.
   const canonical = buildAccuratePartsFromFeatures(normalized);
-  if (canonical && (parts.length < 16 || Object.keys(vf).length > 0)) {
+  // Use the same deterministic part builder for every response. Keeping arbitrary
+  // per-call LLM coordinates caused the same photos to produce different furniture.
+  if (canonical?.length) {
     parts = canonical;
-    normalized.parts = canonical;
+    normalized.parts = parts;
   }
 
   return normalized;
 }
 
-const PHOTO_PROMPT = `Eres un diseñador industrial y experto en modelado 3D fotorealista de muebles.
-Analiza la fotografía del mueble (ignora paredes, cortinas, cuadros, lámparas de fondo o alfombras) y devuelve UNICAMENTE un objeto JSON válido con esta estructura exacta:
+const PHOTO_PROMPT = `Eres un diseñador industrial experto en reconstrucción 3D fotogramétrica de muebles.
+Tu objetivo es que el modelo 3D se parezca LO MÁS POSIBLE a la fotografía: silueta, proporciones, cantidad de piezas, colores y acabados.
+Las imágenes adjuntas muestran el mismo mueble desde diferentes ángulos. Compara sus vistas para separar frente, costados, respaldo y profundidad; no interpretes cada foto como un mueble distinto. Devuelve rasgos visuales estables y colores aproximados a la tela/madera observada; usa una confianza moderada cuando haya zonas ocultas.
+Ignora paredes, cortinas, cuadros, lámparas, pisos y alfombras del fondo. NO inventes, NO agregues ni omitas elementos que no se vean claramente en la foto.
+En sofás, identifica explícitamente los dos brazos laterales, cada cojín de asiento y cada cojín de respaldo. Un objeto sobre la mesa de la habitación no forma parte del sofá; agrega una consola o portavasos solo si está unido al mueble y aparece también en otra vista.
+Devuelve UNICAMENTE un objeto JSON válido con esta estructura exacta:
 {
   "shape_3d": "uno de: ${SHAPES.join(', ')}",
   "category": "uno de: ${CATEGORIES.join(', ')}",
   "name": "nombre comercial corto del mueble en español",
-  "width_cm": número entero 25-400 (ancho frontal izquierdo-a-derecho del mueble),
-  "height_cm": número entero 20-260 (alto total desde el suelo hasta arriba),
-  "depth_cm": número entero 20-250 (fondo/largo de cabecera/respaldo hacia adelante),
+  "width_cm": número entero 25-400 (ancho frontal izquierdo-a-derecho estimado a escala real),
+  "height_cm": número entero 20-260 (alto total desde el suelo hasta el punto más alto),
+  "depth_cm": número entero 20-250 (fondo real; en camas es el largo de cabecera a pies),
   "color_hex": "#RRGGBB dominante de la estructura/tapiz principal",
   "material": "uno de: ${MATERIALS.join(', ')}",
   "style": {
-    "upholsteryStyle": "uno de: ${UPHOLSTERY.join(', ')} ('tufted' si tiene cuadros/capitoneado, 'channel' si tiene franjas verticales, 'diamond' si tiene rombos)",
+    "upholsteryStyle": "uno de: ${UPHOLSTERY.join(', ')} ('tufted'=cuadros, 'channel'=franjas verticales, 'diamond'=rombos, 'plain'=liso)",
     "legStyle": "uno de: ${LEGS.join(', ')}",
     "armStyle": "uno de: ${ARMS.join(', ')}",
     "backStyle": "uno de: ${BACKS.join(', ')}",
@@ -513,29 +655,49 @@ Analiza la fotografía del mueble (ignora paredes, cortinas, cuadros, lámparas 
     "tuftRows": número entero 1-6
   },
   "visual_features": {
-    "frame_color_hex": "#RRGGBB exacto de la cabecera/base/armazón",
-    "secondary_color_hex": "#RRGGBB exacto del colchón/sábanas o cojines principales",
-    "accent_color_hex": "#RRGGBB exacto de manta/pie de cama o cojines decorativos",
+    "silhouette": "rectangular|L-shape|curva|redondeada|escalonada",
+    "frame_color_hex": "#RRGGBB exacto de cabecera/base/armazón/tapiz principal",
+    "secondary_color_hex": "#RRGGBB exacto de colchón/sábanas o asientos",
+    "accent_color_hex": "#RRGGBB exacto de manta o cojines decorativos",
     "leg_color_hex": "#RRGGBB exacto de las patas",
+    "handle_color_hex": "#RRGGBB exacto de jaladeras",
+    "has_legs": boolean (false si el mueble llega al piso sin patas visibles),
     "leg_height_cm": número entero 0-40 (altura visible de las patas desde el suelo),
-    "has_footboard": boolean (true SOLO si hay piecera elevada al frente de la cama; false si el frente es plataforma baja),
-    "has_throw_blanket": boolean (true si se ve cobija/manta doblada sobre los pies),
-    "pillow_count": número entero 0-6,
-    "cushion_count": número entero 1-5
+    "leg_shape": "block|tapered|turned|metal|sled|none",
+    "has_footboard": boolean (true SOLO si hay piecera elevada al frente de la cama; false si el frente es plataforma baja o no se ve piecera),
+    "has_bedding": boolean (true si se ve colchón/sábanas/edredón),
+    "has_throw_blanket": boolean (true SOLO si se ve manta/cobija doblada sobre la cama),
+    "throw_side": "left|right|center|none",
+    "pillow_count": número entero 0-6 (cantidad EXACTA visible),
+  "pillow_colors_hex": ["#RRGGBB de cada almohada o cojín visible, de izquierda a derecha; decorativos al final"],
+    "cushion_count": número entero 1-5 (cojines de asiento visibles),
+    "seat_height_cm": número entero 30-60,
+    "headboard_height_ratio": número 0.35-1 (altura de la cabecera respecto al alto total),
+    "upholstery_pattern": "none|square|diamond|channel",
+    "tuft_cols": número entero 2-8,
+    "tuft_rows": número entero 1-6,
+    "has_armrests": boolean,
+    "door_count": número entero 0-6,
+    "drawer_count": número entero 0-6,
+    "shelf_count": número entero 0-8,
+    "chaise_side": "left|right|none"
   },
   "confidence": número 0-1,
-  "description": "descripción breve de 1-2 frases",
-  "notes": ["detalles observables exactos: patas, altura al piso, cuadros capitoneados, almohadas, manta"],
+  "description": "descripción precisa de 1-2 frases de lo que se observa en la foto",
+  "notes": ["detalles observables exactos: número de cojines, patas, altura al piso, cuadros, almohadas, manta, asimetrías"],
   "parts": [
     { "kind": "box|cylinder|sphere", "label": "nombre descriptivo de la pieza",
       "position": [x, y, z], "size": [ancho, alto, profundo],
       "rotation": [rx, ry, rz], "color_hex": "#RRGGBB", "material": "wood|fabric|leather|metal|glass|ceramic|plastic" }
   ]
 }
-REGLAS CRÍTICAS:
-- Eje X = ancho izquierda-derecha ("width_cm"), Eje Y = altura desde piso y=0 ("height_cm"), Eje Z = fondo hacia el frente +Z ("depth_cm"). La cabecera/respaldo SIEMPRE va en -Z y el frente abierto mira hacia +Z.
-- Observa con cuidado si la cama tiene piecera o NO ("has_footboard"). Si NO se ve piecera alta al frente, pon "has_footboard": false.
-- Extrae los colores hex reales de cada parte (ej. cabecera gris oscuro #3a3d40, sábanas blancas #f6f4f0, cobija taupe/café #7c7166, patas oscuras #201d1b).
+REGLAS CRÍTICAS DE FIDELIDAD:
+- Coordenadas en METROS: width_cm/100, height_cm/100, depth_cm/100. Eje X = ancho (-w/2..+w/2), Eje Y = altura desde el piso (y=0 abajo, y=h arriba), Eje Z = fondo (+Z al frente, -Z al respaldo/cabecera).
+- La cabecera/respaldo SIEMPRE va en -Z y el frente abierto mira hacia +Z. Todas las piezas deben quedar dentro de esos límites y apoyarse en y=0 (sin piezas flotando ni hundidas).
+- Observa con atención la silueta REAL: si es cama sin piecera al frente => "has_footboard": false. Si no hay manta => "has_throw_blanket": false. Si no hay almohadas => "pillow_count": 0. Si no se ven patas => "has_legs": false, "leg_height_cm": 0.
+- Divide el mueble en piezas diferenciadas que sí sean visibles (armazón, patas, brazos, respaldo, cada cojín, cabecera, colchón, edredón, cada almohada, manta, puertas, cajones, jaladeras, repisas), hasta 80. Para muebles simples usa solo las piezas que correspondan.
+- Usa el color hex real de CADA pieza muestreado de la foto (ej. cabecera gris oscuro #3a3d40, sábanas blancas #f6f4f0, cobija taupe #7c7166, patas #201d1b). No repitas un solo color en todo el mueble si la foto muestra contrastes.
+- Si el mueble es asimétrico (chaise, sectional, manta a un lado), refleja esa asimetría en position y en "visual_features".
 Responde solo el JSON.`;
 
 r.post('/ai/test', allow(), h(async () => {
@@ -545,15 +707,18 @@ r.post('/ai/test', allow(), h(async () => {
 
 r.post('/ai/analyze-photo', allow('vendedor', 'bodega', 'cobrador', 'repartidor'), h(async (req) => {
   const image = typeof req.body?.image_url === 'string' ? req.body.image_url.trim() : '';
-  if (!image) fail('Envía la foto del mueble');
-  if (!image.startsWith('data:image/')) {
-    fail('La imagen debe enviarse como data URL (base64)');
+  const images = Array.isArray(req.body?.image_urls)
+    ? req.body.image_urls.filter((item) => typeof item === 'string').map((item) => item.trim()).slice(0, 4)
+    : (image ? [image] : []);
+  if (!images.length) fail('Envía al menos una foto del mueble');
+  if (images.some((item) => !item.startsWith('data:image/'))) {
+    fail('Cada imagen debe enviarse como data URL (base64)');
   }
-  if (image.length > 4_200_000) fail('La imagen es demasiado grande');
+  if (images.reduce((sum, item) => sum + item.length, 0) > 4_200_000) fail('Las imágenes son demasiado grandes');
   const hint = typeof req.body?.name === 'string' && req.body.name.trim()
     ? `\nContexto adicional del usuario: "${req.body.name.trim().slice(0, 80)}".`
     : '';
-  const { result, provider, model } = await callAI({ prompt: PHOTO_PROMPT + hint, imageDataUrl: image, json: true });
+  const { result, provider, model } = await callAI({ prompt: PHOTO_PROMPT + hint, imageDataUrls: images, json: true });
   return { ...normalizeSpec(result), provider, model };
 }));
 

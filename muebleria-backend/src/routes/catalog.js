@@ -12,6 +12,7 @@ const update = async (name, id, set) => {
 
 // ---------- Usuarios ----------
 export const ROLES = ['admin', 'vendedor', 'cobrador', 'repartidor', 'bodega'];
+const NEW_USER_ROLES = ['admin', 'repartidor'];
 r.get('/users', allow('vendedor', 'bodega'), h(async () =>
   (await find('users', {}, { sort: { name: 1 } })).map(({ password_hash, ...u }) => u)));
 r.post('/users', allow(), h(async (req) => {
@@ -20,7 +21,8 @@ r.post('/users', allow(), h(async (req) => {
   const pct = num(b.commission_pct || 0, 'comisión');
   if (pct > 100) fail('Comisión no válida');
   const u = await insert('users', { username: text(b.username, 'usuario'), name: text(b.name, 'nombre'),
-    password_hash: await bcrypt.hash(String(b.password), 10), role: oneOf(b.role, ROLES, 'puesto'), commission_pct: pct, active: true });
+    password_hash: await bcrypt.hash(String(b.password), 10), role: oneOf(b.role, NEW_USER_ROLES, 'puesto'),
+    commission_pct: pct, active: true, tutorial_pending: true });
   return { id: u.id };
 }));
 r.put('/users/:id/active', allow(), h(async (req) => {
@@ -29,21 +31,21 @@ r.put('/users/:id/active', allow(), h(async (req) => {
 }));
 
 // ---------- Clientes ----------
-r.get('/customers', allow('vendedor', 'cobrador'), h((req) =>
-  find('customers', { $or: [{ name: like(req.query.q) }, { phone: like(req.query.q) }] }, { sort: { name: 1 }, limit: 300 })));
+r.get('/customers', allow('vendedor', 'cobrador'), h(async (req) => {
+  const customers = await find('customers',
+    { $or: [{ name: like(req.query.q) }, { phone: like(req.query.q) }] },
+    { sort: { name: 1 }, limit: 300 });
+  return customers.map(({ rfc, razon_social, regimen_fiscal, codigo_postal, uso_cfdi, email, ...customer }) => customer);
+}));
 const customerFields = (b) => ({
   name: text(b.name, 'nombre'),
   phone: text(b.phone, 'teléfono'),
   address: opt(b.address),
   neighborhood: opt(b.neighborhood),
   city: opt(b.city),
+  lat: b.lat === undefined || b.lat === null || b.lat === '' ? undefined : num(b.lat, 'latitud', { min: -90 }),
+  lng: b.lng === undefined || b.lng === null || b.lng === '' ? undefined : num(b.lng, 'longitud', { min: -180 }),
   references_text: opt(b.references_text),
-  rfc: opt(b.rfc) ? opt(b.rfc).toUpperCase() : null,
-  razon_social: opt(b.razon_social),
-  regimen_fiscal: opt(b.regimen_fiscal),
-  codigo_postal: opt(b.codigo_postal),
-  uso_cfdi: opt(b.uso_cfdi),
-  email: opt(b.email),
 });
 r.post('/customers', allow('vendedor'), h((req) => insert('customers',
   { ...customerFields(req.body), id_checked: false, credit_approved: false, credit_limit: 0, created_at: new Date() })));
@@ -158,8 +160,11 @@ r.post('/suppliers', allow(), h((req) => insert('suppliers', {
 r.get('/purchases', allow('bodega'), h(async () => {
   const rows = await find('purchases', {}, { sort: { _id: -1 }, limit: 200 });
   const suppliers = await lookup('suppliers', rows.map((x) => x.supplier_id));
-  return rows.map((c) => ({ ...c, supplier: suppliers.get(c.supplier_id)?.name,
-    detail: c.items.map((i) => `${i.qty} x ${i.name}`).join(', ') }));
+  return rows.map((raw) => {
+    const { invoice_ref, ...purchase } = raw;
+    return { ...purchase, supplier: suppliers.get(purchase.supplier_id)?.name,
+      detail: purchase.items.map((i) => `${i.qty} x ${i.name}`).join(', ') };
+  });
 }));
 r.post('/purchases', allow(), h(async (req) => {
   const supplier = await byId('suppliers', req.body.supplier_id);
@@ -182,7 +187,6 @@ r.post('/purchases', allow(), h(async (req) => {
     items,
     status: 'pedida',
     paid: 0,
-    invoice_ref: opt(req.body.invoice_ref),
     notes: opt(req.body.notes),
     due_date: due,
     payment_history: [],

@@ -75,7 +75,7 @@ test('flujo completo: compra, crédito, abonos, entrega, caja y cancelación', a
   const delivery = await ok('POST', '/deliveries', plan, seller);
   assert.equal((await api('POST', '/deliveries', plan, seller)).status, 400, 'no se programa dos veces');
   assert.equal((await ok('GET', '/deliveries', null, driver)).length, 1);
-  await ok('POST', `/deliveries/${delivery.id}/status`, { status: 'entregada', received_by: 'Cliente', paid: true, paid_amount: 500 }, driver);
+  await ok('POST', `/deliveries/${delivery.id}/status`, { status: 'entregada', received_by: 'Cliente', signature: 'data:image/png;base64,ZmFrZQ==', paid: true, paid_amount: 500 }, driver);
   assert.equal((await ok('GET', `/sales/${id}`)).balance, 3800, 'marcar no mueve el saldo');
   assert.equal((await api('POST', `/sales/${id}/payments`, { amount: 1 }, driver)).status, 403);
   const [notice] = await ok('GET', '/pending-payments');

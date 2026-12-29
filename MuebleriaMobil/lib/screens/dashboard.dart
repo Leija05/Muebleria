@@ -22,16 +22,22 @@ class _DashboardPageState extends State<DashboardPage> {
     _reload();
   }
 
-  void _reload() {
+  Future<void> _reload() async {
+    final request = Api.getMap('/dashboard').then(DashboardData.fromJson);
     setState(() {
-      _future = Api.getMap('/dashboard').then(DashboardData.fromJson);
+      _future = request;
     });
+    try {
+      await request;
+    } catch (_) {
+      // FutureBuilder muestra el error y permite reintentar.
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
-      onRefresh: () async => _reload(),
+      onRefresh: _reload,
       child: FutureBuilder<DashboardData>(
         future: _future,
         builder: (context, snap) {
@@ -45,56 +51,59 @@ class _DashboardPageState extends State<DashboardPage> {
           }
           final d = snap.data!;
           return ListView(
+            primary: false,
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
               _Greeting(name: Session.name),
               const SizedBox(height: 16),
               const SectionHeader(title: 'Accesos rápidos'),
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: QuickActionTile(
-                      icon: Icons.auto_awesome,
-                      label: 'Foto → 3D',
-                      color: AppColors.brand,
-                      onTap: () => widget.onOpenTab?.call('IA 3D'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: QuickActionTile(
-                      icon: Icons.receipt_long_outlined,
-                      label: 'Ventas',
-                      color: AppColors.info,
-                      onTap: () => widget.onOpenTab?.call('Ventas'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: QuickActionTile(
-                      icon: Icons.inventory_2_outlined,
-                      label: 'Inventario',
-                      color: AppColors.warning,
-                      onTap: () => widget.onOpenTab?.call('Inventario'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: QuickActionTile(
-                      icon: Icons.local_shipping_outlined,
-                      label: 'Entregas',
-                      color: AppColors.success,
-                      onTap: () => widget.onOpenTab?.call('Entregas'),
-                    ),
-                  ),
-                ],
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 620;
+                  return GridView.count(
+                    crossAxisCount: wide ? 4 : 2,
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 10,
+                    childAspectRatio: wide ? 1.55 : 1.65,
+                    primary: false,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    children: [
+                      QuickActionTile(
+                        icon: Icons.auto_awesome,
+                        label: 'Foto → 3D',
+                        color: AppColors.brand,
+                        onTap: () => widget.onOpenTab?.call('IA 3D'),
+                      ),
+                      QuickActionTile(
+                        icon: Icons.receipt_long_outlined,
+                        label: 'Ventas',
+                        color: AppColors.info,
+                        onTap: () => widget.onOpenTab?.call('Ventas'),
+                      ),
+                      QuickActionTile(
+                        icon: Icons.inventory_2_outlined,
+                        label: 'Inventario',
+                        color: AppColors.warning,
+                        onTap: () => widget.onOpenTab?.call('Inventario'),
+                      ),
+                      QuickActionTile(
+                        icon: Icons.local_shipping_outlined,
+                        label: 'Entregas',
+                        color: AppColors.success,
+                        onTap: () => widget.onOpenTab?.call('Entregas'),
+                      ),
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 20),
               LayoutBuilder(
                 builder: (context, constraints) {
                   final wide = constraints.maxWidth >= 520;
                   return GridView(
+                    primary: false,
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(

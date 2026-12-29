@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Card,
@@ -13,10 +13,13 @@ import {
 import { PageHeader } from '@components/layout';
 import { useDeliveries, useUpdateDeliveryStatus } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
-import { day, formatFolio } from '@lib/utils/format';
+import { day, formatFolio, mxn } from '@lib/utils/format';
 import type { DeliveryRecord } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
-import { MapPin, Printer, Truck, Check, XCircle, Phone } from 'lucide-react';
+import { MapPin, Printer, Truck, Check, XCircle, Phone, Eye } from 'lucide-react';
+import { SignatureCapture } from '@components/deliveries/SignatureCapture';
+import { SuccessCelebration } from '@components/ui/SuccessCelebration';
+import { api } from '@lib/api';
 
 const STATUS_BADGE: Record<string, { label: string; variant: 'success' | 'warning' | 'info' | 'error' | 'neutral' }> = {
   entregada: { label: 'Entregada', variant: 'success' },
@@ -39,12 +42,30 @@ export function DeliveriesPage() {
 
   const [deliverTarget, setDeliverTarget] = useState<DeliveryRecord | null>(null);
   const [receivedBy, setReceivedBy] = useState('');
+  const [signatureData, setSignatureData] = useState<string | null>(null);
   const [paidReported, setPaidReported] = useState(false);
+  const [celebration, setCelebration] = useState<{ title: string; detail?: string; amount?: string } | null>(null);
   const [paidAmount, setPaidAmount] = useState('');
   const [paidMethod, setPaidMethod] = useState('efectivo');
 
   const [failTarget, setFailTarget] = useState<DeliveryRecord | null>(null);
   const [failNotes, setFailNotes] = useState('');
+  const [evidenceTarget, setEvidenceTarget] = useState<DeliveryRecord | null>(null);
+  const [evidence, setEvidence] = useState<Record<string, unknown> | null>(null);
+
+  useEffect(() => {
+    if (!evidenceTarget) {
+      setEvidence(null);
+      return;
+    }
+    let active = true;
+    api.get<Record<string, unknown>>(`/deliveries/${evidenceTarget.id}/evidence`)
+      .then((result) => { if (active) setEvidence(result); })
+      .catch((error: unknown) => {
+        if (active) toastHelpers.error(error instanceof Error ? error.message : 'No se pudo cargar la evidencia');
+      });
+    return () => { active = false; };
+  }, [evidenceTarget]);
 
   const filtered = useMemo(() => {
     if (!statusFilter) return deliveries;
@@ -63,18 +84,28 @@ export function DeliveriesPage() {
   const handleConfirmDelivered = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!deliverTarget || !receivedBy.trim()) return;
+    if (!signatureData) {
+      toastHelpers.warning('El cliente debe firmar antes de confirmar la entrega');
+      return;
+    }
     try {
       await updateStatus.mutateAsync({
         id: deliverTarget.id,
         status: 'entregada',
         received_by: receivedBy.trim(),
+        signature: signatureData,
         paid: paidReported,
         paid_method: paidReported ? paidMethod : undefined,
         paid_amount: paidReported && paidAmount ? Number(paidAmount) : undefined,
       });
-      toastHelpers.success('Entrega confirmada; el inventario fue actualizado');
+      setCelebration({
+        title: '¡Entrega completada!',
+        detail: `Folio #${formatFolio(deliverTarget.sale_id)} · recibido por ${receivedBy.trim()}`,
+        amount: paidReported && paidAmount ? mxn(Number(paidAmount)) : undefined,
+      });
       setDeliverTarget(null);
       setReceivedBy('');
+      setSignatureData(null);
       setPaidReported(false);
       setPaidAmount('');
       setPaidMethod('efectivo');
@@ -156,9 +187,16 @@ export function DeliveriesPage() {
       cell: (r) => {
         const badge = STATUS_BADGE[r.status] ?? { label: r.status, variant: 'neutral' as const };
         return (
-          <Badge variant={badge.variant} size="sm" dot>
-            {badge.label}
-          </Badge>
+          <div className="space-y-1">
+            <Badge variant={badge.variant} size="sm" dot>
+              {badge.label}
+            </Badge>
+            {r.status === 'entregada' && (
+              <p className={`text-[10px] font-medium ${r.has_signature ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                {r.has_signature ? 'Firma registrada' : 'Sin firma guardada'}
+              </p>
+            )}
+          </div>
         );
       },
     },
@@ -167,8 +205,11 @@ export function DeliveriesPage() {
       header: '',
       align: 'right',
       cell: (r) =>
-        canOperate &&
-        (r.status === 'programada' || r.status === 'en_ruta') && (
+        r.status === 'entregada' ? (
+          <Button type="button" variant="ghost" size="xs" leftIcon={<Eye className="h-3.5 w-3.5" />} onClick={() => setEvidenceTarget(r)}>
+            Evidencia
+          </Button>
+        ) : canOperate && (r.status === 'programada' || r.status === 'en_ruta') && (
           <div className="flex justify-end gap-1 print-hidden">
             {r.status === 'programada' && (
               <Button
@@ -188,7 +229,7 @@ export function DeliveriesPage() {
               size="xs"
               className="text-success-dark dark:text-success-light"
               leftIcon={<Check className="h-3.5 w-3.5" />}
-              onClick={() => setDeliverTarget(r)}
+              onClick={() => { setSignatureData(null); setReceivedBy(''); setDeliverTarget(r); }}
             >
               Entregada
             </Button>
@@ -208,7 +249,8 @@ export function DeliveriesPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <>
+    <div className="space-y-6 print-hidden">
       <PageHeader
         title="Entregas y rutas"
         description="Seguimiento de reparto, confirmación de entrega e impresión de rutas"
@@ -269,7 +311,7 @@ export function DeliveriesPage() {
       {/* Modal confirmar entrega */}
       <Modal
         isOpen={Boolean(deliverTarget)}
-        onClose={() => setDeliverTarget(null)}
+        onClose={() => { setDeliverTarget(null); setSignatureData(null); }}
         title={`Confirmar entrega · Folio #${formatFolio(deliverTarget?.sale_id)}`}
         size="sm"
       >
@@ -291,6 +333,7 @@ export function DeliveriesPage() {
               className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
             />
           </div>
+          <SignatureCapture value={signatureData} onChange={setSignatureData} />
           <div className="flex items-start gap-2.5 p-3 rounded-lg bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200 dark:border-neutral-700">
             <input
               id="paid-reported-checkbox"
@@ -343,7 +386,7 @@ export function DeliveriesPage() {
             </div>
           )}
           <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
-            <Button type="button" variant="secondary" onClick={() => setDeliverTarget(null)}>
+            <Button type="button" variant="secondary" onClick={() => { setDeliverTarget(null); setSignatureData(null); }}>
               Cancelar
             </Button>
             <Button type="submit" loading={updateStatus.isPending}>
@@ -351,6 +394,35 @@ export function DeliveriesPage() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(evidenceTarget)}
+        onClose={() => setEvidenceTarget(null)}
+        title={`Evidencia · Entrega #${evidenceTarget?.id ?? ''}`}
+        size="md"
+      >
+        {!evidence ? (
+          <p className="py-6 text-center text-sm text-neutral-500">Cargando evidencia…</p>
+        ) : (
+          <div className="space-y-3 text-sm">
+            <p><strong>Confirmación:</strong> Entrega registrada</p>
+            <p><strong>Recibió:</strong> {String(evidence.received_by ?? '—')}</p>
+            <p><strong>Fecha:</strong> {evidence.delivered_at ? day(String(evidence.delivered_at)) : '—'}</p>
+            <p><strong>Repartidor:</strong> {String(evidence.delivered_by_name ?? '—')}</p>
+            <p><strong>Firma:</strong> {typeof evidence.signature === 'string' ? 'Registrada' : 'No capturada'}</p>
+            {typeof evidence.signature === 'string' && <img src={evidence.signature} alt="Firma de quien recibió" className="max-h-56 w-full rounded-lg border border-neutral-200 bg-white object-contain" />}
+            {evidence.gps_coords && typeof evidence.gps_coords === 'object' ? <p><strong>GPS:</strong> {String((evidence.gps_coords as Record<string, unknown>).lat)}, {String((evidence.gps_coords as Record<string, unknown>).lng)}</p> : null}
+            {typeof evidence.notes === 'string' && evidence.notes.length > 0 && <p><strong>Nota:</strong> {evidence.notes}</p>}
+          </div>
+        )}
+        {evidence && typeof evidence.signature === 'string' && (
+          <div className="mt-4 flex justify-end border-t border-neutral-200 pt-3 dark:border-neutral-800">
+            <Button type="button" leftIcon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>
+              Imprimir comprobante firmado
+            </Button>
+          </div>
+        )}
       </Modal>
 
       {/* Modal entrega fallida */}
@@ -386,5 +458,47 @@ export function DeliveriesPage() {
         </form>
       </Modal>
     </div>
+    {evidenceTarget && evidence && (
+      <div className="hidden print:block bg-white p-8 text-black">
+        <header className="mb-6 border-b-2 border-[#b4532a] pb-4">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#b4532a]">Nova Furniture</p>
+          <h1 className="mt-1 text-2xl font-bold">Comprobante de entrega firmada</h1>
+          <p className="mt-2 text-sm">Entrega #{evidenceTarget.id} · Venta #{formatFolio(evidenceTarget.sale_id)}</p>
+        </header>
+        <div className="grid grid-cols-2 gap-4 text-sm">
+          <section className="space-y-1 rounded-lg border border-neutral-300 p-4">
+            <h2 className="mb-2 font-bold">Entrega confirmada</h2>
+            <p><strong>Estado:</strong> Entregada</p>
+            <p><strong>Recibió:</strong> {String(evidence.received_by ?? '—')}</p>
+            <p><strong>Repartidor:</strong> {String(evidence.delivered_by_name ?? '—')}</p>
+            <p><strong>Fecha y hora:</strong> {evidence.delivered_at ? new Date(String(evidence.delivered_at)).toLocaleString('es-MX') : '—'}</p>
+          </section>
+          <section className="space-y-1 rounded-lg border border-neutral-300 p-4">
+            <h2 className="mb-2 font-bold">Destino y artículos</h2>
+            <p><strong>Cliente:</strong> {evidenceTarget.customer ?? '—'}</p>
+            <p><strong>Domicilio:</strong> {evidenceTarget.address ?? '—'}</p>
+            <p><strong>Artículos:</strong> {evidenceTarget.detail}</p>
+          </section>
+        </div>
+        <section className="mt-5 rounded-lg border border-neutral-300 p-4">
+          <h2 className="font-bold">Firma de quien recibió</h2>
+          {typeof evidence.signature === 'string' ? (
+            <img src={evidence.signature} alt="Firma de quien recibió la entrega" className="mt-2 h-40 w-full object-contain object-left" />
+          ) : (
+            <p className="mt-3 text-sm">No se encontró una firma guardada para esta entrega.</p>
+          )}
+          <p className="mt-1 text-xs text-neutral-600">Firma capturada al confirmar la recepción de los artículos.</p>
+        </section>
+        <div className="mt-4 grid grid-cols-2 gap-4 text-sm">
+          <p><strong>GPS de confirmación:</strong> {evidence.gps_coords && typeof evidence.gps_coords === 'object' ? `${String((evidence.gps_coords as Record<string, unknown>).lat)}, ${String((evidence.gps_coords as Record<string, unknown>).lng)}` : 'No disponible'}</p>
+          <p><strong>Notas:</strong> {typeof evidence.notes === 'string' && evidence.notes.trim() ? evidence.notes : 'Sin notas'}</p>
+        </div>
+        <footer className="mt-8 border-t border-neutral-300 pt-3 text-xs text-neutral-600">
+          Documento generado desde el registro de entregas. Folio de evidencia: ENT-{evidenceTarget.id}.
+        </footer>
+      </div>
+    )}
+    {celebration && <SuccessCelebration {...celebration} onDone={() => setCelebration(null)} />}
+    </>
   );
 }

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { col, tx, insert, nextId, find, byId, lookup, out } from '../db.js';
 import { h, allow, fail, num, opt, oneOf, method, date, cents, money, total, like, today, addDays } from '../util.js';
 import { moveStock } from './catalog.js';
+import { notifyAdmins } from '../notifications.js';
 
 const r = Router();
 const MAX_DISCOUNT_SELLER = 0.10;
@@ -33,7 +34,8 @@ export async function summarize(sales, session) {
   const users = await lookup('users', sales.map((s) => s.seller_id), session);
   const payments = await find('payments', { sale_id: { $in: sales.map((s) => s.id) }, voided: false }, { session });
   const now = today();
-  return sales.map((s) => {
+  return sales.map((raw) => {
+    const { invoice_id, invoice_status, ...s } = raw;
     const paid = total(payments.filter((p) => p.sale_id === s.id), 'amount');
     const due = total(s.installments.filter((i) => i.due_date < now), 'amount');
     return { ...s, customer: customers.get(s.customer_id)?.name, phone: customers.get(s.customer_id)?.phone,
@@ -72,7 +74,8 @@ r.get('/sales/:id', allow('vendedor', 'cobrador', 'bodega'), h(async (req) => {
   const found = await byId('sales', req.params.id);
   if (!found) fail('Venta no encontrada', 404);
   const [sale] = await summarize([found]);
-  const customerData = await byId('customers', sale.customer_id);
+  const storedCustomer = await byId('customers', sale.customer_id);
+  const { rfc, razon_social, regimen_fiscal, codigo_postal, uso_cfdi, email, ...customerData } = storedCustomer || {};
   const payments = await find('payments', { sale_id: sale.id });
   const users = await lookup('users', payments.map((p) => p.user_id));
   // Lo pagado después del enganche cubre los pagos en orden.
@@ -84,8 +87,7 @@ r.get('/sales/:id', allow('vendedor', 'cobrador', 'bodega'), h(async (req) => {
   });
   const deliveries = (await find('deliveries', { sale_id: sale.id }))
     .map(({ id, scheduled_date, status, route, received_by }) => ({ id, scheduled_date, status, route, received_by }));
-  const invoices = await find('invoices', { sale_id: sale.id }, { sort: { _id: -1 } });
-  return { ...sale, customerData, installments, deliveries, invoices,
+  return { ...sale, customerData, installments, deliveries,
     payments: payments.map((p) => ({ ...p, user_name: users.get(p.user_id)?.name })) };
 }));
 
@@ -139,10 +141,19 @@ r.post('/sales', allow('vendedor'), h((req) => tx(async (session) => {
     down_payment: money(down), frequency, num_payments: numPayments,
     commission: money(Math.round(saleTotal * (req.user.commission_pct || 0) / 100)),
     notes: opt(b.notes), day, created_at: new Date() }, session);
-  if (down > 0)
-    await insert('payments', { sale_id: sale.id, amount: money(down), method: method(b.method),
+  if (down > 0) {
+    const paymentMethod = method(b.method);
+    await insert('payments', { sale_id: sale.id, amount: money(down), method: paymentMethod,
       concept: type === 'contado' ? 'pago de contado' : 'enganche', user_id: req.user.id, voided: false,
       day, created_at: new Date() }, session);
+    await notifyAdmins(session, {
+      type: 'payment_received',
+      title: type === 'contado' ? 'Pago de contado registrado' : 'Enganche de crédito recibido',
+      message: `${customer.name} · Venta #${sale.id} a ${type} · ${money(down)} por ${paymentMethod} · ${req.user.name}`,
+      href: `/ventas/${sale.id}`,
+      data: { sale_id: sale.id, sale_type: type, amount: money(down), method: paymentMethod, concept: type === 'contado' ? 'pago de contado' : 'enganche' },
+    });
+  }
   return { id: sale.id };
 })));
 
@@ -156,9 +167,19 @@ export async function addPayment(session, saleId, value, how, userId) {
   const paid = total(await find('payments', { sale_id: sale.id, voided: false }, { session }), 'amount');
   const balance = cents(sale.total) - cents(paid);
   if (amount > balance) fail(`El abono es mayor que el saldo (${money(balance)})`);
-  const p = await insert('payments', { sale_id: sale.id, amount: money(amount), method: method(how), concept: 'abono',
+  const paymentMethod = method(how);
+  const p = await insert('payments', { sale_id: sale.id, amount: money(amount), method: paymentMethod, concept: 'abono',
     user_id: userId, voided: false, day: today(), created_at: new Date() }, session);
   if (amount === balance) await col('sales').updateOne({ _id: sale.id }, { $set: { status: 'liquidada' } }, { session });
+  const customer = await byId('customers', sale.customer_id, session);
+  const actor = await byId('users', userId, session);
+  await notifyAdmins(session, {
+    type: 'payment_received',
+    title: sale.type === 'credito' ? 'Abono a crédito recibido' : 'Pago de contado registrado',
+    message: `${customer?.name ?? 'Cliente'} · Venta #${sale.id} a ${sale.type} · ${money(amount)} por ${paymentMethod} · ${actor?.name ?? 'Usuario'}`,
+    href: `/ventas/${sale.id}`,
+    data: { sale_id: sale.id, sale_type: sale.type, amount: money(amount), method: paymentMethod, concept: 'abono' },
+  });
   return { id: p.id, balance: money(balance - amount) };
 }
 r.post('/sales/:id/payments', allow('vendedor', 'cobrador'), h((req) =>
@@ -208,96 +229,4 @@ r.post('/sales/:id/collection-note', allow('vendedor', 'cobrador'), h(async (req
   return entry;
 }));
 
-// ---------- Facturación CFDI 4.0 / Pre-Factura ----------
-const SAT_FORMA_MAP = { efectivo: '01', transferencia: '03', tarjeta: '04' };
-
-r.get('/invoices', allow('vendedor', 'cobrador'), h(async () => {
-  const rows = await find('invoices', {}, { sort: { _id: -1 }, limit: 200 });
-  const customers = await lookup('customers', rows.map((x) => x.customer_id));
-  return rows.map((inv) => ({ ...inv, customer_name: customers.get(inv.customer_id)?.name }));
-}));
-
-r.post('/sales/:id/invoice', allow('vendedor'), h(async (req) => {
-  const found = await byId('sales', req.params.id);
-  if (!found || found.status === 'cancelada') fail('La venta no admite facturación');
-  const [sale] = await summarize([found]);
-  const customer = await byId('customers', sale.customer_id);
-  const settings = out(await col('settings').findOne({ _id: 1 })) || {};
-
-  const b = req.body || {};
-  const rfcReceptor = (opt(b.rfc) || customer?.rfc || 'XAXX010101000').toUpperCase();
-  if (!/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/.test(rfcReceptor)) fail('Formato de RFC receptor no válido');
-  const razonSocial = opt(b.razon_social) || customer?.razon_social || customer?.name || 'PÚBLICO EN GENERAL';
-  const regimenReceptor = opt(b.regimen_fiscal) || customer?.regimen_fiscal || '616';
-  const cpReceptor = opt(b.codigo_postal) || customer?.codigo_postal || settings.cp_expedicion || '88000';
-  const usoCfdi = opt(b.uso_cfdi) || customer?.uso_cfdi || (rfcReceptor === 'XAXX010101000' ? 'S01' : 'G03');
-  const emailReceptor = opt(b.email) || customer?.email || '';
-  const ivaRate = Number(settings.iva_pct ?? 16) / 100;
-  const ivaIncluded = b.iva_included !== false;
-
-  const totalCents = cents(sale.total);
-  const subtotalCents = ivaIncluded ? Math.round(totalCents / (1 + ivaRate)) : totalCents;
-  const ivaCents = ivaIncluded ? totalCents - subtotalCents : Math.round(subtotalCents * ivaRate);
-  const grandTotalCents = subtotalCents + ivaCents;
-
-  const formaPago = opt(b.forma_pago) || SAT_FORMA_MAP[b.method || 'efectivo'] || '01';
-  const metodoPago = opt(b.metodo_pago) || (sale.status === 'liquidada' ? 'PUE' : 'PPD');
-
-  const inv = await insert('invoices', {
-    sale_id: sale.id,
-    customer_id: sale.customer_id,
-    serie: 'NF',
-    emisor_rfc: (settings.rfc || 'NFU260101AAA').toUpperCase(),
-    emisor_nombre: settings.legalName || settings.name || 'Nova Furniture S.A. de C.V.',
-    emisor_regimen: settings.regimen_fiscal || '601',
-    lugar_expedicion: settings.cp_expedicion || '88000',
-    receptor_rfc: rfcReceptor,
-    receptor_nombre: razonSocial.toUpperCase(),
-    receptor_regimen: regimenReceptor,
-    receptor_cp: cpReceptor,
-    uso_cfdi: usoCfdi,
-    email: emailReceptor,
-    forma_pago: formaPago,
-    metodo_pago: metodoPago,
-    moneda: 'MXN',
-    subtotal: money(subtotalCents),
-    iva: money(ivaCents),
-    total: money(grandTotalCents),
-    clave_prod_serv: '56101500',
-    status: opt(b.pac_uuid) ? 'timbrada' : 'borrador_cfdi',
-    uuid: opt(b.pac_uuid),
-    items: (sale.items || []).map((i) => ({
-      clave_prod_serv: '56101500',
-      clave_unidad: 'H87',
-      sku: i.sku,
-      descripcion: i.name,
-      cantidad: i.qty,
-      valor_unitario: money(ivaIncluded ? Math.round(cents(i.unit_price) / (1 + ivaRate)) : cents(i.unit_price)),
-      importe: money(ivaIncluded ? Math.round(cents(i.unit_price) * i.qty / (1 + ivaRate)) : cents(i.unit_price) * i.qty),
-    })),
-    user_id: req.user.id,
-    day: today(),
-    created_at: new Date(),
-  });
-
-  if (customer) {
-    await col('customers').updateOne(
-      { _id: customer.id },
-      { $set: { rfc: rfcReceptor, razon_social: razonSocial, regimen_fiscal: regimenReceptor, codigo_postal: cpReceptor, uso_cfdi: usoCfdi, ...(emailReceptor ? { email: emailReceptor } : {}) } }
-    );
-  }
-  await col('sales').updateOne({ _id: sale.id }, { $set: { invoice_id: inv.id, invoice_status: inv.status } });
-  return inv;
-}));
-
-r.post('/invoices/:id/status', allow(), h(async (req) => {
-  const status = oneOf(req.body.status, ['borrador_cfdi', 'timbrada', 'cancelada'], 'estado fiscal');
-  const set = { status };
-  if (opt(req.body.uuid)) set.uuid = opt(req.body.uuid);
-  const doc = await col('invoices').findOneAndUpdate({ _id: Number(req.params.id) }, { $set: set }, { returnDocument: 'after' });
-  if (!doc) fail('Factura no encontrada', 404);
-  const inv = out(doc);
-  await col('sales').updateOne({ _id: inv.sale_id }, { $set: { invoice_status: inv.status } });
-  return inv;
-}));
 export default r;

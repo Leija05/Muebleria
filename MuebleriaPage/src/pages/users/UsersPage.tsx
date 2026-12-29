@@ -16,8 +16,9 @@ import {
 import { useCreateUser, useToggleUserActive, useUsers } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
 import type { UserRecord } from '@lib/types';
-import { ROLES, type Role } from '@lib/utils/constants';
+import type { Role } from '@lib/utils/constants';
 import { Plus, UserCheck, UserX } from 'lucide-react';
+import { FirstRunTutorial } from '@components/tutorial/FirstRunTutorial';
 
 const ROLE_COLORS: Record<Role, 'success' | 'warning' | 'info' | 'neutral' | 'error'> = {
   admin: 'error',
@@ -35,12 +36,16 @@ const ROLE_LABELS: Record<Role, string> = {
   bodega: 'Bodega',
 };
 
+const CREATABLE_ROLES = [
+  { value: 'admin', label: 'Administrador' },
+  { value: 'repartidor', label: 'Repartidor' },
+] as const;
+
 interface CreateUserValues {
   username: string;
   name: string;
   password: string;
-  role: Role;
-  commission_pct: number;
+  role: 'admin' | 'repartidor';
 }
 
 export function UsersPage() {
@@ -51,9 +56,10 @@ export function UsersPage() {
 
   const [search, setSearch] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [previewRole, setPreviewRole] = useState<'admin' | 'repartidor' | null>(null);
 
   const form = useForm<CreateUserValues>({
-    defaultValues: { role: 'vendedor', commission_pct: 0 },
+    defaultValues: { role: 'repartidor' },
   });
 
   const filtered = users.filter((u) => {
@@ -69,11 +75,12 @@ export function UsersPage() {
         name: values.name,
         password: values.password,
         role: values.role,
-        commission_pct: Number(values.commission_pct || 0),
+        commission_pct: 0,
       });
-      toastHelpers.success(`Usuario "${values.username}" creado`);
-      form.reset({ role: 'vendedor', commission_pct: 0 });
+      toastHelpers.success(`Usuario "${values.username}" creado. Revisa su guía de capacitación.`);
+      form.reset({ role: 'repartidor' });
       setShowCreateModal(false);
+      setPreviewRole(values.role);
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo crear el usuario');
     }
@@ -163,19 +170,19 @@ export function UsersPage() {
 
       <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title="Crear nuevo usuario" size="md">
         <form onSubmit={(e) => void handleCreate(e)} className="space-y-4">
+          <p className="rounded-xl border border-primary-200 bg-primary-50 px-3 py-2 text-xs text-primary-900 dark:border-primary-900 dark:bg-primary-950/40 dark:text-primary-200">
+            Puedes crear una cuenta de administrador o repartidor. Al guardar verás la guía de ese puesto; la cuenta también la verá al iniciar sesión.
+          </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField name="username" label="Usuario" control={form.control} required />
             <FormField name="name" label="Nombre completo" control={form.control} required />
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <FormField name="password" label="Contraseña (mín. 8)" type="password" control={form.control} required />
-            <FormField name="commission_pct" label="Comisión %" type="number" min={0} max={100} step={0.5} control={form.control} />
-          </div>
+          <FormField name="password" label="Contraseña (mín. 8)" type="password" control={form.control} required />
           <FormField
             name="role"
             label="Puesto"
             type="select"
-            options={ROLES.map((r) => ({ value: r.value, label: r.label }))}
+            options={CREATABLE_ROLES.map((role) => ({ ...role }))}
             control={form.control}
             required
           />
@@ -189,6 +196,7 @@ export function UsersPage() {
           </div>
         </form>
       </Modal>
+      <FirstRunTutorial previewRole={previewRole} onPreviewClose={() => setPreviewRole(null)} />
     </div>
   );
 }

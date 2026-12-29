@@ -71,13 +71,13 @@ export function PurchasesPage() {
   const [supplierId, setSupplierId] = useState('');
   const [expectedDate, setExpectedDate] = useState('');
   const [dueDate, setDueDate] = useState('');
-  const [invoiceRef, setInvoiceRef] = useState('');
   const [payFilter, setPayFilter] = useState<'all' | 'owed' | 'overdue'>('all');
 
   const supplierForm = useForm<{ name: string; phone: string; contact: string; rfc: string; credit_days: number; category: string; bank_info: string }>();
   const payForm = useForm<{ amount: number; method: string; reference: string }>({ defaultValues: { method: 'transferencia', reference: '' } });
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const today = new Date();
+  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
   const stats = useMemo(() => {
     const pendingOrders = purchases.filter((p) => p.status === 'pedida').length;
@@ -86,7 +86,7 @@ export function PurchasesPage() {
       .filter((p) => p.paid < p.total && p.due_date && p.due_date < todayIso)
       .reduce((sum, p) => sum + Math.max(0, p.total - p.paid), 0);
     const totalReceivable = dashStats?.receivable ?? 0;
-    return { pendingOrders, totalPayable, overduePayable, totalReceivable, netCppCps: totalReceivable - totalPayable };
+    return { pendingOrders, totalPayable, overduePayable, totalReceivable, netCpcCpp: totalReceivable - totalPayable };
   }, [purchases, dashStats, todayIso]);
 
   const filteredPurchases = useMemo(() => {
@@ -134,7 +134,6 @@ export function PurchasesPage() {
         supplier_id: Number(supplierId),
         expected_date: expectedDate || undefined,
         due_date: dueDate || undefined,
-        invoice_ref: invoiceRef.trim() || undefined,
         items: orderItems.map(({ product_id, qty, cost }) => ({ product_id, qty, cost })),
       });
       toastHelpers.success('Pedido a proveedor registrado en CPP');
@@ -142,7 +141,6 @@ export function PurchasesPage() {
       setSupplierId('');
       setExpectedDate('');
       setDueDate('');
-      setInvoiceRef('');
       setShowOrderModal(false);
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo guardar el pedido');
@@ -184,7 +182,6 @@ export function PurchasesPage() {
       cell: (r) => (
         <div>
           <p className="font-medium">{r.supplier ?? '—'}</p>
-          {r.invoice_ref && <p className="text-[11px] font-mono text-neutral-500">Fact. {r.invoice_ref}</p>}
         </div>
       ),
     },
@@ -257,8 +254,8 @@ export function PurchasesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Proveedores · CPP & CPS"
-        description="Cuentas por Pagar (CPP), pedidos a fábrica, vencimientos y balance contra Cuentas por Cobrar (CPS)"
+        title="Proveedores · CPP y CPC"
+        description="Cuentas por Pagar (CPP), pedidos a fábrica y vencimientos. Consulta aquí el saldo por pagar y la cartera por cobrar (CPC)."
         actions={
           isAdmin && (
             <div className="flex flex-wrap gap-2">
@@ -275,8 +272,8 @@ export function PurchasesPage() {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard label="CPP · Saldo a proveedores" value={mxn(stats.totalPayable)} subtitle={stats.overduePayable > 0 ? `${mxn(stats.overduePayable)} vencido` : 'Al corriente'} icon={DollarSign} tone={stats.overduePayable > 0 ? 'error' : stats.totalPayable > 0 ? 'warning' : 'success'} loading={isLoading} />
-        <KpiCard label="CPS · Por cobrar clientes" value={mxn(stats.totalReceivable)} subtitle="Cartera activa" icon={Wallet} tone="info" loading={isLoading} />
-        <KpiCard label="Balance neto (CPS − CPP)" value={mxn(stats.netCppCps)} subtitle={stats.netCppCps >= 0 ? 'Liquidez positiva' : 'Compromiso neto'} icon={CheckCircle2} tone={stats.netCppCps >= 0 ? 'success' : 'warning'} loading={isLoading} />
+        <KpiCard label="CPC · Saldo por cobrar a clientes" value={mxn(stats.totalReceivable)} subtitle="Cartera activa" icon={Wallet} tone="info" loading={isLoading} />
+        <KpiCard label="Diferencia de saldos (CPC − CPP)" value={mxn(stats.netCpcCpp)} subtitle="Comparación de cartera; no representa efectivo disponible" icon={CheckCircle2} tone={stats.netCpcCpp >= 0 ? 'success' : 'warning'} loading={isLoading} />
         <KpiCard label="Pedidos por recibir" value={stats.pendingOrders} icon={ClipboardList} tone={stats.pendingOrders > 0 ? 'info' : 'neutral'} loading={isLoading} />
       </div>
 
@@ -376,17 +373,6 @@ export function PurchasesPage() {
               />
             </div>
           </div>
-          <div>
-            <label htmlFor="order-invoice-ref" className="block text-xs font-medium text-neutral-500 mb-1">Folio de factura o remisión del proveedor (opcional)</label>
-            <input
-              id="order-invoice-ref"
-              value={invoiceRef}
-              onChange={(e) => setInvoiceRef(e.target.value)}
-              placeholder="Ej. FAC-PROV-4821"
-              className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
-            />
-          </div>
-
           <div className="p-3.5 rounded-xl bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-800 space-y-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-neutral-500">Agregar productos al pedido</p>
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">

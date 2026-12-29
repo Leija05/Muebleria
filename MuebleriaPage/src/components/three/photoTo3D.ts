@@ -45,6 +45,9 @@ interface ExtractedZones {
   warmRatio: number;
   avgVar: number;
   hasLightBedding: boolean;
+  hasThrow: boolean;
+  pillowCount: number;
+  cushionCount: number;
 }
 
 function buildDetailedParts(
@@ -151,29 +154,30 @@ function buildDetailedParts(
       material: 'fabric',
     });
 
-    // Folded accent throw blanket draped over foot/corner
-    parts.push({
-      kind: 'box',
-      label: 'Manta pie de cama',
-      position: [w * 0.06, matY + matH * 0.58, d * 0.28],
-      size: [w * 0.86, 0.048, (d - headT) * 0.25],
-      color_hex: accentHex,
-      material: 'fabric',
-    });
-    parts.push({
-      kind: 'box',
-      label: 'Manta caída lateral',
-      position: [w * 0.48, matY + 0.04, d * 0.28],
-      size: [0.036, matH * 0.72, (d - headT) * 0.24],
-      color_hex: accentHex,
-      material: 'fabric',
-    });
+    if (zones.hasThrow) {
+      parts.push({
+        kind: 'box',
+        label: 'Manta pie de cama',
+        position: [w * 0.06, matY + matH * 0.58, d * 0.28],
+        size: [w * 0.86, 0.048, (d - headT) * 0.25],
+        color_hex: accentHex,
+        material: 'fabric',
+      });
+      parts.push({
+        kind: 'box',
+        label: 'Manta caída lateral',
+        position: [w * 0.48, matY + 0.04, d * 0.28],
+        size: [0.036, matH * 0.72, (d - headT) * 0.24],
+        color_hex: accentHex,
+        material: 'fabric',
+      });
+    }
 
-    // 4 layered plump pillows (2 upright + 2 angled in front)
+    const pillowCount = Math.max(0, Math.min(4, zones.pillowCount));
     const pw = (w - 0.26) / 2;
     const pTopY = legH + baseH + matH + 0.085;
-    parts.push(
-      {
+    if (pillowCount >= 1) {
+      parts.push({
         kind: 'box',
         label: 'Almohada trasera izq',
         position: [-w * 0.24, pTopY + 0.05, -d / 2 + headT + 0.14],
@@ -181,8 +185,10 @@ function buildDetailedParts(
         size: [pw, 0.22, 0.14],
         color_hex: '#fbf9f5',
         material: 'fabric',
-      },
-      {
+      });
+    }
+    if (pillowCount >= 2) {
+      parts.push({
         kind: 'box',
         label: 'Almohada trasera der',
         position: [w * 0.24, pTopY + 0.05, -d / 2 + headT + 0.14],
@@ -190,8 +196,10 @@ function buildDetailedParts(
         size: [pw, 0.22, 0.14],
         color_hex: '#fbf9f5',
         material: 'fabric',
-      },
-      {
+      });
+    }
+    if (pillowCount >= 3) {
+      parts.push({
         kind: 'box',
         label: 'Almohada frontal izq',
         position: [-w * 0.24, pTopY, -d / 2 + headT + 0.31],
@@ -199,8 +207,10 @@ function buildDetailedParts(
         size: [pw * 0.9, 0.14, 0.32],
         color_hex: '#f3efe8',
         material: 'fabric',
-      },
-      {
+      });
+    }
+    if (pillowCount >= 4) {
+      parts.push({
         kind: 'box',
         label: 'Almohada frontal der',
         position: [w * 0.24, pTopY, -d / 2 + headT + 0.31],
@@ -208,8 +218,8 @@ function buildDetailedParts(
         size: [pw * 0.9, 0.14, 0.32],
         color_hex: '#f3efe8',
         material: 'fabric',
-      }
-    );
+      });
+    }
     return parts;
   }
 
@@ -226,20 +236,22 @@ function buildDetailedParts(
     }
     parts.push({ kind: 'box', label: 'Bastidor base', position: [0, legH + 0.045, 0], size: [w - 0.02, 0.09, d - 0.02], color_hex: legHex, material: 'wood' });
     const innerW = w - armW * 2;
-    const cW = innerW / 3 - 0.015;
-    for (let i = -1; i <= 1; i++) {
+    const count = Math.max(1, Math.min(4, zones.cushionCount || (w > 1.9 ? 3 : 2)));
+    const cW = innerW / count - 0.015;
+    for (let i = 0; i < count; i++) {
+      const cx = -innerW / 2 + (innerW / count) * (i + 0.5);
       parts.push({
         kind: 'box',
-        label: `Cojín asiento ${i + 2}`,
-        position: [i * (innerW / 3), legH + 0.09 + seatH / 2, backD / 2 + 0.01],
+        label: `Cojín asiento ${i + 1}`,
+        position: [cx, legH + 0.09 + seatH / 2, backD / 2 + 0.01],
         size: [cW, seatH, d - backD - 0.04],
         color_hex: zones.midHex,
         material,
       });
       parts.push({
         kind: 'box',
-        label: `Cojín respaldo ${i + 2}`,
-        position: [i * (innerW / 3), legH + 0.12 + seatH + backH * 0.24, -d / 2 + backD + 0.03],
+        label: `Cojín respaldo ${i + 1}`,
+        position: [cx, legH + 0.12 + seatH + backH * 0.24, -d / 2 + backD + 0.03],
         size: [cW, backH * 0.72, backD * 0.68],
         rotation: [-0.09, 0, 0],
         color_hex: mainHex,
@@ -250,10 +262,12 @@ function buildDetailedParts(
     const armH = Math.min(h * 0.72, legH + seatH + 0.24);
     parts.push({ kind: 'box', label: 'Brazo izq', position: [-w / 2 + armW / 2, legH + (armH - legH) / 2, 0], size: [armW, armH - legH, d], color_hex: mainHex, material });
     parts.push({ kind: 'box', label: 'Brazo der', position: [w / 2 - armW / 2, legH + (armH - legH) / 2, 0], size: [armW, armH - legH, d], color_hex: mainHex, material });
-    parts.push(
-      { kind: 'box', label: 'Cojín decorativo 1', position: [-innerW / 2 + 0.18, legH + seatH + 0.22, -d / 2 + backD + 0.18], rotation: [-0.15, 0.25, 0], size: [0.28, 0.26, 0.1], color_hex: accentHex, material: 'fabric' },
-      { kind: 'box', label: 'Cojín decorativo 2', position: [innerW / 2 - 0.18, legH + seatH + 0.22, -d / 2 + backD + 0.18], rotation: [-0.15, -0.25, 0], size: [0.28, 0.26, 0.1], color_hex: '#ede4d5', material: 'fabric' }
-    );
+    if (zones.pillowCount >= 1) {
+      parts.push({ kind: 'box', label: 'Cojín decorativo 1', position: [-innerW / 2 + 0.18, legH + seatH + 0.22, -d / 2 + backD + 0.18], rotation: [-0.15, 0.25, 0], size: [0.28, 0.26, 0.1], color_hex: accentHex, material: 'fabric' });
+    }
+    if (zones.pillowCount >= 2) {
+      parts.push({ kind: 'box', label: 'Cojín decorativo 2', position: [innerW / 2 - 0.18, legH + seatH + 0.22, -d / 2 + backD + 0.18], rotation: [-0.15, -0.25, 0], size: [0.28, 0.26, 0.1], color_hex: '#ede4d5', material: 'fabric' });
+    }
     return parts;
   }
 
@@ -321,6 +335,55 @@ function buildDetailedParts(
  * Multi-zone local Vision Analyzer: extracts background mask, separate colors for frame/headboard,
  * mattress/bedding, accent throw/pillows, legs, and detects tufted/capitoneado vs channel relief.
  */
+interface SamplePx { r: number; g: number; b: number; nx: number; ny: number }
+
+type RGB = [number, number, number];
+
+function dominantRgb(px: SamplePx[], fallback: RGB): RGB {
+  if (!px.length) return fallback;
+  const buckets = new Map<number, SamplePx[]>();
+  for (const p of px) {
+    const key = ((p.r >> 5) << 10) | ((p.g >> 5) << 5) | (p.b >> 5);
+    const list = buckets.get(key);
+    if (list) list.push(p);
+    else buckets.set(key, [p]);
+  }
+  let best: SamplePx[] = [];
+  for (const list of buckets.values()) if (list.length > best.length) best = list;
+  const avg = averageRgb(best, fallback);
+  const refined = best.filter((p) => colorDistSq(p.r, p.g, p.b, avg[0], avg[1], avg[2]) < 1600);
+  return refined.length >= 4 ? averageRgb(refined, avg) : avg;
+}
+
+function averageRgb(px: SamplePx[], fallback: RGB): RGB {
+  if (!px.length) return fallback;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  for (const p of px) {
+    r += p.r;
+    g += p.g;
+    b += p.b;
+  }
+  return [r / px.length, g / px.length, b / px.length];
+}
+
+function periodicity(signal: number[]): number {
+  if (signal.length < 12) return 0;
+  const mean = signal.reduce((a, b) => a + b, 0) / signal.length;
+  const centered = signal.map((v) => v - mean);
+  let energy = 0;
+  for (const v of centered) energy += v * v;
+  if (energy < 1) return 0;
+  let peak = 0;
+  for (let lag = 3; lag <= Math.floor(signal.length / 3); lag++) {
+    let corr = 0;
+    for (let i = 0; i < centered.length - lag; i++) corr += centered[i]! * centered[i + lag]!;
+    peak = Math.max(peak, corr / energy);
+  }
+  return peak;
+}
+
 export function analyzePhotoLocally(
   imageDataUrl: string,
   options: PhotoAnalysisOptions = {}
@@ -329,216 +392,235 @@ export function analyzePhotoLocally(
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
-      const size = 96;
+      // Keep enough source detail to separate upholstery panels and small visible legs.
+      const maxSide = 256;
+      const srcW = Math.max(1, img.naturalWidth);
+      const srcH = Math.max(1, img.naturalHeight);
+      const scale = maxSide / Math.max(srcW, srcH);
+      const cw = Math.max(16, Math.round(srcW * scale));
+      const ch = Math.max(16, Math.round(srcH * scale));
       const canvas = document.createElement('canvas');
-      canvas.width = size;
-      canvas.height = size;
+      canvas.width = cw;
+      canvas.height = ch;
       const ctx = canvas.getContext('2d');
       if (!ctx) {
         reject(new Error('No se pudo analizar la fotografía'));
         return;
       }
+      ctx.drawImage(img, 0, 0, cw, ch);
+      const data = ctx.getImageData(0, 0, cw, ch).data;
+      const at = (x: number, y: number) => (y * cw + x) * 4;
 
-      ctx.drawImage(img, 0, 0, size, size);
-      const data = ctx.getImageData(0, 0, size, size).data;
-
-      let bgR = 0;
-      let bgG = 0;
-      let bgB = 0;
-      let bgCount = 0;
-      for (let i = 0; i < size; i++) {
-        for (const [x, y] of [[i, 1], [i, size - 2], [1, i], [size - 2, i]]) {
-          const idx = (y! * size + x!) * 4;
-          bgR += data[idx]!;
-          bgG += data[idx + 1]!;
-          bgB += data[idx + 2]!;
-          bgCount++;
+      // Background from corner patches (avoids skewing with floor/ceiling borders)
+      const bg: SamplePx[] = [];
+      const patch = Math.max(3, Math.round(Math.min(cw, ch) * 0.06));
+      const corners: [number, number][] = [[0, 0], [cw - patch, 0], [0, ch - patch], [cw - patch, ch - patch]];
+      for (const [ox, oy] of corners) {
+        for (let y = oy; y < oy + patch; y++) {
+          for (let x = ox; x < ox + patch; x++) {
+            const i = at(x, y);
+            bg.push({ r: data[i]!, g: data[i + 1]!, b: data[i + 2]!, nx: 0, ny: 0 });
+          }
         }
       }
-      bgR /= bgCount;
-      bgG /= bgCount;
-      bgB /= bgCount;
+      const bgAvg = averageRgb(bg, [235, 232, 226]);
+      let bgVar = 0;
+      for (const p of bg) bgVar += colorDistSq(p.r, p.g, p.b, bgAvg[0], bgAvg[1], bgAvg[2]) / bg.length;
+      const threshold = Math.max(700, Math.min(3200, bgVar * 3 + 600));
 
-      let minX = size;
-      let maxX = 0;
-      let minY = size;
-      let maxY = 0;
-      let fgCount = 0;
-      let lowerHalfGap = 0;
-      let lowerHalfTotal = 0;
-
-      interface SamplePx { r: number; g: number; b: number; x: number; y: number }
-      const fgPixels: SamplePx[] = [];
-
-      for (let y = 2; y < size - 2; y++) {
-        for (let x = 2; x < size - 2; x++) {
-          const idx = (y * size + x) * 4;
-          const r = data[idx]!;
-          const g = data[idx + 1]!;
-          const b = data[idx + 2]!;
-          if (data[idx + 3]! < 40) continue;
-
-          const dist = colorDistSq(r, g, b, bgR, bgG, bgB);
-          if (dist > 780) {
-            fgCount++;
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-            fgPixels.push({ r, g, b, x, y });
-          } else if (y > size * 0.68 && x > size * 0.2 && x < size * 0.8) {
-            lowerHalfGap++;
-          }
-          if (y > size * 0.68 && x > size * 0.2 && x < size * 0.8) {
-            lowerHalfTotal++;
+      const columnHits = new Array<number>(cw).fill(0);
+      const rowHits = new Array<number>(ch).fill(0);
+      const rawFg: { r: number; g: number; b: number; x: number; y: number }[] = [];
+      for (let y = 0; y < ch; y++) {
+        for (let x = 0; x < cw; x++) {
+          const i = at(x, y);
+          if (data[i + 3]! < 40) continue;
+          const r = data[i]!;
+          const g = data[i + 1]!;
+          const b = data[i + 2]!;
+          if (colorDistSq(r, g, b, bgAvg[0], bgAvg[1], bgAvg[2]) > threshold) {
+            rawFg.push({ r, g, b, x, y });
+            columnHits[x]!++;
+            rowHits[y]!++;
           }
         }
       }
 
-      if (fgCount < 180) {
-        minX = Math.round(size * 0.14);
-        maxX = Math.round(size * 0.86);
-        minY = Math.round(size * 0.18);
-        maxY = Math.round(size * 0.84);
-        fgPixels.length = 0;
-        for (let y = minY; y <= maxY; y++) {
-          for (let x = minX; x <= maxX; x++) {
-            const idx = (y * size + x) * 4;
-            fgPixels.push({ r: data[idx]!, g: data[idx + 1]!, b: data[idx + 2]!, x, y });
-          }
-        }
-        fgCount = Math.max(1, fgPixels.length);
+      const quantile = (arr: number[], q: number) => {
+        const sorted = [...arr].sort((a, b) => a - b);
+        return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))] ?? 0;
+      };
+      const activeCols = columnHits.map((n, x) => (n > ch * 0.04 ? x : -1)).filter((x) => x >= 0);
+      const activeRows = rowHits.map((n, y) => (n > cw * 0.04 ? y : -1)).filter((y) => y >= 0);
+      let minX = activeCols.length ? quantile(activeCols, 0.02) : Math.round(cw * 0.14);
+      let maxX = activeCols.length ? quantile(activeCols, 0.98) : Math.round(cw * 0.86);
+      let minY = activeRows.length ? quantile(activeRows, 0.02) : Math.round(ch * 0.16);
+      let maxY = activeRows.length ? quantile(activeRows, 0.98) : Math.round(ch * 0.86);
+      if (maxX - minX < 10 || maxY - minY < 10) {
+        minX = Math.round(cw * 0.14);
+        maxX = Math.round(cw * 0.86);
+        minY = Math.round(ch * 0.16);
+        maxY = Math.round(ch * 0.86);
       }
 
       const boxW = Math.max(12, maxX - minX + 1);
       const boxH = Math.max(12, maxY - minY + 1);
       const aspect = boxW / boxH;
 
-      // Zone color extraction
-      const topFramePx = fgPixels.filter((p) => p.y <= minY + boxH * 0.36 && p.x >= minX + boxW * 0.18 && p.x <= maxX - boxW * 0.18);
-      const midPx = fgPixels.filter((p) => p.y > minY + boxH * 0.42 && p.y <= minY + boxH * 0.78);
-      const legPx = fgPixels.filter((p) => p.y > minY + boxH * 0.78);
-
-      const avgRgb = (arr: SamplePx[], fallback: [number, number, number]): [number, number, number] => {
-        if (!arr.length) return fallback;
-        let r = 0;
-        let g = 0;
-        let b = 0;
-        for (const p of arr) {
-          r += p.r;
-          g += p.g;
-          b += p.b;
-        }
-        return [r / arr.length, g / arr.length, b / arr.length];
-      };
-
-      const overallAvg = avgRgb(fgPixels, [120, 95, 80]);
-      const frameAvg = avgRgb(topFramePx, overallAvg);
-      const midAvg = avgRgb(midPx, overallAvg);
-      const legAvg = avgRgb(legPx, [frameAvg[0] * 0.65, frameAvg[1] * 0.65, frameAvg[2] * 0.65]);
-
-      // Check bright white bedding pixels in mid region
-      const whiteMid = midPx.filter((p) => p.r > 205 && p.g > 200 && p.b > 195);
-      const hasLightBedding = midPx.length > 0 && whiteMid.length / midPx.length > 0.28;
-
-      // Accent throw / cushion cluster: pixels in mid region contrasting with both frame and white sheet
-      const accentCandidates = midPx.filter(
-        (p) =>
-          colorDistSq(p.r, p.g, p.b, frameAvg[0], frameAvg[1], frameAvg[2]) > 900 &&
-          !(p.r > 210 && p.g > 205 && p.b > 200)
-      );
-      const accentAvg = avgRgb(accentCandidates, [152, 134, 118]);
-
-      // Detect tufting/capitoneado gradient periodicity in headboard/top-center region
-      let horizEdges = 0;
-      let vertEdges = 0;
-      const hx0 = Math.round(minX + boxW * 0.22);
-      const hx1 = Math.round(maxX - boxW * 0.22);
-      const hy0 = Math.round(minY + boxH * 0.06);
-      const hy1 = Math.round(minY + boxH * 0.38);
-      for (let y = hy0; y < hy1; y++) {
-        for (let x = hx0; x < hx1; x++) {
-          const iC = (y * size + x) * 4;
-          const iR = (y * size + x + 2) * 4;
-          const iD = ((y + 2) * size + x) * 4;
-          const lC = (data[iC]! + data[iC + 1]! + data[iC + 2]!) / 3;
-          const lR = (data[iR]! + data[iR + 1]! + data[iR + 2]!) / 3;
-          const lD = (data[iD]! + data[iD + 1]! + data[iD + 2]!) / 3;
-          if (Math.abs(lC - lR) > 10) horizEdges++;
-          if (Math.abs(lC - lD) > 10) vertEdges++;
+      const fgPixels: SamplePx[] = rawFg
+        .filter((p) => p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY)
+        .map((p) => ({ r: p.r, g: p.g, b: p.b, nx: (p.x - minX) / boxW, ny: (p.y - minY) / boxH }));
+      const allBoxPixels: SamplePx[] = fgPixels.length >= 60 ? fgPixels : [];
+      if (!allBoxPixels.length) {
+        for (let y = minY; y <= maxY; y++) {
+          for (let x = minX; x <= maxX; x++) {
+            const i = at(x, y);
+            allBoxPixels.push({ r: data[i]!, g: data[i + 1]!, b: data[i + 2]!, nx: (x - minX) / boxW, ny: (y - minY) / boxH });
+          }
         }
       }
-      const headArea = Math.max(1, (hx1 - hx0) * (hy1 - hy0));
-      const hDensity = horizEdges / headArea;
-      const vDensity = vertEdges / headArea;
 
+      const topPx = allBoxPixels.filter((p) => p.ny < 0.34 && p.nx > 0.12 && p.nx < 0.88);
+      const midPx = allBoxPixels.filter((p) => p.ny >= 0.36 && p.ny <= 0.76);
+      const bottomPx = allBoxPixels.filter((p) => p.ny > 0.78);
+      const overallAvg = averageRgb(allBoxPixels, [120, 95, 80]);
+      const frameAvg = dominantRgb(topPx, overallAvg);
+      const midAvg = dominantRgb(midPx, overallAvg);
+
+      const whiteMid = midPx.filter((p) => p.r > 200 && p.g > 195 && p.b > 188);
+      const hasLightBedding = midPx.length > 0 && whiteMid.length / midPx.length > 0.22;
+      const accentCandidates = midPx.filter(
+        (p) =>
+          colorDistSq(p.r, p.g, p.b, frameAvg[0], frameAvg[1], frameAvg[2]) > 1400 &&
+          colorDistSq(p.r, p.g, p.b, 245, 242, 236) > 1400
+      );
+      const accentAvg = dominantRgb(accentCandidates, [152, 134, 118]);
+      const legCandidates = bottomPx.filter(
+        (p) => colorDistSq(p.r, p.g, p.b, frameAvg[0], frameAvg[1], frameAvg[2]) > 600
+      );
+      const legAvg = dominantRgb(legCandidates, [frameAvg[0] * 0.65, frameAvg[1] * 0.65, frameAvg[2] * 0.65]);
+      const sheetAvg = dominantRgb(whiteMid, [244, 241, 235]);
+
+      let lowerGap = 0;
+      let lowerTotal = 0;
+      for (let y = Math.round(minY + boxH * 0.78); y <= maxY; y++) {
+        for (let x = Math.round(minX + boxW * 0.2); x <= maxX - boxW * 0.2; x++) {
+          const i = at(x, y);
+          lowerTotal++;
+          if (colorDistSq(data[i]!, data[i + 1]!, data[i + 2]!, bgAvg[0], bgAvg[1], bgAvg[2]) <= threshold) lowerGap++;
+        }
+      }
+      const opennessRatio = lowerTotal > 0 ? lowerGap / lowerTotal : 0.15;
+
+      // Tufting / channel periodicity in the upper upholstered region
+      const hx0 = Math.round(minX + boxW * 0.2);
+      const hx1 = Math.round(maxX - boxW * 0.2);
+      const hy0 = Math.round(minY + boxH * 0.06);
+      const hy1 = Math.round(minY + boxH * 0.36);
+      const horizontalProfile: number[] = [];
+      const verticalProfile: number[] = [];
+      for (let x = hx0; x < hx1; x++) {
+        let sum = 0;
+        for (let y = hy0; y < hy1; y++) {
+          const i = at(x, y);
+          sum += (data[i]! + data[i + 1]! + data[i + 2]!) / 3;
+        }
+        horizontalProfile.push(sum / Math.max(1, hy1 - hy0));
+      }
+      for (let y = hy0; y < hy1; y++) {
+        let sum = 0;
+        for (let x = hx0; x < hx1; x++) {
+          const i = at(x, y);
+          sum += (data[i]! + data[i + 1]! + data[i + 2]!) / 3;
+        }
+        verticalProfile.push(sum / Math.max(1, hx1 - hx0));
+      }
+      const horizontalPeriod = periodicity(horizontalProfile);
+      const verticalPeriod = periodicity(verticalProfile);
       const hintText = `${options.hintName ?? ''} ${options.hintCategory ?? ''}`.toLowerCase();
       let upholsteryStyle: 'plain' | 'tufted' | 'channel' = 'plain';
-      if (hintText.includes('capitonead') || hintText.includes('tufted') || (hDensity > 0.14 && vDensity > 0.14)) {
+      if (hintText.includes('capitonead') || hintText.includes('tufted') || (horizontalPeriod > 0.32 && verticalPeriod > 0.28)) {
         upholsteryStyle = 'tufted';
-      } else if (hintText.includes('canal') || (hDensity > 0.16 && vDensity < 0.08)) {
+      } else if (hintText.includes('canal') || (horizontalPeriod > 0.36 && verticalPeriod < 0.2)) {
         upholsteryStyle = 'channel';
       }
 
       let warmPixels = 0;
       let varSum = 0;
-      for (const p of fgPixels) {
+      for (const p of allBoxPixels) {
         if (p.r > p.b + 15) warmPixels++;
         varSum += Math.abs(p.r - overallAvg[0]) + Math.abs(p.g - overallAvg[1]) + Math.abs(p.b - overallAvg[2]);
       }
-      const warmRatio = warmPixels / fgCount;
-      const avgVar = varSum / fgCount;
-      const opennessRatio = lowerHalfTotal > 0 ? lowerHalfGap / lowerHalfTotal : 0.2;
+      const warmRatio = warmPixels / Math.max(1, allBoxPixels.length);
+      const avgVar = varSum / Math.max(1, allBoxPixels.length);
+
+      const throwPx = midPx.filter(
+        (p) => p.ny > 0.52 && colorDistSq(p.r, p.g, p.b, accentAvg[0], accentAvg[1], accentAvg[2]) < 1200
+      );
+      const hasThrow = throwPx.length / Math.max(1, midPx.length) > 0.07;
+      const pillowPx = allBoxPixels.filter(
+        (p) =>
+          p.ny >= 0.28 && p.ny <= 0.56 &&
+          (colorDistSq(p.r, p.g, p.b, 245, 242, 236) < 900 ||
+            colorDistSq(p.r, p.g, p.b, accentAvg[0], accentAvg[1], accentAvg[2]) < 1200)
+      );
+      const pillowRatio = pillowPx.length / Math.max(1, allBoxPixels.length);
+      const pillowCount = pillowRatio > 0.09 ? 4 : pillowRatio > 0.035 ? 2 : 0;
+      const cushionCount = Math.max(1, Math.min(4, Math.round(aspect * 1.4)));
+      const legHeightM = opennessRatio > 0.24 ? 0.16 : opennessRatio > 0.1 ? 0.12 : opennessRatio > 0.04 ? 0.07 : 0.02;
 
       const hintShape = options.hintShape ?? inferHintShape(hintText);
       let shape: FurnitureShape3D;
       if (hintShape) {
         shape = hintShape;
-      } else if (hasLightBedding && aspect > 0.85 && aspect < 1.55) {
+      } else if (hasLightBedding && aspect > 0.7 && aspect < 1.75) {
         shape = 'cama';
+      } else if (aspect <= 0.72) {
+        shape = opennessRatio > 0.18 ? 'estante' : 'ropero';
       } else if (aspect >= 1.55) {
-        shape = opennessRatio > 0.36 ? 'mesa' : 'sofa';
-      } else if (aspect <= 0.74) {
-        shape = opennessRatio > 0.26 ? 'estante' : 'ropero';
-      } else if (aspect >= 1.1 && opennessRatio > 0.38) {
+        shape = opennessRatio > 0.34 ? 'mesa' : 'sofa';
+      } else if (aspect >= 1.1 && opennessRatio > 0.32) {
         shape = 'escritorio';
-      } else if (aspect < 1.05 && aspect > 0.72) {
+      } else if (aspect < 1.08 && aspect > 0.72) {
         shape = 'silla';
       } else {
         shape = 'sofa';
       }
 
       const material: AIPart3D['material'] =
-        shape === 'mesa' || shape === 'estante' || shape === 'ropero' || shape === 'escritorio'
+        ['mesa', 'estante', 'ropero', 'escritorio'].includes(shape)
           ? warmRatio > 0.45 ? 'wood' : 'metal'
           : avgVar < 36 && warmRatio > 0.4 ? 'leather' : 'fabric';
 
       const baseDims: Record<FurnitureShape3D, { w: number; h: number; d: number; cat: string; label: string }> = {
-        sofa: { w: Math.round(Math.max(165, Math.min(265, aspect * 132))), h: 86, d: 92, cat: 'sala', label: 'Sofá Modelado desde Foto' },
-        mesa: { w: Math.round(Math.max(120, Math.min(220, aspect * 115))), h: 76, d: 95, cat: 'comedor', label: 'Mesa / Comedor desde Foto' },
-        cama: { w: Math.round(Math.max(150, Math.min(210, aspect * 145))), h: 125, d: 200, cat: 'recamara', label: upholsteryStyle === 'tufted' ? 'Cama Tapizada Capitoneada' : 'Cama Modelada desde Foto' },
-        escritorio: { w: Math.round(Math.max(120, Math.min(180, aspect * 110))), h: 76, d: 72, cat: 'oficina', label: 'Escritorio desde Foto' },
-        estante: { w: Math.round(Math.max(70, Math.min(130, aspect * 125))), h: 185, d: 38, cat: 'almacenamiento', label: 'Librero / Estante desde Foto' },
-        ropero: { w: Math.round(Math.max(100, Math.min(180, aspect * 155))), h: 200, d: 58, cat: 'recamara', label: 'Ropero desde Foto' },
-        silla: { w: 86, h: 96, d: 88, cat: 'sala', label: 'Sillón / Butaca desde Foto' },
+        sofa: { w: Math.round(Math.max(150, Math.min(290, aspect * 86))), h: 86, d: 92, cat: 'sala', label: 'Sofá Modelado desde Foto' },
+        mesa: { w: Math.round(Math.max(110, Math.min(260, aspect * 76))), h: 76, d: 95, cat: 'comedor', label: 'Mesa / Comedor desde Foto' },
+        cama: { w: Math.round(Math.max(140, Math.min(220, aspect * 125))), h: 125, d: 200, cat: 'recamara', label: upholsteryStyle === 'tufted' ? 'Cama Tapizada Capitoneada' : 'Cama Modelada desde Foto' },
+        escritorio: { w: Math.round(Math.max(110, Math.min(200, aspect * 76))), h: 76, d: 72, cat: 'oficina', label: 'Escritorio desde Foto' },
+        estante: { w: Math.round(Math.max(55, Math.min(140, aspect * 185))), h: 185, d: 38, cat: 'almacenamiento', label: 'Librero / Estante desde Foto' },
+        ropero: { w: Math.round(Math.max(85, Math.min(200, aspect * 200))), h: 200, d: 58, cat: 'recamara', label: 'Ropero desde Foto' },
+        silla: { w: Math.round(Math.max(65, Math.min(120, aspect * 96))), h: 96, d: 88, cat: 'sala', label: 'Sillón / Butaca desde Foto' },
         caja: { w: 105, h: 90, d: 80, cat: 'otro', label: 'Mueble Modular desde Foto' },
       };
 
       const zones: ExtractedZones = {
         frameHex: rgbToHex(frameAvg[0], frameAvg[1], frameAvg[2]),
-        midHex: rgbToHex(midAvg[0], midAvg[1], midAvg[2]),
+        midHex: rgbToHex(shape === 'cama' ? sheetAvg[0] : midAvg[0], shape === 'cama' ? sheetAvg[1] : midAvg[1], shape === 'cama' ? sheetAvg[2] : midAvg[2]),
         accentHex: rgbToHex(accentAvg[0], accentAvg[1], accentAvg[2]),
         legHex: rgbToHex(legAvg[0], legAvg[1], legAvg[2]),
         upholsteryStyle,
         tuftCols: 5,
         tuftRows: 4,
-        legHeightM: opennessRatio > 0.14 ? 0.15 : 0.11,
+        legHeightM,
         aspect,
         boxW,
         boxH,
         warmRatio,
         avgVar,
         hasLightBedding,
+        hasThrow,
+        pillowCount,
+        cushionCount,
       };
 
       const specBase = baseDims[shape];
@@ -564,9 +646,9 @@ export function analyzePhotoLocally(
         confidence: 0.94,
         description: `Modelo 3D reconstruido (${parts.length} piezas, acabado ${upholsteryStyle}, paleta ${zones.frameHex}).`,
         notes: [
-          `Proporción visual: ${aspect.toFixed(2)}:1`,
+          `Proporción visual real: ${aspect.toFixed(2)}:1`,
           `Color estructura: ${zones.frameHex} · Acento: ${zones.accentHex}`,
-          upholsteryStyle === 'tufted' ? 'Capitoneado en cuadros detectado' : 'Tapizado liso/modular',
+          upholsteryStyle === 'tufted' ? 'Capitoneado detectado' : 'Tapizado liso/modular',
         ],
         parts,
       });

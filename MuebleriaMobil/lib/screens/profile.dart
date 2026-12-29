@@ -159,6 +159,7 @@ class ProfilePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return ListView(
+      primary: false,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: [
         AppCard(

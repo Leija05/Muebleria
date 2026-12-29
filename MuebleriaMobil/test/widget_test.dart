@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:muebleria_mobil/api.dart';
+import 'package:muebleria_mobil/geo.dart';
 import 'package:muebleria_mobil/main.dart';
 import 'package:muebleria_mobil/models.dart';
 
@@ -33,6 +34,36 @@ void main() {
     expect(s.progress, closeTo(0.4, 0.001));
     expect(s.statusLabel, 'Activa');
     expect(s.overdue, 100);
+  });
+
+  test('GeoService valida coordenadas y construye URL de navegación', () {
+    expect(GeoService.parse(27.5, -99.5), isA<RoutePoint>());
+    expect(GeoService.parse(95, -99.5), isNull);
+    expect(GeoService.parse('abc', '10'), isNull);
+    final uri = GeoService.directionsUri(
+      const RoutePoint(27.5, -99.5),
+      const RoutePoint(27.6, -99.4),
+      'Av. Niños Héroes',
+    );
+    expect(uri.toString(), contains('origin=27.5,-99.5'));
+    expect(uri.toString(), contains('destination=27.6,-99.4'));
+    expect(GeoService.formatDistance(1450), '1.4 km');
+    expect(GeoService.formatDuration(95), '2 min');
+  });
+
+  test('Delivery parsea coordenadas de destino y sucursal', () {
+    final d = Delivery.fromJson({
+      'id': 12,
+      'sale_id': 3,
+      'status': 'en_ruta',
+      'lat': 27.51,
+      'lng': -99.52,
+      'branch': {'lat': 27.48, 'lng': -99.49, 'address': 'Av. Niños Héroes #2021'},
+    });
+    expect(d.lat, 27.51);
+    expect(d.lng, -99.52);
+    expect(d.branchLat, 27.48);
+    expect(d.branchAddress, 'Av. Niños Héroes #2021');
   });
 
   testWidgets('Login se muestra cuando no hay sesión', (tester) async {

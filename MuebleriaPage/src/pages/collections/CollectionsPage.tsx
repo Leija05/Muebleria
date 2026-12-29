@@ -21,8 +21,10 @@ import { buildWhatsAppUrl, formatOverdueWhatsApp } from '@lib/utils/whatsapp';
 import { PAYMENT_METHODS, type Role } from '@lib/utils/constants';
 import type { PendingPaymentRecord, SaleSummary } from '@lib/types';
 import { Check, X, BellRing, AlertTriangle, DollarSign, Phone, MessageCircle } from 'lucide-react';
+import { SuccessCelebration } from '@components/ui/SuccessCelebration';
 
 export function CollectionsPage() {
+  const [celebration, setCelebration] = useState<{ title: string; detail?: string; amount?: string } | null>(null);
   const { user } = useAuth();
   const isAdmin = ((user?.role as Role) ?? 'vendedor') === 'admin';
 
@@ -61,7 +63,7 @@ export function CollectionsPage() {
         amount: Number(values.amount),
         method: values.method,
       });
-      toastHelpers.success('Pago capturado y aplicado al saldo');
+      setCelebration({ title: '¡Pago aplicado!', detail: `Venta #${formatFolio(capturing.sale_id)} · ${values.method}`, amount: mxn(Number(values.amount)) });
       setCapturing(null);
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo capturar el pago');
@@ -279,6 +281,7 @@ export function CollectionsPage() {
           </div>
         </form>
       </Modal>
+      {celebration && <SuccessCelebration {...celebration} onDone={() => setCelebration(null)} />}
     </div>
   );
 }

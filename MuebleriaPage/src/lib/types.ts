@@ -10,6 +10,7 @@ export interface AuthUser {
   username?: string;
   commission_pct?: number;
   active?: boolean;
+  tutorial_pending?: boolean;
 }
 
 export interface UserRecord {
@@ -32,12 +33,6 @@ export interface CustomerRecord {
   id_checked: boolean;
   credit_approved: boolean;
   credit_limit: number;
-  rfc?: string | null;
-  razon_social?: string | null;
-  regimen_fiscal?: string | null;
-  codigo_postal?: string | null;
-  uso_cfdi?: string | null;
-  email?: string | null;
   created_at?: string;
 }
 
@@ -117,7 +112,6 @@ export interface PurchaseRecord {
   status: 'pedida' | 'recibida' | 'parcial' | 'cancelada';
   total: number;
   paid: number;
-  invoice_ref?: string | null;
   due_date?: string | null;
   notes?: string | null;
   payment_history?: PurchasePaymentEntry[];
@@ -222,54 +216,11 @@ export interface CollectionNoteRecord {
   created_at: string;
 }
 
-export interface InvoiceItemRecord {
-  clave_prod_serv: string;
-  clave_unidad: string;
-  sku: string;
-  descripcion: string;
-  cantidad: number;
-  valor_unitario: number;
-  importe: number;
-}
-
-export interface InvoiceRecord {
-  id: number;
-  sale_id: number;
-  customer_id: number;
-  customer_name?: string;
-  serie: string;
-  emisor_rfc: string;
-  emisor_nombre: string;
-  emisor_regimen: string;
-  lugar_expedicion: string;
-  receptor_rfc: string;
-  receptor_nombre: string;
-  receptor_regimen: string;
-  receptor_cp: string;
-  uso_cfdi: string;
-  email?: string;
-  forma_pago: string;
-  metodo_pago: 'PUE' | 'PPD';
-  moneda: string;
-  subtotal: number;
-  iva: number;
-  total: number;
-  clave_prod_serv: string;
-  status: 'borrador_cfdi' | 'timbrada' | 'cancelada';
-  uuid?: string | null;
-  items: InvoiceItemRecord[];
-  day: string;
-  created_at: string;
-}
-
 export interface SaleDetail extends SaleSummary {
   customerData?: CustomerRecord | null;
   deliveries: SaleDeliverySummary[];
   payments: SalePaymentRecord[];
   collection_notes?: CollectionNoteRecord[];
-  invoices?: InvoiceRecord[];
-  invoice_id?: number;
-  invoice_status?: string;
   cancel_reason?: string;
 }
 
@@ -288,6 +239,7 @@ export interface DeliveryRecord {
   address?: string;
   detail: string;
   received_by?: string | null;
+  has_signature?: boolean;
   paid_reported?: boolean;
   reported_amount?: number | null;
 }
@@ -388,12 +340,9 @@ export interface BusinessSettings {
   legalName: string;
   address: string;
   city: string;
+  branch_lat?: number | null;
+  branch_lng?: number | null;
   phone: string;
-  rfc?: string;
-  regimen_fiscal?: string;
-  cp_expedicion?: string;
-  iva_pct?: number;
-  pac_provider?: string;
   lateInterest: string;
   creditTerms: string;
   warranty: string;
@@ -446,6 +395,22 @@ export interface AlertsSummary {
   pending_payments_count: number;
   overdue_count: number;
   pending_deliveries_count: number;
+}
+
+export interface AdminNotification {
+  id: number;
+  type: 'delivery_completed' | 'payment_received' | 'payment_reported' | string;
+  title: string;
+  message: string;
+  href: string;
+  data: Record<string, unknown>;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface NotificationsFeed {
+  items: AdminNotification[];
+  unread_count: number;
 }
 
 export interface CustomerSummaryResponse {

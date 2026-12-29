@@ -26,6 +26,7 @@ class Session {
   static String role = '';
   static String name = '';
   static int? userId;
+  static bool tutorialPending = false;
 
   static final ValueNotifier<String?> tokenNotifier = ValueNotifier<String?>(null);
   static final ValueNotifier<ThemeMode> themeNotifier =
@@ -40,8 +41,9 @@ class Session {
     name = p.getString('name') ?? '';
     final id = p.getInt('user_id');
     userId = id;
+    tutorialPending = p.getBool('tutorial_pending') ?? false;
     tokenNotifier.value = token;
-    final themeIndex = p.getInt('theme_mode') ?? 2;
+    final themeIndex = p.getInt('theme_mode') ?? ThemeMode.light.index;
     themeNotifier.value = ThemeMode.values[themeIndex.clamp(0, 2)];
   }
 
@@ -52,10 +54,15 @@ class Session {
     role = (user['role'] as String?) ?? '';
     name = (user['name'] as String?) ?? '';
     userId = (user['id'] as num?)?.toInt();
+    final tutorialFlag = user['tutorial_pending'];
+    tutorialPending = tutorialFlag is bool
+        ? tutorialFlag
+        : role == 'admin' || role == 'repartidor';
     await p.setString('token', token ?? '');
     await p.setString('role', role);
     await p.setString('name', name);
     if (userId != null) await p.setInt('user_id', userId!);
+    await p.setBool('tutorial_pending', tutorialPending);
     tokenNotifier.value = token;
   }
 
@@ -65,6 +72,12 @@ class Session {
     await p.setInt('theme_mode', mode.index);
   }
 
+  static Future<void> completeTutorialLocally() async {
+    tutorialPending = false;
+    final p = await SharedPreferences.getInstance();
+    await p.setBool('tutorial_pending', false);
+  }
+
   static Future<void> clear() async {
     final p = await SharedPreferences.getInstance();
     await p.clear();
@@ -72,6 +85,7 @@ class Session {
     role = '';
     name = '';
     userId = null;
+    tutorialPending = false;
     tokenNotifier.value = null;
   }
 
@@ -198,8 +212,8 @@ String money(dynamic n) =>
 
 String compactMoney(dynamic n) {
   final v = n is num ? n.toDouble() : num.tryParse('$n')?.toDouble() ?? 0;
-  if (v >= 1000000) return r'$${(v / 1000000).toStringAsFixed(1)}M';
-  if (v >= 1000) return r'$${(v / 1000).toStringAsFixed(1)}k';
+  if (v >= 1000000) return '\$${(v / 1000000).toStringAsFixed(1)}M';
+  if (v >= 1000) return '\$${(v / 1000).toStringAsFixed(1)}k';
   return money(v);
 }
 

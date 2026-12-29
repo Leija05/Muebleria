@@ -88,7 +88,7 @@ export function DashboardPage() {
         <KpiCard
           label="Ventas de hoy"
           value={mxn(data?.sales_today)}
-          subtitle="Facturación del día"
+          subtitle="Ventas registradas hoy"
           icon={DollarSign}
           tone="success"
           trend="up"

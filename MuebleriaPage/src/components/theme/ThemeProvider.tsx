@@ -13,7 +13,7 @@ function resolveSystemTheme(): 'light' | 'dark' {
 
 export function ThemeProvider({
   children,
-  defaultTheme = 'system',
+  defaultTheme = 'light',
   storageKey = 'muebleria:theme',
 }: {
   children: ReactNode;

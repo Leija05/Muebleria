@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../design_system.dart';
 import '../models.dart';
+import '../widgets/action_success.dart';
 
 class CollectionsPage extends StatefulWidget {
   const CollectionsPage({super.key});
@@ -97,7 +98,15 @@ class _CollectionsPageState extends State<CollectionsPage>
         'method': method,
       });
       if (mounted) {
-        toast(context, 'Cobro registrado');
+        await showActionSuccess(
+          context,
+          title: '¡Cobro completado!',
+          detail: 'Venta #${sale.id} · $method',
+          amount: money(value),
+          icon: Icons.payments_rounded,
+        );
+      }
+      if (mounted) {
         _reload();
       }
     } catch (e) {
@@ -163,7 +172,15 @@ class _CollectionsPageState extends State<CollectionsPage>
         'method': method,
       });
       if (mounted) {
-        toast(context, 'Pago capturado');
+        await showActionSuccess(
+          context,
+          title: '¡Pago confirmado!',
+          detail: 'Venta #${p.saleId} · $method',
+          amount: money(value),
+          icon: Icons.payments_rounded,
+        );
+      }
+      if (mounted) {
         _reload();
       }
     } catch (e) {
@@ -230,6 +247,7 @@ class _CollectionsPageState extends State<CollectionsPage>
               );
             }
             return ListView(
+              primary: false,
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               children: [
                 StatTile(
@@ -320,6 +338,7 @@ class _CollectionsPageState extends State<CollectionsPage>
               );
             }
             return ListView(
+              primary: false,
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               children: [
                 SectionHeader(

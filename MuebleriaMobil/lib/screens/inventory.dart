@@ -126,6 +126,7 @@ class _InventoryPageState extends State<InventoryPage>
             final out = all.where((p) => p.available <= 0).length;
 
             return ListView(
+              primary: false,
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               children: [
                 TextField(
@@ -325,6 +326,7 @@ class _InventoryPageState extends State<InventoryPage>
                   message: 'Aún no se han registrado ajustes de stock.');
             }
             return ListView(
+              primary: false,
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               children: [
                 const SectionHeader(title: 'Movimientos de stock'),
@@ -413,6 +415,7 @@ class _InventoryPageState extends State<InventoryPage>
                   message: 'No hay compras registradas.');
             }
             return ListView(
+              primary: false,
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               children: [
                 const SectionHeader(title: 'Órdenes de compra'),

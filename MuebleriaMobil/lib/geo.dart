@@ -1,0 +1,162 @@
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'api.dart';
+
+class RoutePoint {
+  final double lat;
+  final double lng;
+
+  const RoutePoint(this.lat, this.lng);
+
+  @override
+  String toString() => '$lat,$lng';
+}
+
+class RouteResult {
+  final List<RoutePoint> points;
+  final int distanceM;
+  final int durationS;
+  final String provider;
+
+  const RouteResult({
+    required this.points,
+    required this.distanceM,
+    required this.durationS,
+    required this.provider,
+  });
+}
+
+class GeoService {
+  static RoutePoint? parse(dynamic lat, dynamic lng) {
+    final a = lat is num ? lat.toDouble() : double.tryParse('$lat');
+    final b = lng is num ? lng.toDouble() : double.tryParse('$lng');
+    if (a == null || b == null || a < -90 || a > 90 || b < -180 || b > 180) return null;
+    return RoutePoint(a, b);
+  }
+
+  static Future<bool> ensurePermission() async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      await Geolocator.openLocationSettings();
+      return false;
+    }
+    var status = await Permission.location.status;
+    if (status.isDenied) status = await Permission.location.request();
+    if (status.isPermanentlyDenied) await openAppSettings();
+    return status.isGranted;
+  }
+
+  static Future<RoutePoint?> currentPosition() async {
+    if (!await ensurePermission()) return null;
+    try {
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 12),
+        ),
+      );
+      return RoutePoint(pos.latitude, pos.longitude);
+    } catch (_) {
+      try {
+        final pos = await Geolocator.getLastKnownPosition();
+        if (pos != null) return RoutePoint(pos.latitude, pos.longitude);
+      } catch (_) {
+        return null;
+      }
+      return null;
+    }
+  }
+
+  static Stream<RoutePoint> positionStream() async* {
+    if (!await ensurePermission()) return;
+    final settings = const LocationSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: 10,
+    );
+    await for (final position in Geolocator.getPositionStream(
+      locationSettings: settings,
+    )) {
+      yield RoutePoint(position.latitude, position.longitude);
+    }
+  }
+
+  static Future<RoutePoint?> geocode(String address, {RoutePoint? near}) async {
+    if (address.trim().length < 5) return null;
+    try {
+      final data = await Api.getMap('/geo/geocode', {
+        'address': address.trim(),
+        if (near != null) 'near': near.toString(),
+      });
+      return parse(data['lat'], data['lng']);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> saveDeliveryLocation(int deliveryId, RoutePoint point) async {
+    await Api.put('/deliveries/$deliveryId/location', {
+      'lat': point.lat,
+      'lng': point.lng,
+    });
+  }
+
+  static Future<RouteResult?> shortestRoute(RoutePoint from, RoutePoint to) async {
+    try {
+      final data = await Api.getMap('/geo/route', {
+        'from': from.toString(),
+        'to': to.toString(),
+      });
+      final raw = data['coordinates'];
+      final List<RoutePoint> pts = [];
+      if (raw is List) {
+        for (final item in raw) {
+          if (item is List && item.length >= 2) {
+            final lat = item[0] is num ? (item[0] as num).toDouble() : double.tryParse('${item[0]}');
+            final lng = item[1] is num ? (item[1] as num).toDouble() : double.tryParse('${item[1]}');
+            if (lat != null && lng != null) pts.add(RoutePoint(lat, lng));
+          }
+        }
+      }
+      if (pts.isEmpty) return null;
+      return RouteResult(
+        points: pts,
+        distanceM: (data['distance_m'] as num?)?.toInt() ?? 0,
+        durationS: (data['duration_s'] as num?)?.toInt() ?? 0,
+        provider: '${data['provider'] ?? 'ruta'}',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Uri directionsUri(RoutePoint? origin, RoutePoint? destination, String fallbackAddress) {
+    final dest = destination != null
+        ? '${destination.lat},${destination.lng}'
+        : Uri.encodeComponent(fallbackAddress);
+    final originPart = origin != null ? '&origin=${origin.lat},${origin.lng}' : '';
+    return Uri.parse(
+      'https://www.google.com/maps/dir/?api=1$originPart&destination=$dest&travelmode=driving',
+    );
+  }
+
+  static Future<bool> openDirections(RoutePoint? origin, RoutePoint? destination,
+      String fallbackAddress) async {
+    final uri = directionsUri(origin, destination, fallbackAddress);
+    return launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  static List<LatLng> toLatLng(List<RoutePoint> points) =>
+      points.map((p) => LatLng(p.lat, p.lng)).toList();
+
+  static String formatDistance(int meters) => meters >= 1000
+      ? '${(meters / 1000).toStringAsFixed(1)} km'
+      : '$meters m';
+
+  static String formatDuration(int seconds) {
+    final mins = (seconds / 60).round();
+    if (mins < 60) return '$mins min';
+    return '${mins ~/ 60} h ${mins % 60} min';
+  }
+}

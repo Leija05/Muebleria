@@ -16,13 +16,13 @@ export function PageHeader({ title, description, actions, tabs, activeTab, onTab
   const firstTabValue = tabs?.[0]?.value;
 
   return (
-    <div className={cn('mb-6', className)}>
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-4">
-        <div>
-          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{title}</h1>
-          {description && <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">{description}</p>}
+    <div className={cn('mb-7', className)}>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
+        <div className="min-w-0">
+          <h1 className="text-[1.65rem] sm:text-[1.9rem] font-bold tracking-[-0.035em] text-neutral-900 dark:text-neutral-100">{title}</h1>
+          {description && <p className="mt-2 max-w-3xl text-[13px] leading-6 text-neutral-500 dark:text-neutral-400">{description}</p>}
         </div>
-        {actions && <div className="flex items-center gap-2">{actions}</div>}
+        {actions && <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">{actions}</div>}
       </div>
       {tabs && tabs.length > 0 && firstTabValue && (
         <Tabs defaultValue={activeTab ?? firstTabValue} value={activeTab} onChange={onTabChange}>

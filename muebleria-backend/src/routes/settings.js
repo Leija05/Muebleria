@@ -2,25 +2,31 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { col, find, insert, out } from '../db.js';
 import { allow, fail, h, num, opt } from '../util.js';
+import { geocodeAddress, parseCoords } from './geo.js';
 import { DEMO_CUSTOMERS, DEMO_PRODUCTS } from '../demoData.js';
 
 const r = Router();
+
+r.post('/tutorial/complete', allow('repartidor', 'vendedor', 'cobrador', 'bodega'), h(async (req) => {
+  await col('users').updateOne(
+    { _id: req.user.id },
+    { $set: { tutorial_pending: false, tutorial_completed_at: new Date() } },
+  );
+  return { ok: true };
+}));
 
 const DEFAULT_SETTINGS = {
   name: 'Nova Furniture',
   legalName: 'Nova Furniture S.A. de C.V.',
   address: 'Av. Niños Héroes #2021',
   city: 'Nuevo Laredo, Tamps.',
+  branch_lat: null,
+  branch_lng: null,
   phone: '867-104-81-42',
-  rfc: '',
-  regimen_fiscal: '601',
-  cp_expedicion: '88000',
-  iva_pct: 16,
-  pac_provider: 'sandbox',
   lateInterest: '3% mensual sobre saldo vencido',
   creditTerms: 'El cliente puede liquidar anticipadamente sin penalización.',
   warranty: '12 meses contra defectos de fabricación en estructura y herrajes.',
-  privacy: 'Sus datos personales se utilizan únicamente para facturación, crédito, entrega y garantía.',
+  privacy: 'Sus datos se usan para la operacion, credito, entrega y garantia.',
   seller_max_discount_pct: 10,
   quote_valid_days: 15,
   brand_color: 'terracota',
@@ -45,11 +51,27 @@ export const availableProviders = (stored = {}) => {
   return Object.keys(env).filter((k) => env[k]);
 };
 
+export async function branchLocation() {
+  const stored = out(await col('settings').findOne({ _id: 1 })) || {};
+  const settings = { ...DEFAULT_SETTINGS, ...stored };
+  const address = [settings.address, settings.city].filter(Boolean).join(', ');
+  let coords = parseCoords({ lat: settings.branch_lat, lng: settings.branch_lng });
+  if (!coords) {
+    const found = await geocodeAddress(address);
+    if (found) coords = { lat: found.lat, lng: found.lng };
+  }
+  return { lat: coords?.lat ?? null, lng: coords?.lng ?? null, address };
+}
+
 r.get('/settings', h(async () => {
   const stored = out(await col('settings').findOne({ _id: 1 })) || {};
+  const branch = await branchLocation();
+  const { rfc, regimen_fiscal, cp_expedicion, iva_pct, pac_provider, ...safeStored } = stored;
   return {
     ...DEFAULT_SETTINGS,
-    ...(stored || {}),
+    ...safeStored,
+    branch_lat: branch.lat,
+    branch_lng: branch.lng,
     id: 1,
     ai_api_key: maskKey(stored?.ai_api_key),
     has_ai_api_key: Boolean(stored?.ai_api_key),
@@ -65,12 +87,9 @@ r.put('/settings', allow(), h(async (req) => {
     legalName: opt(b.legalName) || DEFAULT_SETTINGS.legalName,
     address: opt(b.address) || DEFAULT_SETTINGS.address,
     city: opt(b.city) || DEFAULT_SETTINGS.city,
+    branch_lat: parseCoords({ lat: b.branch_lat, lng: b.branch_lng })?.lat ?? stored.branch_lat ?? null,
+    branch_lng: parseCoords({ lat: b.branch_lat, lng: b.branch_lng })?.lng ?? stored.branch_lng ?? null,
     phone: opt(b.phone) || DEFAULT_SETTINGS.phone,
-    rfc: opt(b.rfc) || '',
-    regimen_fiscal: opt(b.regimen_fiscal) || DEFAULT_SETTINGS.regimen_fiscal,
-    cp_expedicion: opt(b.cp_expedicion) || DEFAULT_SETTINGS.cp_expedicion,
-    iva_pct: b.iva_pct !== undefined ? num(b.iva_pct, 'IVA (%)', { min: 0 }) : DEFAULT_SETTINGS.iva_pct,
-    pac_provider: opt(b.pac_provider) || DEFAULT_SETTINGS.pac_provider,
     lateInterest: opt(b.lateInterest) || DEFAULT_SETTINGS.lateInterest,
     creditTerms: opt(b.creditTerms) || DEFAULT_SETTINGS.creditTerms,
     warranty: opt(b.warranty) || DEFAULT_SETTINGS.warranty,
@@ -94,7 +113,10 @@ r.put('/settings', allow(), h(async (req) => {
           : stored.ai_api_key || ''),
     updated_at: new Date(),
   };
-  await col('settings').updateOne({ _id: 1 }, { $set: next }, { upsert: true });
+  await col('settings').updateOne({ _id: 1 }, {
+    $set: next,
+    $unset: { rfc: '', regimen_fiscal: '', cp_expedicion: '', iva_pct: '', pac_provider: '' },
+  }, { upsert: true });
   return {
     id: 1,
     ...next,

@@ -38,9 +38,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (username: string, password: string) => {
     const { token, user: userData } = await authApi.login(username, password);
+    const normalizedUser = {
+      ...userData,
+      tutorial_pending: userData.tutorial_pending ?? ['admin', 'repartidor'].includes(userData.role),
+    };
     setToken(token);
-    setUser(userData);
-    setUserState(userData);
+    setUser(normalizedUser);
+    setUserState(normalizedUser);
   };
 
   const logout = () => {

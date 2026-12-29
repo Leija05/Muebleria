@@ -4,6 +4,7 @@ import { api, type ApiError } from '../lib/api';
 import { queryKeys } from '../lib/queryClient';
 import type {
   AlertsSummary,
+  NotificationsFeed,
   AIPart3D,
   BusinessSettings,
   FurnitureSpec3D,
@@ -12,7 +13,6 @@ import type {
   CustomerSummaryResponse,
   DashboardResponse,
   DeliveryRecord,
-  InvoiceRecord,
   PendingPaymentRecord,
   ProductRecord,
   PurchaseRecord,
@@ -70,7 +70,23 @@ export function useReports(enabled = true) {
 export function useAlerts(enabled = true) {
   return useApiQuery<AlertsSummary>(queryKeys.alerts.all, '/alerts', undefined, {
     enabled,
-    refetchInterval: 60000,
+    refetchInterval: 10000,
+  });
+}
+
+export function useNotifications(enabled = true) {
+  return useApiQuery<NotificationsFeed>(queryKeys.notifications.all, '/notifications', undefined, {
+    enabled,
+    refetchInterval: 10000,
+    refetchIntervalInBackground: true,
+  });
+}
+
+export function useMarkNotificationRead() {
+  const queryClient = useQueryClient();
+  return useMutation<unknown, ApiError, number>({
+    mutationFn: (id) => api.put(`/notifications/${id}/read`),
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all }); },
   });
 }
 
@@ -163,26 +179,6 @@ export function useAddCollectionNote(saleId: string) {
   const invalidate = useInvalidateAll();
   return useMutation<unknown, ApiError, { note: string; promised_date?: string; promised_amount?: number }>({
     mutationFn: (payload) => api.post(`/sales/${saleId}/collection-note`, payload),
-    onSuccess: invalidate,
-  });
-}
-
-export function useInvoices() {
-  return useApiQuery<InvoiceRecord[]>(queryKeys.sales.invoices(), '/invoices');
-}
-
-export function useCreateInvoice(saleId: string) {
-  const invalidate = useInvalidateAll();
-  return useMutation<InvoiceRecord, ApiError, Record<string, unknown>>({
-    mutationFn: (payload) => api.post(`/sales/${saleId}/invoice`, payload),
-    onSuccess: invalidate,
-  });
-}
-
-export function useUpdateInvoiceStatus() {
-  const invalidate = useInvalidateAll();
-  return useMutation<InvoiceRecord, ApiError, { id: number; status: 'borrador_cfdi' | 'timbrada' | 'cancelada'; uuid?: string }>({
-    mutationFn: ({ id, ...payload }) => api.post(`/invoices/${id}/status`, payload),
     onSuccess: invalidate,
   });
 }
@@ -280,6 +276,7 @@ export function useUpdateDeliveryStatus() {
       id: number;
       status: 'en_ruta' | 'entregada' | 'fallida';
       received_by?: string;
+      signature?: string;
       notes?: string;
       paid?: boolean;
       paid_method?: string;
@@ -388,7 +385,6 @@ export function useCreatePurchase() {
       supplier_id: number;
       expected_date?: string;
       due_date?: string;
-      invoice_ref?: string;
       notes?: string;
       items: { product_id: number; qty: number; cost: number }[];
     }
@@ -446,7 +442,7 @@ export function useAnalyzeFurniturePhoto() {
   return useMutation<
     FurnitureSpec3D,
     ApiError,
-    { image_url: string; name?: string; category?: string }
+    { image_url?: string; image_urls?: string[]; name?: string; category?: string }
   >({
     mutationFn: (payload) => api.post<FurnitureSpec3D>('/ai/analyze-photo', payload),
   });

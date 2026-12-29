@@ -263,6 +263,7 @@ class _AIStudioPageState extends State<AIStudioPage>
   }
 
   Widget _photoTab() => ListView(
+        primary: false,
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
         children: [
           AppCard(
@@ -448,6 +449,7 @@ class _AIStudioPageState extends State<AIStudioPage>
         children: [
           Expanded(
             child: ListView(
+              primary: false,
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
               children: [
                 ..._messages.map((m) => Align(

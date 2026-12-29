@@ -21,13 +21,12 @@ import {
   type Column,
 } from '@components/ui';
 import { PrintDocs } from '@components/print/PrintDocs';
-import { downloadPreCfdiXml } from '@lib/utils/cfdi';
+import { SuccessCelebration } from '@components/ui/SuccessCelebration';
 import {
   useAddCollectionNote,
   useCancelSale,
   useCaptureSalePayment,
   useCreateDelivery,
-  useCreateInvoice,
   useCreateWarranty,
   useSale,
   useSettings,
@@ -80,7 +79,6 @@ export function SaleDetailPage() {
   const createDelivery = useCreateDelivery();
   const createWarranty = useCreateWarranty();
   const addCollectionNote = useAddCollectionNote(id ?? '');
-  const createInvoice = useCreateInvoice(id ?? '');
 
   const [activeTab, setActiveTab] = useState('detalle');
   const [selectedDoc, setSelectedDoc] = useState('nota');
@@ -88,6 +86,7 @@ export function SaleDetailPage() {
   const [promisedDate, setPromisedDate] = useState('');
   const [promisedAmount, setPromisedAmount] = useState('');
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [celebration, setCelebration] = useState<{ title: string; detail?: string; amount?: string } | null>(null);
   const [voidTarget, setVoidTarget] = useState<SalePaymentRecord | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [showCancelModal, setShowCancelModal] = useState(false);
@@ -160,7 +159,7 @@ export function SaleDetailPage() {
   const handlePaymentSubmit = paymentForm.handleSubmit(async (values) => {
     try {
       await capturePayment.mutateAsync({ amount: Number(values.amount), method: values.method });
-      toastHelpers.success('Pago registrado');
+      setCelebration({ title: '¡Pago registrado!', detail: `Venta #${formatFolio(sale?.id)} · ${values.method}`, amount: mxn(Number(values.amount)) });
       paymentForm.reset({ method: 'efectivo' });
       setShowPaymentModal(false);
     } catch (err) {
@@ -590,46 +589,18 @@ export function SaleDetailPage() {
           <TabsContent value="docs" className="space-y-4">
             <Card>
               <CardHeader
-                title="Documentos estructurados y Pre-Factura CFDI"
-                description="Selecciona el documento para previsualizar, descargar XML o imprimir"
+                title="Documentos de venta"
+                description="Selecciona un documento para previsualizar o imprimir"
                 action={
-                  <div className="flex flex-wrap gap-2">
-                    {sale.status !== 'cancelada' && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        loading={createInvoice.isPending}
-                        onClick={() => {
-                          if (sale.invoices?.[0]) {
-                            downloadPreCfdiXml(sale.invoices[0]);
-                            return;
-                          }
-                          void createInvoice
-                            .mutateAsync({ iva_included: true })
-                            .then(() => {
-                              setSelectedDoc('factura');
-                              toastHelpers.success('Pre-Factura CFDI 4.0 generada');
-                            })
-                            .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'Error al facturar'));
-                        }}
-                      >
-                        {sale.invoices?.[0] ? 'Descargar XML 4.0' : 'Generar Pre-Factura CFDI'}
-                      </Button>
-                    )}
-                    <Button type="button" leftIcon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>
-                      Imprimir
-                    </Button>
-                  </div>
+                  <Button type="button" leftIcon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>
+                    Imprimir
+                  </Button>
                 }
               />
               <CardContent>
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" size="sm" variant={selectedDoc === 'nota' ? 'primary' : 'outline'} onClick={() => setSelectedDoc('nota')}>
                     Nota de venta
-                  </Button>
-                  <Button type="button" size="sm" variant={selectedDoc === 'factura' ? 'primary' : 'outline'} onClick={() => setSelectedDoc('factura')}>
-                    Pre-Factura CFDI 4.0
                   </Button>
                   {sale.type === 'credito' && (
                     <>
@@ -815,6 +786,7 @@ export function SaleDetailPage() {
           </div>
         </form>
       </Modal>
+      {celebration && <SuccessCelebration {...celebration} onDone={() => setCelebration(null)} />}
     </div>
   );
 }

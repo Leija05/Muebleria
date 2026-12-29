@@ -143,6 +143,11 @@ class Delivery {
   final String phone;
   final String address;
   final String detail;
+  final double? lat;
+  final double? lng;
+  final String? branchAddress;
+  final double? branchLat;
+  final double? branchLng;
   final String? receivedBy;
   final bool paidReported;
   final String? deliveredAt;
@@ -161,6 +166,11 @@ class Delivery {
         phone = _str(j['phone']),
         address = _str(j['address']),
         detail = _str(j['detail']),
+        lat = (j['lat'] as num?)?.toDouble(),
+        lng = (j['lng'] as num?)?.toDouble(),
+        branchAddress = j['branch'] is Map ? _str((j['branch'] as Map)['address']) : null,
+        branchLat = j['branch'] is Map ? (j['branch'] as Map)['lat']?.toDouble() : null,
+        branchLng = j['branch'] is Map ? (j['branch'] as Map)['lng']?.toDouble() : null,
         receivedBy = j['received_by'] == null ? null : _str(j['received_by']),
         paidReported = j['paid_reported'] == true,
         deliveredAt = j['delivered_at'] == null ? null : _str(j['delivered_at']);

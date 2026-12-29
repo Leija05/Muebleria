@@ -68,6 +68,7 @@ export interface PhotoSampleBuffer {
   data: Uint8ClampedArray;
   width: number;
   height: number;
+  meanLuma: number;
 }
 
 const photoBufferCache = new WeakMap<HTMLImageElement, PhotoSampleBuffer>();
@@ -161,7 +162,8 @@ export function getPhotoSampleBuffer(img: HTMLImageElement | null): PhotoSampleB
       }
     }
 
-    const buf = { data: out, width: outSize, height: outSize };
+    const meanLuma = Math.max(24, (avgR + avgG + avgB) / 3);
+    const buf = { data: out, width: outSize, height: outSize, meanLuma };
     photoBufferCache.set(img, buf);
     return buf;
   } catch {
@@ -339,7 +341,9 @@ function computeShadeFactor(
   }
 
   const specular = Math.pow(specDot, specPower) * specStrength;
-  const factor = 0.56 + key * 0.46 + fill * 0.15 + rim * 0.08;
+  // Keep fabric colors close to the sampled photo in the shadowed faces while
+  // preserving enough directional light to show the cushion volume.
+  const factor = 0.7 + key * 0.34 + fill * 0.11 + rim * 0.06;
   return { factor, specular };
 }
 
@@ -473,25 +477,84 @@ function buildMeshTriangles(
     return tris;
   }
 
-  // Beveled / Rounded Cushion Box or standard crisp Box
-  const units: ZTriMesh[] = [];
-  if (mesh.kind === 'bevel' && mesh.h >= 0.032) {
-    const bevelH = Math.min(0.018, mesh.h * 0.22);
-    const inset = Math.min(0.018, mesh.w * 0.04, mesh.d * 0.04);
-    units.push(
-      { ...mesh, kind: 'box', h: mesh.h - bevelH, y: mesh.y - bevelH / 2, isMainSurface: false },
-      {
-        ...mesh,
-        kind: 'box',
-        w: Math.max(0.02, mesh.w - inset * 2),
-        h: bevelH,
-        d: Math.max(0.02, mesh.d - inset * 2),
-        y: mesh.y + (mesh.h - bevelH) / 2,
+  // Rounded boxes keep cushions rectangular while softening every edge.
+  // The previous bevel only capped the top face, leaving square sides.
+  if (mesh.kind === 'bevel') {
+    const radius = Math.min(0.055, mesh.w * 0.14, mesh.h * 0.3, mesh.d * 0.14);
+    const hw = mesh.w / 2;
+    const hh = mesh.h / 2;
+    const hd = mesh.d / 2;
+    const coreX = Math.max(0, hw - radius);
+    const coreY = Math.max(0, hh - radius);
+    const coreZ = Math.max(0, hd - radius);
+    const segments = 4;
+    const rounded = (point: ZVec3): { point: ZVec3; normal: ZVec3 } => {
+      const core = {
+        x: Math.max(-coreX, Math.min(coreX, point.x)),
+        y: Math.max(-coreY, Math.min(coreY, point.y)),
+        z: Math.max(-coreZ, Math.min(coreZ, point.z)),
+      };
+      const delta = { x: point.x - core.x, y: point.y - core.y, z: point.z - core.z };
+      const len = Math.hypot(delta.x, delta.y, delta.z);
+      if (len < 1e-6) return { point, normal: { x: 0, y: point.y < 0 ? -1 : 1, z: 0 } };
+      const normal = { x: delta.x / len, y: delta.y / len, z: delta.z / len };
+      return {
+        point: { x: core.x + normal.x * radius, y: core.y + normal.y * radius, z: core.z + normal.z * radius },
+        normal,
+      };
+    };
+
+    for (const face of BOX_FACES) {
+      const rawCorners = face.idx.map((idx) => {
+        const c = [
+          { x: -hw, y: -hh, z: -hd }, { x: hw, y: -hh, z: -hd },
+          { x: hw, y: hh, z: -hd }, { x: -hw, y: hh, z: -hd },
+          { x: -hw, y: -hh, z: hd }, { x: hw, y: -hh, z: hd },
+          { x: hw, y: hh, z: hd }, { x: -hw, y: hh, z: hd },
+        ];
+        return c[idx]!;
+      });
+      const grid: TriVertex[][] = [];
+      for (let row = 0; row <= segments; row++) {
+        const v = row / segments;
+        const line: TriVertex[] = [];
+        for (let col = 0; col <= segments; col++) {
+          const u = col / segments;
+          const a = rawCorners[0]!;
+          const b = rawCorners[1]!;
+          const c = rawCorners[2]!;
+          const d = rawCorners[3]!;
+          const raw = {
+            x: (1-u)*(1-v)*a.x + u*(1-v)*b.x + u*v*c.x + (1-u)*v*d.x,
+            y: (1-u)*(1-v)*a.y + u*(1-v)*b.y + u*v*c.y + (1-u)*v*d.y,
+            z: (1-u)*(1-v)*a.z + u*(1-v)*b.z + u*v*c.z + (1-u)*v*d.z,
+          };
+          line.push(projectVert(rounded(raw).point, mesh, yaw, pitch, scale, cx, cy, u, 1-v));
+        }
+        grid.push(line);
       }
-    );
-  } else {
-    units.push(mesh);
+      for (let row = 0; row < segments; row++) {
+        for (let col = 0; col < segments; col++) {
+          const u0 = col / segments; const u1 = (col + 1) / segments;
+          const v0 = row / segments; const v1 = (row + 1) / segments;
+          const p00 = grid[row]![col]!; const p10 = grid[row]![col + 1]!;
+          const p11 = grid[row + 1]![col + 1]!; const p01 = grid[row + 1]![col]!;
+          const localAt = (u: number, v: number) => ({
+            x: (1-u)*(1-v)*rawCorners[0]!.x + u*(1-v)*rawCorners[1]!.x + u*v*rawCorners[2]!.x + (1-u)*v*rawCorners[3]!.x,
+            y: (1-u)*(1-v)*rawCorners[0]!.y + u*(1-v)*rawCorners[1]!.y + u*v*rawCorners[2]!.y + (1-u)*v*rawCorners[3]!.y,
+            z: (1-u)*(1-v)*rawCorners[0]!.z + u*(1-v)*rawCorners[1]!.z + u*v*rawCorners[2]!.z + (1-u)*v*rawCorners[3]!.z,
+          });
+          const n = rounded(localAt((u0+u1)/2, (v0+v1)/2)).normal;
+          const faceCurvature: ZSurfaceCurvature = mesh.curvature ?? 'flat';
+          pushTri(p00, p10, p11, n, face.tanU, face.tanV, Boolean(mesh.applyPhoto && mesh.isMainSurface && face.isPhotoFace), faceCurvature);
+          pushTri(p00, p11, p01, n, face.tanU, face.tanV, Boolean(mesh.applyPhoto && mesh.isMainSurface && face.isPhotoFace), faceCurvature);
+        }
+      }
+    }
+    return tris;
   }
+
+  const units: ZTriMesh[] = [mesh];
 
   for (const uMesh of units) {
     const hw = uMesh.w / 2;
@@ -674,9 +737,14 @@ export function rasterizeZBufferMeshes(
           const tx = Math.floor(((wx * 48) % photoBuf.width + photoBuf.width) % photoBuf.width);
           const ty = Math.floor((((wy + wz) * 48) % photoBuf.height + photoBuf.height) % photoBuf.height);
           const tIdx = (ty * photoBuf.width + tx) * 4;
-          baseR = baseR * 0.62 + photoBuf.data[tIdx]! * 0.38;
-          baseG = baseG * 0.62 + photoBuf.data[tIdx + 1]! * 0.38;
-          baseB = baseB * 0.62 + photoBuf.data[tIdx + 2]! * 0.38;
+          const luma = (photoBuf.data[tIdx]! + photoBuf.data[tIdx + 1]! + photoBuf.data[tIdx + 2]!) / 3;
+          const detail = Math.max(0.7, Math.min(1.3, luma / photoBuf.meanLuma));
+          const tintR = photoBuf.data[tIdx]! / Math.max(1, luma);
+          const tintG = photoBuf.data[tIdx + 1]! / Math.max(1, luma);
+          const tintB = photoBuf.data[tIdx + 2]! / Math.max(1, luma);
+          baseR = baseR * (0.72 + detail * 0.28) * (0.85 + tintR * 0.15);
+          baseG = baseG * (0.72 + detail * 0.28) * (0.85 + tintG * 0.15);
+          baseB = baseB * (0.72 + detail * 0.28) * (0.85 + tintB * 0.15);
         }
 
         const totalMult = factor * grainFactor * edgeAO * seamAO;
@@ -794,12 +862,14 @@ export function aiPartsToZMeshes(
   }
 
   const meshes: ZTriMesh[] = [];
+  const upholsteredShapes = new Set(['sofa', 'sectional', 'loveseat', 'chaise', 'butaca', 'reclinable', 'silla', 'silla-comedor', 'silla-oficina', 'cama', 'cama-matrimonial', 'cama-individual', 'cama-litera', 'cama-nido']);
+  const isUpholsteredFurniture = upholsteredShapes.has(specMeta?.shape_3d ?? '');
   const hasExplicitTuftPanels = parts.filter((p) => {
     const l = (p.label ?? '').toLowerCase();
     return l.includes('cuadro') || l.includes('panel') || l.includes('botón') || l.includes('capiton');
   }).length >= 6;
 
-  parts.forEach((p, idx) => {
+  parts.forEach((p) => {
     const lbl = (p.label ?? '').toLowerCase();
     const isSoftPillow =
       lbl.includes('almoh') ||
@@ -814,7 +884,8 @@ export function aiPartsToZMeshes(
       lbl.includes('throw') ||
       lbl.includes('colch') ||
       lbl.includes('mattress') ||
-      lbl.includes('brazo');
+      lbl.includes('brazo') ||
+      (isUpholsteredFurniture && (p.material === 'fabric' || p.material === 'leather'));
 
     const isHeadOrBack =
       lbl.includes('cabecera') ||
@@ -861,8 +932,18 @@ export function aiPartsToZMeshes(
           ? 'pillow'
           : 'flat';
 
+    const isMainSurface =
+      isHeadOrBack ||
+      lbl.includes('base') ||
+      lbl.includes('cuerpo') ||
+      lbl.includes('cubierta') ||
+      lbl.includes('bastidor') ||
+      lbl.includes('colch');
+
     meshes.push({
-      kind: p.kind === 'cylinder' ? 'cylinder' : p.kind === 'sphere' ? 'sphere' : isSoftPillow || isHeadOrBack ? 'bevel' : 'box',
+      // AI furniture parts often arrive as plain boxes. Treat upholstered parts as
+      // rounded volumes so sofa seats, backs and arms read as cushions in the viewer.
+      kind: p.kind === 'cylinder' ? 'cylinder' : isSoftPillow || isHeadOrBack ? 'bevel' : p.kind === 'sphere' ? 'sphere' : 'box',
       w,
       h,
       d,
@@ -876,14 +957,14 @@ export function aiPartsToZMeshes(
       rotZ: p.rotation?.[2] ?? 0,
       color,
       finish: matFinish,
-      curvature: meshCurvature,
+      curvature: isSoftPillow || isHeadOrBack ? 'flat' : meshCurvature,
       tuftCols: styleHints.tuftCols,
       tuftRows: styleHints.tuftRows,
       alpha: matFinish === 'glass' ? 0.65 : 1,
-      isMainSurface: idx === 1 || isHeadOrBack || lbl.includes('base') || lbl.includes('cuerpo') || lbl.includes('cubierta'),
+      isMainSurface,
       worldOffset,
       worldRotY,
-      applyPhoto: applyPhoto && !lbl.includes('almoh') && !lbl.includes('colch'),
+      applyPhoto: applyPhoto && isMainSurface && !lbl.includes('almoh') && !lbl.includes('colch'),
     });
 
     // Add real 3D padded capitoneado square blocks proud of the headboard when tufted style is present without explicit panels

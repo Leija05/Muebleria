@@ -1,4 +1,4 @@
-import type { InvoiceRecord, SaleDetail } from '@lib/types';
+import type { SaleDetail } from '@lib/types';
 import { BUSINESS } from '../../business';
 import { useSettings } from '@hooks/useApi';
 import { day, formatFolio, mxn } from '@lib/utils/format';
@@ -6,7 +6,6 @@ import { day, formatFolio, mxn } from '@lib/utils/format';
 interface PrintDocsProps {
   sale: SaleDetail;
   doc: string;
-  invoice?: InvoiceRecord | null;
 }
 
 function VerificationMark({ folio, docType }: { folio: string; docType: string }) {
@@ -27,7 +26,7 @@ function VerificationMark({ folio, docType }: { folio: string; docType: string }
   );
 }
 
-export function PrintDocs({ sale: s, doc, invoice }: PrintDocsProps) {
+export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
   const { data: settings } = useSettings();
   const biz = {
     name: settings?.name ?? BUSINESS.name,
@@ -35,9 +34,6 @@ export function PrintDocs({ sale: s, doc, invoice }: PrintDocsProps) {
     address: settings?.address ?? BUSINESS.address,
     city: settings?.city ?? BUSINESS.city,
     phone: settings?.phone ?? BUSINESS.phone,
-    rfc: (settings?.rfc ?? '') || 'NFU260101AAA',
-    regimen: (settings?.regimen_fiscal ?? '') || '601',
-    cp: (settings?.cp_expedicion ?? '') || '88000',
     lateInterest: settings?.lateInterest ?? BUSINESS.lateInterest,
     creditTerms: settings?.creditTerms ?? BUSINESS.creditTerms,
     warranty: settings?.warranty ?? BUSINESS.warranty,
@@ -58,7 +54,7 @@ export function PrintDocs({ sale: s, doc, invoice }: PrintDocsProps) {
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#b4532a]">Nova Furniture · Sistema Comercial</p>
             <h2 className="text-xl font-extrabold text-neutral-900 tracking-tight">{biz.name}</h2>
-            <p className="text-xs text-neutral-600">{biz.legalName} · RFC: <span className="font-mono">{biz.rfc}</span></p>
+            <p className="text-xs text-neutral-600">{biz.legalName}</p>
             <p className="text-xs text-neutral-500">{biz.address}, {biz.city} · Tel. {biz.phone}</p>
           </div>
         </div>
@@ -173,93 +169,11 @@ export function PrintDocs({ sale: s, doc, invoice }: PrintDocsProps) {
     </div>
   );
 
-  const activeInvoice = invoice ?? s.invoices?.[0] ?? null;
-  const receipt = s.payments.find((p) => `recibo-${p.id}` === doc && !p.voided);
+  const receipt = s.payments.find((p) => ("recibo-" + p.id) === doc && !p.voided);
 
   let body: React.ReactNode = null;
 
-  if (doc === 'factura') {
-    const ivaPct = Number(settings?.iva_pct ?? 16);
-    const invSub = activeInvoice?.subtotal ?? Number((s.total / (1 + ivaPct / 100)).toFixed(2));
-    const invIva = activeInvoice?.iva ?? Number((s.total - invSub).toFixed(2));
-    const invTotal = activeInvoice?.total ?? s.total;
-    const invRfc = activeInvoice?.receptor_rfc ?? c?.rfc ?? 'XAXX010101000';
-    const invRazon = activeInvoice?.receptor_nombre ?? c?.razon_social ?? c?.name ?? 'PÚBLICO EN GENERAL';
-    const invRegimen = activeInvoice?.receptor_regimen ?? c?.regimen_fiscal ?? '616';
-    const invCp = activeInvoice?.receptor_cp ?? c?.codigo_postal ?? biz.cp;
-    const invUso = activeInvoice?.uso_cfdi ?? c?.uso_cfdi ?? 'G03';
-
-    body = (
-      <>
-        {header('Pre-Factura / Comprobante CFDI 4.0', activeInvoice?.status === 'timbrada' ? 'CFDI Timbrado' : 'Pre-Comprobante Fiscal')}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5 text-xs">
-          <div className="p-3 rounded-xl border border-neutral-200 bg-white space-y-1">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-[#b4532a]">Emisor Fiscal</p>
-            <p className="font-bold text-neutral-900">{biz.legalName}</p>
-            <p>RFC: <span className="font-mono font-semibold">{biz.rfc}</span></p>
-            <p>Régimen Fiscal: <span className="font-mono">{biz.regimen}</span> · Lugar Exp.: <span className="font-mono">{biz.cp}</span></p>
-          </div>
-          <div className="p-3 rounded-xl border border-neutral-200 bg-white space-y-1">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-[#b4532a]">Receptor CFDI 4.0</p>
-            <p className="font-bold text-neutral-900">{invRazon}</p>
-            <p>RFC: <span className="font-mono font-semibold">{invRfc}</span> · CP: <span className="font-mono">{invCp}</span></p>
-            <p>Régimen: <span className="font-mono">{invRegimen}</span> · Uso CFDI: <span className="font-mono">{invUso}</span></p>
-          </div>
-        </div>
-
-        <div className="mb-5 overflow-hidden rounded-xl border border-neutral-200">
-          <table className="w-full text-xs border-collapse">
-            <thead>
-              <tr className="bg-[#231f1d] text-white">
-                <th className="px-2.5 py-2 text-left">Clave SAT</th>
-                <th className="px-2.5 py-2 text-center">Cant.</th>
-                <th className="px-2.5 py-2 text-center">Unidad</th>
-                <th className="px-2.5 py-2 text-left">Concepto</th>
-                <th className="px-2.5 py-2 text-right">Valor Unit.</th>
-                <th className="px-2.5 py-2 text-right">Importe</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(activeInvoice?.items ?? s.items.map((it) => ({
-                clave_prod_serv: '56101500',
-                clave_unidad: 'H87',
-                sku: it.sku,
-                descripcion: it.name,
-                cantidad: it.qty,
-                valor_unitario: Number((it.unit_price / (1 + ivaPct / 100)).toFixed(2)),
-                importe: Number(((it.unit_price * it.qty) / (1 + ivaPct / 100)).toFixed(2)),
-              }))).map((it, idx) => (
-                <tr key={`${it.sku}-${idx}`} className={idx % 2 === 0 ? 'bg-white' : 'bg-neutral-50'}>
-                  <td className="px-2.5 py-2 font-mono text-[11px] border-t border-neutral-200">{it.clave_prod_serv}</td>
-                  <td className="px-2.5 py-2 text-center tabular-nums border-t border-neutral-200">{it.cantidad}</td>
-                  <td className="px-2.5 py-2 text-center font-mono border-t border-neutral-200">{it.clave_unidad}</td>
-                  <td className="px-2.5 py-2 font-medium border-t border-neutral-200">{it.descripcion}</td>
-                  <td className="px-2.5 py-2 text-right tabular-nums border-t border-neutral-200">{mxn(it.valor_unitario)}</td>
-                  <td className="px-2.5 py-2 text-right font-semibold tabular-nums border-t border-neutral-200">{mxn(it.importe)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start mb-4">
-          <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-200 text-[11px] space-y-1 text-neutral-700">
-            <p><strong>Forma de Pago SAT:</strong> {activeInvoice?.forma_pago ?? '01'} ({s.payments[0]?.method ?? 'efectivo'})</p>
-            <p><strong>Método de Pago:</strong> {activeInvoice?.metodo_pago ?? (s.status === 'liquidada' ? 'PUE - Pago en una sola exhibición' : 'PPD - Pago en parcialidades')}</p>
-            <p><strong>UUID / Folio Fiscal:</strong> <span className="font-mono">{(activeInvoice?.uuid ?? '') || 'Pendiente de timbrado PAC'}</span></p>
-          </div>
-          <div className="p-3.5 rounded-xl bg-neutral-50 border border-neutral-200 text-xs space-y-1.5">
-            <div className="flex justify-between"><span>Subtotal</span><span className="tabular-nums font-medium">{mxn(invSub)}</span></div>
-            <div className="flex justify-between"><span>IVA Trasladado ({ivaPct}%)</span><span className="tabular-nums font-medium">{mxn(invIva)}</span></div>
-            <div className="flex justify-between text-sm font-extrabold text-neutral-900 pt-1.5 border-t border-neutral-200">
-              <span>Total MXN</span>
-              <span className="tabular-nums text-[#b4532a]">{mxn(invTotal)}</span>
-            </div>
-          </div>
-        </div>
-      </>
-    );
-  } else if (receipt) {
+  if (receipt) {
     const receiptIdx = s.payments.findIndex((p) => p.id === receipt.id);
     const paidUpToHere = s.payments
       .slice(0, receiptIdx + 1)

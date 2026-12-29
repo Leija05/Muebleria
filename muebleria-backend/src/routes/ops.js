@@ -3,24 +3,55 @@ import { col, tx, insert, find, byId, lookup, out } from '../db.js';
 import { h, allow, fail, num, text, opt, oneOf, method, date, cents, money, total, today, addDays } from '../util.js';
 import { moveStock } from './catalog.js';
 import { summarize, addPayment } from './sales.js';
+import { parseCoords } from './geo.js';
+import { branchLocation } from './settings.js';
+import { notifyAdmins } from '../notifications.js';
 
 const r = Router();
 const OPEN = ['programada', 'en_ruta'];
 
 // ---------- Entregas y rutas ----------
 r.get('/deliveries', allow('repartidor', 'bodega', 'vendedor'), h(async (req) => {
-  const filter = req.query.date ? { scheduled_date: String(req.query.date) } : { status: { $in: [...OPEN, 'fallida'] } };
+  const filter = req.query.date
+    ? { scheduled_date: String(req.query.date) }
+    : { status: { $in: [...OPEN, 'fallida', 'entregada'] } };
   if (req.user.role === 'repartidor') filter.driver_id = req.user.id;
-  const rows = await find('deliveries', filter, { sort: { scheduled_date: 1, route: 1, stop_order: 1 } });
+  const [rows, branch] = await Promise.all([
+    find('deliveries', filter, { sort: { scheduled_date: 1, route: 1, stop_order: 1 } }),
+    branchLocation(),
+  ]);
   const sales = await lookup('sales', rows.map((d) => d.sale_id));
   const customers = await lookup('customers', [...sales.values()].map((s) => s.customer_id));
   const users = await lookup('users', rows.map((d) => d.driver_id));
   return rows.map(({ signature, items, ...d }) => {
     const c = customers.get(sales.get(d.sale_id)?.customer_id) || {};
-    return { ...d, driver: users.get(d.driver_id)?.name, customer: c.name, phone: c.phone,
+    const coords = parseCoords({ lat: d.lat, lng: d.lng }) || parseCoords({ lat: c.lat, lng: c.lng });
+    return { ...d, has_signature: typeof signature === 'string' && signature.startsWith('data:image/png;base64,'),
+      driver: users.get(d.driver_id)?.name, customer: c.name, phone: c.phone,
       address: [c.address, c.neighborhood, c.city].filter(Boolean).join(', '),
+      lat: coords?.lat ?? null, lng: coords?.lng ?? null,
+      branch,
       detail: items.map((i) => `${i.qty} x ${i.name}`).join(', ') };
   });
+}));
+
+r.get('/deliveries/:id/evidence', allow('repartidor', 'bodega', 'vendedor'), h(async (req) => {
+  const delivery = await byId('deliveries', req.params.id);
+  if (!delivery) fail('Entrega no encontrada', 404);
+  if (req.user.role === 'repartidor' && delivery.driver_id !== req.user.id) fail('Esta entrega no es tuya', 403);
+  if (delivery.status !== 'entregada') fail('La entrega todavía no está confirmada', 409);
+  const deliveredBy = delivery.delivered_by ? await byId('users', delivery.delivered_by) : null;
+  return {
+    id: delivery.id,
+    received_by: delivery.received_by,
+    signature: delivery.signature,
+    delivery_photo: delivery.delivery_photo,
+    delivered_at: delivery.delivered_at,
+    delivered_by: delivery.delivered_by,
+    delivered_by_name: deliveredBy?.name ?? null,
+    gps_coords: delivery.gps_coords,
+    notes: delivery.notes,
+  };
 }));
 
 r.post('/deliveries', allow('bodega', 'vendedor'), h((req) => tx(async (session) => {
@@ -40,11 +71,32 @@ r.post('/deliveries', allow('bodega', 'vendedor'), h((req) => tx(async (session)
     scheduled.set(i.id, already + qty);
     return { sale_item_id: i.id, product_id: i.product_id, name: i.name, qty };
   });
+  const coords = parseCoords({ lat: b.lat, lng: b.lng });
   const d = await insert('deliveries', { sale_id: sale.id, items, scheduled_date: date(b.scheduled_date, 'fecha'),
     driver_id: b.driver_id ? num(b.driver_id, 'repartidor') : null, route: opt(b.route),
     stop_order: num(b.stop_order || 1, 'parada'), notes: opt(b.notes), status: 'programada',
+    ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
     paid_reported: false, payment_id: null, dismiss_reason: null }, session);
   return { id: d.id };
+})));
+
+// Punto confirmado manualmente por el repartidor; queda reutilizable en futuras entregas.
+r.put('/deliveries/:id/location', allow('repartidor', 'bodega', 'vendedor'), h((req) => tx(async (session) => {
+  const point = parseCoords(req.body);
+  if (!point) fail('El punto del mapa no contiene coordenadas válidas');
+  const delivery = await byId('deliveries', req.params.id, session);
+  if (!delivery || !OPEN.includes(delivery.status)) fail('La entrega no está abierta');
+  if (req.user.role === 'repartidor' && delivery.driver_id !== req.user.id) fail('Esta entrega no es tuya', 403);
+  await col('deliveries').updateOne({ _id: delivery.id }, {
+    $set: { lat: point.lat, lng: point.lng, location_source: 'mapa_confirmado', location_updated_at: new Date() },
+  }, { session });
+  const sale = await byId('sales', delivery.sale_id, session);
+  if (sale?.customer_id) {
+    await col('customers').updateOne({ _id: sale.customer_id }, {
+      $set: { lat: point.lat, lng: point.lng },
+    }, { session });
+  }
+  return { id: delivery.id, ...point, saved: true };
 })));
 
 r.post('/deliveries/:id/status', allow('repartidor', 'bodega'), h((req) => tx(async (session) => {
@@ -56,11 +108,26 @@ r.post('/deliveries/:id/status', allow('repartidor', 'bodega'), h((req) => tx(as
   if (status === 'fallida' && !opt(b.notes)) fail('Escribe por qué no se entregó');
   const set = { status };
   if (opt(b.notes)) set.notes = opt(b.notes);
+  const gps = parseCoords(b.gps_coords);
+  if (gps) set.gps_coords = gps;
+  else if (opt(b.gps_coords)) set.gps_coords = opt(b.gps_coords);
+  if (status === 'en_ruta' && gps) set.start_gps_coords = gps;
   if (status === 'entregada') {
     set.received_by = text(b.received_by, 'quién recibe');
-    set.signature = opt(b.signature);
+    const signature = text(b.signature, 'firma de quien recibe');
+    const encodedSignature = signature.startsWith('data:image/png;base64,')
+      ? signature.slice('data:image/png;base64,'.length)
+      : '';
+    const pngSignature = encodedSignature ? Buffer.from(encodedSignature, 'base64') : null;
+    const validBase64 = /^[A-Za-z0-9+/]+={0,2}$/.test(encodedSignature);
+    const validPng = validBase64 && pngSignature?.length >= 8 &&
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).equals(pngSignature.subarray(0, 8));
+    if (!validPng || encodedSignature.length > 500000) {
+      fail('La firma no es válida');
+    }
+    set.signature = signature;
+    set.delivered_by = req.user.id;
     set.delivery_photo = opt(b.delivery_photo);
-    set.gps_coords = opt(b.gps_coords);
     set.delivered_at = new Date();
     set.paid_reported = b.paid === true;
     set.reported_method = b.paid === true ? method(b.paid_method || 'efectivo') : null;
@@ -72,6 +139,29 @@ r.post('/deliveries/:id/status', allow('repartidor', 'bodega'), h((req) => tx(as
     }
   }
   await col('deliveries').updateOne({ _id: d.id }, { $set: set }, { session });
+  if (status === 'entregada') {
+    const sale = await byId('sales', d.sale_id, session);
+    const customer = sale ? await byId('customers', sale.customer_id, session) : null;
+    const customerName = customer?.name ?? 'Cliente';
+    const saleType = sale?.type ?? 'venta';
+    const href = sale ? `/ventas/${sale.id}` : '/entregas';
+    await notifyAdmins(session, {
+      type: 'delivery_completed',
+      title: 'Pedido entregado',
+      message: `${customerName} · Venta #${d.sale_id} a ${saleType} · Recibió ${set.received_by} · ${req.user.name}`,
+      href,
+      data: { sale_id: d.sale_id, sale_type: saleType, delivery_id: d.id, received_by: set.received_by, delivered_by: req.user.name },
+    });
+    if (b.paid === true) {
+      await notifyAdmins(session, {
+        type: 'payment_reported',
+        title: 'Pago recibido en domicilio',
+        message: `${customerName} · Venta #${d.sale_id} a ${saleType} · ${set.reported_amount ? `${set.reported_amount} ` : ''}por ${set.reported_method} · Reportó ${req.user.name}`,
+        href,
+        data: { sale_id: d.sale_id, sale_type: saleType, delivery_id: d.id, amount: set.reported_amount, method: set.reported_method, status: 'pendiente_de_captura' },
+      });
+    }
+  }
 })));
 
 // ---------- Pagos marcados por el repartidor, pendientes de capturar ----------
@@ -99,6 +189,33 @@ r.post('/pending-payments/:id/capture', allow('cobrador'), h((req) => tx(async (
 r.post('/pending-payments/:id/dismiss', allow(), h((req) => tx(async (session) => {
   await attend(req.params.id, { dismiss_reason: text(req.body.reason, 'motivo') }, session);
 })));
+
+// ---------- Notificaciones para administradores ----------
+r.get('/notifications', allow('admin'), h(async (req) => {
+  const [items, unread_count] = await Promise.all([
+    find('notifications', { user_id: req.user.id }, { sort: { created_at: -1, _id: -1 }, limit: 40 }),
+    col('notifications').countDocuments({ user_id: req.user.id, read_at: null }),
+  ]);
+  return { items, unread_count };
+}));
+r.put('/notifications/:id/read', allow('admin'), h(async (req) => {
+  const result = await col('notifications').updateOne(
+    { _id: Number(req.params.id), user_id: req.user.id, read_at: null },
+    { $set: { read_at: new Date() } },
+  );
+  if (!result.matchedCount) {
+    const existing = await col('notifications').findOne({ _id: Number(req.params.id), user_id: req.user.id }, { projection: { _id: 1 } });
+    if (!existing) fail('Notificación no encontrada', 404);
+  }
+  return { ok: true };
+}));
+r.put('/notifications/read-all', allow('admin'), h(async (req) => {
+  await col('notifications').updateMany(
+    { user_id: req.user.id, read_at: null },
+    { $set: { read_at: new Date() } },
+  );
+  return { ok: true };
+}));
 
 // ---------- Caja ----------
 async function cashDay(day = today()) {

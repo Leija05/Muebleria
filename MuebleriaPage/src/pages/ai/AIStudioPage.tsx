@@ -14,13 +14,13 @@ import {
 } from '@hooks/useApi';
 import type { FurnitureSpec3D, ProductRecord } from '@lib/types';
 import {
-  Camera, Sparkles, Upload, Wand2, Bot, Copy, Send, Box, LayoutGrid,
+  Camera, Sparkles, Upload, Wand2, Bot, Copy, Send, Box, LayoutGrid, X,
   CheckCircle2, Loader2, MessageSquare, FileText, Ruler, Palette,
 } from 'lucide-react';
 
 async function compressImage(file: File): Promise<string> {
   const bitmap = await createImageBitmap(file);
-  const maxSide = 900;
+  const maxSide = 800;
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(bitmap.width * scale);
@@ -29,7 +29,7 @@ async function compressImage(file: File): Promise<string> {
   if (!ctx) throw new Error('No se pudo procesar la imagen');
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
-  return canvas.toDataURL('image/jpeg', 0.85);
+  return canvas.toDataURL('image/jpeg', 0.78);
 }
 
 interface ChatMessage {
@@ -40,6 +40,7 @@ interface ChatMessage {
 export function AIStudioPage() {
   const [tab, setTab] = useState('foto');
   const [photoUrl, setPhotoUrl] = useState<string>('');
+  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
   const [spec, setSpec] = useState<FurnitureSpec3D | null>(null);
   const [sku, setSku] = useState('');
   const [priceCash, setPriceCash] = useState('');
@@ -67,11 +68,14 @@ export function AIStudioPage() {
   const [placed, setPlaced] = useState<PlacedRoomItem[]>([]);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
 
-  const handleFile = useCallback(async (file?: File) => {
-    if (!file?.type.startsWith('image/')) return;
+  const handleFiles = useCallback(async (files?: FileList | File[] | null) => {
+    const images = Array.from(files ?? []).filter((file) => file.type.startsWith('image/')).slice(0, 4);
+    if (!images.length) return;
     try {
-      const url = await compressImage(file);
-      setPhotoUrl(url);
+      const urls = await Promise.all(images.map(compressImage));
+      if (!urls.length) return;
+      setPhotoUrls((current) => [...current, ...urls].slice(0, 4));
+      setPhotoUrl((current) => current || urls[0] || '');
       setSpec(null);
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo leer la imagen');
@@ -79,16 +83,18 @@ export function AIStudioPage() {
   }, []);
 
   const handleAnalyze = async () => {
-    if (!photoUrl) {
-      toastHelpers.error('Primero sube o toma una foto del mueble');
+    if (photoUrls.length < 1) {
+      toastHelpers.error('Sube al menos una imagen del mueble');
       return;
     }
     let result: FurnitureSpec3D;
     let sourceLabel = 'IA Vision';
     try {
-      result = await analyze.mutateAsync({ image_url: photoUrl });
+      result = await analyze.mutateAsync({ image_urls: photoUrls.slice(0, 4) });
     } catch {
-      result = await analyzePhotoLocally(photoUrl);
+      // Analyze one real view for silhouette and proportions. A tiled collage changes
+      // the apparent aspect ratio and can make a sofa look like a cabinet.
+      result = await analyzePhotoLocally(photoUrls[0]!);
       sourceLabel = 'Visión Local HD';
     }
     setSpec(result);
@@ -245,42 +251,65 @@ export function AIStudioPage() {
                 onDrop={(e) => {
                   e.preventDefault();
                   setDragOver(false);
-                  void handleFile(e.dataTransfer.files?.[0]);
+                  void handleFiles(e.dataTransfer.files);
                 }}
                 className={`flex min-h-[220px] flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center transition-colors ${
                   dragOver ? 'border-primary-600 bg-primary-50 dark:bg-primary-950/40' : 'border-neutral-300 dark:border-neutral-700'
                 }`}
               >
-                {photoUrl ? (
-                  <img src={photoUrl} alt="Foto del mueble" className="max-h-[260px] rounded-xl object-contain shadow-sm" />
+                {photoUrls.length ? (
+                  <div className="grid w-full grid-cols-2 gap-2">
+                    {photoUrls.map((url, index) => (
+                      <div key={`${index}-${url.slice(-16)}`} className="relative rounded-xl bg-white p-1 shadow-sm dark:bg-neutral-900">
+                        <img src={url} alt={`Vista ${index + 1} del mueble`} className="max-h-[160px] w-full rounded-lg object-contain" />
+                        <button
+                          type="button"
+                          aria-label={`Quitar vista ${index + 1}`}
+                          onClick={() => {
+                            setPhotoUrls((current) => current.filter((_, photoIndex) => photoIndex !== index));
+                            setPhotoUrl((current) => current === url ? (photoUrls.filter((_, photoIndex) => photoIndex !== index)[0] ?? '') : current);
+                            setSpec(null);
+                          }}
+                          className="absolute right-2 top-2 rounded-full bg-neutral-900/75 p-1 text-white hover:bg-neutral-900"
+                        ><X className="h-3.5 w-3.5" /></button>
+                        <span className="absolute bottom-2 left-2 rounded-md bg-neutral-900/75 px-2 py-0.5 text-[10px] font-medium text-white">Vista {index + 1}</span>
+                      </div>
+                    ))}
+                  </div>
                 ) : (
                   <>
                     <div className="mb-3 rounded-full bg-primary-100 p-4 text-primary-700 dark:bg-primary-950/60 dark:text-primary-300">
                       <Upload className="h-6 w-6" />
                     </div>
                     <p className="text-sm font-medium text-neutral-700 dark:text-neutral-200">
-                      Arrastra la foto aquí o elige un archivo
+                      Arrastra imágenes aquí o elige archivos
                     </p>
                     <p className="mt-1 text-xs text-neutral-500">JPG, PNG o WebP · se optimiza automáticamente</p>
                   </>
                 )}
+              </div>
+              <div role="status" className={`rounded-xl border px-3 py-2 text-sm ${photoUrls.length < 2 ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200' : 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200'}`}>
+                {photoUrls.length < 2
+                  ? 'Puedes modelar con una foto. Si agregas una vista frontal y otra lateral, la IA tendrá más información sobre la forma y los acabados.'
+                  : `${photoUrls.length} vistas listas. Las fotos frontal y lateral ayudan a estimar mejor la profundidad y distinguir cada pieza.`}
               </div>
               <div className="flex flex-wrap gap-2">
                 <input
                   ref={fileRef}
                   type="file"
                   accept="image/*"
+                  multiple
                   capture="environment"
                   className="hidden"
-                  onChange={(e) => void handleFile(e.target.files?.[0])}
+                  onChange={(e) => { void handleFiles(e.target.files); e.currentTarget.value = ''; }}
                 />
                 <Button type="button" variant="outline" leftIcon={<Camera className="h-4 w-4" />} onClick={() => fileRef.current?.click()}>
-                  Tomar foto / Elegir imagen
+                  Tomar / elegir imágenes
                 </Button>
                 <Button
                   type="button"
                   leftIcon={analyze.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
-                  disabled={!photoUrl || analyze.isPending}
+                  disabled={photoUrls.length < 1 || analyze.isPending}
                   onClick={() => void handleAnalyze()}
                   loading={analyze.isPending}
                 >

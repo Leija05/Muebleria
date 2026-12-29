@@ -43,7 +43,6 @@ const NAV_ITEMS: NavItem[] = [
   { path: '/nueva-venta', label: 'Nueva venta', icon: <ShoppingCart className="h-4 w-4" />, section: 'Comercial' },
   { path: '/ventas', label: 'Ventas', icon: <Receipt className="h-4 w-4" />, section: 'Comercial' },
   { path: '/cotizaciones', label: 'Cotizaciones', icon: <FileText className="h-4 w-4" />, section: 'Comercial' },
-  { path: '/facturacion', label: 'Facturación CFDI', icon: <Receipt className="h-4 w-4" />, section: 'Comercial' },
   { path: '/clientes', label: 'Clientes', icon: <Users className="h-4 w-4" />, section: 'Comercial' },
   { path: '/productos', label: 'Inventario', icon: <Package className="h-4 w-4" />, section: 'Operaciones' },
   { path: '/inventario-3d', label: 'Showroom & 3D', icon: <Box className="h-4 w-4" />, section: 'Operaciones' },
@@ -105,9 +104,9 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
 
       <aside
         className={cn(
-          'fixed lg:sticky top-0 left-0 z-50 lg:z-30 h-screen bg-[#231f1d] dark:bg-neutral-900 border-r border-neutral-800',
+          'fixed lg:sticky top-0 left-0 z-50 lg:z-30 h-screen bg-[#211b17] dark:bg-neutral-900 border-r border-[#382d26] dark:border-neutral-800',
           'transition-all duration-200 ease-out flex flex-col select-none print-hidden flex-shrink-0',
-          collapsed ? 'lg:w-[72px] w-64' : 'w-64',
+          collapsed ? 'lg:w-[76px] w-[272px]' : 'w-[272px]',
           mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         )}
         aria-label="Navegación principal"
@@ -118,7 +117,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
             className="flex items-center gap-2.5 min-w-0 group"
             aria-label={`${BUSINESS.name} - Inicio`}
           >
-            <div className="h-9 w-9 rounded-xl bg-primary-700 flex items-center justify-center shadow-sm flex-shrink-0 group-hover:bg-primary-600 transition-colors">
+            <div className="h-10 w-10 rounded-[14px] bg-gradient-to-br from-[#e4784e] to-[#a74725] flex items-center justify-center shadow-md shadow-black/20 flex-shrink-0 group-hover:brightness-110 transition-all">
               <Armchair className="h-5 w-5 text-white" aria-hidden="true" />
             </div>
             {(!collapsed || mobileOpen) && (
@@ -178,10 +177,10 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
                   to={item.path}
                   className={({ isActive }) =>
                     cn(
-                      'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all',
+                      'group flex min-h-11 items-center gap-3 px-3 rounded-xl text-[13px] font-medium transition-all',
                       isActive
-                        ? 'bg-primary-700 text-white shadow-sm'
-                        : 'text-neutral-300 hover:text-white hover:bg-white/10',
+                        ? 'bg-[#f5e9df] text-[#40281e] shadow-sm dark:bg-primary-700 dark:text-white'
+                        : 'text-[#cbbdb3] hover:text-white hover:bg-white/[0.07]',
                       collapsed && 'lg:justify-center lg:px-2'
                     )
                   }

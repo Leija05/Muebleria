@@ -85,7 +85,7 @@ export function Modal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px] animate-in"
+      className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px] animate-in print-hidden"
       onMouseDown={(e) => {
         if (closeOnOverlayClick && e.target === e.currentTarget) {
           onClose();

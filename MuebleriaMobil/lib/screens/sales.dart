@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../design_system.dart';
 import '../models.dart';
+import '../widgets/action_success.dart';
 
 class SalesPage extends StatefulWidget {
   const SalesPage({super.key});
@@ -100,6 +101,7 @@ class _SalesPageState extends State<SalesPage> {
             final overdue = all.fold<double>(0, (a, s) => a + s.overdue);
 
             return ListView(
+              primary: false,
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
               children: [
                 TextField(
@@ -406,7 +408,15 @@ class _SaleDetailSheetState extends State<SaleDetailSheet> {
         'method': method,
       });
       if (mounted) {
-        toast(context, 'Pago registrado');
+        await showActionSuccess(
+          context,
+          title: '¡Pago registrado!',
+          detail: 'Venta #${widget.saleId} · $method',
+          amount: money(amount),
+          icon: Icons.payments_rounded,
+        );
+      }
+      if (mounted) {
         widget.onChanged();
         _reload();
       }

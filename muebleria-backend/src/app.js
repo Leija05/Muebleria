@@ -9,6 +9,7 @@ import sales from './routes/sales.js';
 import ops from './routes/ops.js';
 import settings from './routes/settings.js';
 import ai from './routes/ai.js';
+import geo from './routes/geo.js';
 
 export const app = express();
 const origins = process.env.CORS_ORIGINS || '*';
@@ -31,11 +32,16 @@ app.post('/api/login', h(async (req) => {
   attempts.delete(key);
   return {
     token: jwt.sign({ id: u.id }, process.env.JWT_SECRET, { expiresIn: '12h' }),
-    user: { id: u.id, name: u.name, role: u.role },
+    user: {
+      id: u.id,
+      name: u.name,
+      role: u.role,
+      tutorial_pending: u.tutorial_pending ?? ['admin', 'repartidor'].includes(u.role),
+    },
   };
 }));
 
-app.use('/api', auth, catalog, sales, ops, settings, ai);
+app.use('/api', auth, catalog, sales, ops, settings, ai, geo);
 
 app.use((err, req, res, next) => {
   if (err.status) return res.status(err.status).json({ error: err.message });

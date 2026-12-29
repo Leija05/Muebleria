@@ -98,6 +98,11 @@ export function clearAuth(): void {
   setUser(null);
 }
 
+export function updateStoredUser(patch: Partial<User>): void {
+  const user = getUser();
+  if (user) setUser({ ...user, ...patch });
+}
+
 export const api = {
   get: <T>(path: string, params?: ApiOptions['params']) =>
     request<T>(path, { method: 'GET', params }),
