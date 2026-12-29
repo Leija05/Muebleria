@@ -41,7 +41,7 @@ export default defineConfig({
     host: true,
     proxy: {
       '/api': {
-        target: 'http://localhost:8000',
+        target: process.env.VITE_API_PROXY_TARGET || `http://127.0.0.1:${process.env.PORT || 8000}`,
         changeOrigin: true,
       },
     },

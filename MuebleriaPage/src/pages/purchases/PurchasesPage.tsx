@@ -48,6 +48,7 @@ export function PurchasesPage() {
   const { user } = useAuth();
   const userRole = (user?.role as Role) ?? 'bodega';
   const isAdmin = userRole === 'admin';
+  const canManagePurchases = isAdmin || userRole === 'bodega';
 
   const { data: purchases = [], isLoading } = usePurchases();
   const { data: suppliers = [] } = useSuppliers();
@@ -257,12 +258,12 @@ export function PurchasesPage() {
         title="Proveedores · CPP y CPC"
         description="Cuentas por Pagar (CPP), pedidos a fábrica y vencimientos. Consulta aquí el saldo por pagar y la cartera por cobrar (CPC)."
         actions={
-          isAdmin && (
+          canManagePurchases && (
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" leftIcon={<Building2 className="h-4 w-4" />} onClick={() => setShowSupplierModal(true)}>
+              <Button type="button" data-tour="supplier-new" variant="outline" leftIcon={<Building2 className="h-4 w-4" />} onClick={() => setShowSupplierModal(true)}>
                 Nuevo proveedor
               </Button>
-              <Button type="button" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setShowOrderModal(true)}>
+              <Button type="button" data-tour="purchase-new" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setShowOrderModal(true)}>
                 Nuevo pedido
               </Button>
             </div>
@@ -325,8 +326,8 @@ export function PurchasesPage() {
             <FormField control={supplierForm.control} name="bank_info" label="CLABE / Banco para transferencias" />
           </div>
           <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
-            <Button type="button" variant="secondary" onClick={() => setShowSupplierModal(false)}>Cancelar</Button>
-            <Button type="submit" loading={createSupplier.isPending}>Guardar proveedor</Button>
+            <Button type="button" data-tour="supplier-cancel" variant="secondary" onClick={() => setShowSupplierModal(false)}>Cancelar</Button>
+            <Button type="submit" data-tour="supplier-save" loading={createSupplier.isPending}>Guardar proveedor</Button>
           </div>
         </form>
       </Modal>
@@ -342,6 +343,7 @@ export function PurchasesPage() {
                 required
                 value={supplierId}
                 onChange={(e) => setSupplierId(e.target.value)}
+                data-tour="purchase-supplier"
                 className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
               >
                 <option value="">Selecciona proveedor...</option>
@@ -385,6 +387,7 @@ export function PurchasesPage() {
                   if (found?.cost !== undefined) setItemCost(String(found.cost));
                 }}
                 aria-label="Producto"
+                data-tour="purchase-product"
                 className="sm:col-span-6 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
               >
                 <option value="">Producto...</option>
@@ -411,7 +414,7 @@ export function PurchasesPage() {
                 aria-label="Costo unitario"
                 className="sm:col-span-2 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums"
               />
-              <Button type="button" variant="outline" onClick={handleAddOrderItem} className="sm:col-span-2">
+              <Button type="button" data-tour="purchase-add" variant="outline" onClick={handleAddOrderItem} className="sm:col-span-2">
                 Agregar
               </Button>
             </div>
@@ -443,8 +446,8 @@ export function PurchasesPage() {
           </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
-            <Button type="button" variant="secondary" onClick={() => setShowOrderModal(false)}>Cancelar</Button>
-            <Button type="submit" loading={createPurchase.isPending}>Guardar pedido</Button>
+            <Button type="button" data-tour="purchase-cancel" variant="secondary" onClick={() => setShowOrderModal(false)}>Cancelar</Button>
+            <Button type="submit" data-tour="purchase-save" loading={createPurchase.isPending}>Guardar pedido</Button>
           </div>
         </form>
       </Modal>

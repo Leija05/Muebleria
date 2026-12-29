@@ -74,6 +74,99 @@ class _InventoryPageState extends State<InventoryPage>
     _reload();
   }
 
+  Future<void> _newPurchase() async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const _NewPurchaseSheet(),
+    );
+    if (saved == true && mounted) {
+      toast(context, 'Pedido a proveedor registrado');
+      _reload();
+    }
+  }
+
+  Future<void> _newSupplier() async {
+    final name = TextEditingController();
+    final phone = TextEditingController();
+    final contact = TextEditingController();
+    final rfc = TextEditingController();
+    final category = TextEditingController();
+    final creditDays = TextEditingController(text: '0');
+    final bankInfo = TextEditingController();
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Nuevo proveedor'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: name, decoration: fieldDecoration('Nombre / razón social *')),
+                const SizedBox(height: 10),
+                TextField(controller: contact, decoration: fieldDecoration('Persona de contacto')),
+                const SizedBox(height: 10),
+                TextField(controller: phone, keyboardType: TextInputType.phone, decoration: fieldDecoration('Teléfono')),
+                const SizedBox(height: 10),
+                TextField(controller: rfc, textCapitalization: TextCapitalization.characters, decoration: fieldDecoration('RFC')),
+                const SizedBox(height: 10),
+                TextField(controller: category, decoration: fieldDecoration('Línea o giro')),
+                const SizedBox(height: 10),
+                TextField(controller: creditDays, keyboardType: TextInputType.number, decoration: fieldDecoration('Días de crédito CPP')),
+                const SizedBox(height: 10),
+                TextField(controller: bankInfo, decoration: fieldDecoration('Banco / CLABE')),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancelar')),
+            FilledButton(
+              onPressed: () {
+                if (name.text.trim().isEmpty) {
+                  toast(context, 'Escribe el nombre del proveedor', error: true);
+                  return;
+                }
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('Guardar proveedor'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+      final days = int.tryParse(creditDays.text.trim()) ?? 0;
+      if (days < 0) {
+        toast(context, 'Los días de crédito no pueden ser negativos', error: true);
+        return;
+      }
+      await Api.post('/suppliers', {
+        'name': name.text.trim(),
+        'phone': phone.text.trim(),
+        'contact': contact.text.trim(),
+        'rfc': rfc.text.trim(),
+        'category': category.text.trim(),
+        'credit_days': days,
+        'bank_info': bankInfo.text.trim(),
+      });
+      if (mounted) {
+        toast(context, 'Proveedor registrado');
+        _reload();
+      }
+    } catch (error) {
+      if (mounted) toast(context, error, error: true);
+    } finally {
+      name.dispose();
+      phone.dispose();
+      contact.dispose();
+      rfc.dispose();
+      category.dispose();
+      creditDays.dispose();
+      bankInfo.dispose();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isBodega = Session.can(['bodega']);
@@ -395,9 +488,41 @@ class _InventoryPageState extends State<InventoryPage>
         ),
       );
 
-  Widget _purchasesTab() => RefreshIndicator(
-        onRefresh: () async => _reload(),
-        child: FutureBuilder<List<Purchase>>(
+  Widget _purchasesTab() => Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: _newPurchase,
+                    icon: const Icon(Icons.add_shopping_cart_outlined, size: 18),
+                    label: const Text('Nueva compra'),
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _newSupplier,
+                    icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
+                    label: const Text('Nuevo proveedor'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 4, 18, 2),
+            child: Text(
+              'Los pedidos quedan en CPP; al recibirlos, sus piezas se suman al inventario.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () async => _reload(),
+              child: FutureBuilder<List<Purchase>>(
           future: _purchasesFuture,
           builder: (context, snap) {
             if (snap.connectionState != ConnectionState.done || !snap.hasData) {
@@ -503,6 +628,253 @@ class _InventoryPageState extends State<InventoryPage>
               ],
             );
           },
+              ),
+            ),
+          ),
+        ],
+      );
+}
+
+class _PurchaseFormCatalog {
+  final List<Product> products;
+  final List<Map<String, dynamic>> suppliers;
+
+  const _PurchaseFormCatalog(this.products, this.suppliers);
+}
+
+class _PurchaseDraftItem {
+  final Product product;
+  final int quantity;
+  final double cost;
+
+  const _PurchaseDraftItem(this.product, this.quantity, this.cost);
+}
+
+class _NewPurchaseSheet extends StatefulWidget {
+  const _NewPurchaseSheet();
+
+  @override
+  State<_NewPurchaseSheet> createState() => _NewPurchaseSheetState();
+}
+
+class _NewPurchaseSheetState extends State<_NewPurchaseSheet> {
+  late Future<_PurchaseFormCatalog> _catalogFuture;
+  final _quantity = TextEditingController(text: '1');
+  final _cost = TextEditingController();
+  final List<_PurchaseDraftItem> _items = [];
+  int? _supplierId;
+  int? _productId;
+  bool _saving = false;
+
+  Product? _findProduct(List<Product> products, int? id) {
+    for (final product in products) {
+      if (product.id == id) return product;
+    }
+    return null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _catalogFuture = _loadCatalog();
+  }
+
+  Future<_PurchaseFormCatalog> _loadCatalog() async {
+    final results = await Future.wait<List<Map<String, dynamic>>>([
+      Api.getList('/products'),
+      Api.getList('/suppliers'),
+    ]);
+    return _PurchaseFormCatalog(
+      results[0].map(Product.fromJson).toList(),
+      results[1],
+    );
+  }
+
+  @override
+  void dispose() {
+    _quantity.dispose();
+    _cost.dispose();
+    super.dispose();
+  }
+
+  void _addItem(_PurchaseFormCatalog catalog) {
+    final product = _findProduct(catalog.products, _productId);
+    final quantity = int.tryParse(_quantity.text.trim()) ?? 0;
+    final cost = double.tryParse(_cost.text.trim()) ?? -1;
+    if (product == null || quantity < 1 || cost < 0) {
+      toast(context, 'Elige un producto e indica cantidad y costo válidos', error: true);
+      return;
+    }
+    setState(() {
+      _items.add(_PurchaseDraftItem(product, quantity, cost));
+      _productId = null;
+      _quantity.text = '1';
+      _cost.clear();
+    });
+  }
+
+  Future<void> _save() async {
+    if (_supplierId == null || _items.isEmpty) {
+      toast(context, 'Selecciona un proveedor y agrega productos al pedido', error: true);
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await Api.post('/purchases', {
+        'supplier_id': _supplierId,
+        'items': _items
+            .map((item) => {
+                  'product_id': item.product.id,
+                  'qty': item.quantity,
+                  'cost': item.cost,
+                })
+            .toList(),
+      });
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (error) {
+      if (mounted) toast(context, error, error: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            14,
+            20,
+            MediaQuery.viewInsetsOf(context).bottom + 18,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .88),
+            child: FutureBuilder<_PurchaseFormCatalog>(
+              future: _catalogFuture,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const SizedBox(height: 240, child: LoadingView(message: 'Cargando proveedores y productos...'));
+                }
+                if (snapshot.hasError || !snapshot.hasData) {
+                  return SizedBox(
+                    height: 240,
+                    child: ErrorState(
+                      error: snapshot.error ?? 'No se pudo cargar el catálogo',
+                      onRetry: () => setState(() => _catalogFuture = _loadCatalog()),
+                    ),
+                  );
+                }
+                final catalog = snapshot.data!;
+                final selectedProduct = _findProduct(catalog.products, _productId);
+                return ListView(
+                  shrinkWrap: true,
+                  children: [
+                    Text('Nueva compra', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 5),
+                    Text('Selecciona proveedor, agrega muebles y guarda el pedido en CPP.', style: Theme.of(context).textTheme.bodySmall),
+                    const SizedBox(height: 16),
+                    if (catalog.suppliers.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 10),
+                        child: Text('Primero registra un proveedor desde el botón Proveedor de la pestaña Compras.'),
+                      )
+                    else
+                      DropdownButtonFormField<int>(
+                        initialValue: _supplierId,
+                        decoration: fieldDecoration('Proveedor *'),
+                        items: catalog.suppliers.map((supplier) {
+                          final id = (supplier['id'] as num?)?.toInt() ?? 0;
+                          return DropdownMenuItem<int>(
+                            value: id,
+                            child: Text('${supplier['name'] ?? 'Proveedor'}', overflow: TextOverflow.ellipsis),
+                          );
+                        }).toList(),
+                        onChanged: (value) => setState(() => _supplierId = value),
+                      ),
+                    const SizedBox(height: 12),
+                    if (catalog.products.isEmpty)
+                      const Text('No hay productos para agregar a la compra.')
+                    else ...[
+                      DropdownButtonFormField<int>(
+                        initialValue: _productId,
+                        decoration: fieldDecoration('Producto *'),
+                        items: catalog.products.map((product) => DropdownMenuItem<int>(
+                              value: product.id,
+                              child: Text('${product.sku} · ${product.name}', overflow: TextOverflow.ellipsis),
+                            )).toList(),
+                        onChanged: (value) {
+                          setState(() {
+                            _productId = value;
+                            final product = _findProduct(catalog.products, value);
+                            _cost.text = product?.cost?.toStringAsFixed(2) ?? '';
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _quantity,
+                              keyboardType: TextInputType.number,
+                              decoration: fieldDecoration('Cantidad'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: _cost,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              decoration: fieldDecoration('Costo unitario'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: () => _addItem(catalog),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Agregar al pedido'),
+                      ),
+                      if (selectedProduct != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 5),
+                          child: Text('Existencias actuales: ${selectedProduct.available}', style: Theme.of(context).textTheme.bodySmall),
+                        ),
+                    ],
+                    if (_items.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      const SectionHeader(title: 'Productos del pedido'),
+                      for (var i = 0; i < _items.length; i++)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('${_items[i].quantity} × ${_items[i].product.name}'),
+                          subtitle: Text('Costo unitario ${money(_items[i].cost)}'),
+                          trailing: IconButton(
+                            tooltip: 'Quitar producto',
+                            onPressed: () => setState(() => _items.removeAt(i)),
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          'Total: ${money(_items.fold<double>(0, (sum, item) => sum + item.quantity * item.cost))}',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      onPressed: _saving ? null : _save,
+                      icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.save_outlined),
+                      label: const Text('Guardar pedido'),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
         ),
       );
 }

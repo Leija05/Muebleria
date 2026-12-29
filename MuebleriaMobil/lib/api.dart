@@ -57,7 +57,7 @@ class Session {
     final tutorialFlag = user['tutorial_pending'];
     tutorialPending = tutorialFlag is bool
         ? tutorialFlag
-        : role == 'admin' || role == 'repartidor';
+        : role == 'admin' || role == 'vendedor' || role == 'repartidor';
     await p.setString('token', token ?? '');
     await p.setString('role', role);
     await p.setString('name', name);

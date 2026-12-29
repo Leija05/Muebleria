@@ -167,15 +167,18 @@ class _CollectionsPageState extends State<CollectionsPage>
         toast(context, 'Ingresa un monto válido', error: true);
         return;
       }
-      await Api.post('/pending-payments/${p.id}/capture', {
+      final result = await Api.post('/pending-payments/${p.id}/capture', {
         'amount': value,
         'method': method,
       });
       if (mounted) {
+        final reconciled = result['reconciled'] == true;
         await showActionSuccess(
           context,
-          title: '¡Pago confirmado!',
-          detail: 'Venta #${p.saleId} · $method',
+          title: reconciled ? 'Pago conciliado' : '¡Pago confirmado!',
+          detail: reconciled
+              ? 'La venta #${p.saleId} ya estaba liquidada; no se duplicó el cargo.'
+              : 'Venta #${p.saleId} · $method',
           amount: money(value),
           icon: Icons.payments_rounded,
         );

@@ -3,6 +3,7 @@ import { col, tx, insert, nextId, find, byId, lookup, out } from '../db.js';
 import { h, allow, fail, num, opt, oneOf, method, date, cents, money, total, like, today, addDays } from '../util.js';
 import { moveStock } from './catalog.js';
 import { notifyAdmins } from '../notifications.js';
+import { assertActiveTutorialSession } from '../tutorialSessions.js';
 
 const r = Router();
 const MAX_DISCOUNT_SELLER = 0.10;
@@ -54,10 +55,13 @@ r.get('/quotes', allow('vendedor'), h(async () => {
 r.post('/quotes', allow('vendedor'), h(async (req) => {
   const customer = await byId('customers', req.body.customer_id);
   if (!customer) fail('Cliente no encontrado');
+  const training = customer.tutorial_session_id
+    ? await assertActiveTutorialSession(customer.tutorial_session_id, req.user.id)
+    : null;
   const items = await priceItems(req.body.items);
   return insert('quotes', { customer_id: customer.id, seller_id: req.user.id, items,
     total_cash: money(sum(items, 'price_cash')), total_credit: money(sum(items, 'price_credit')),
-    valid_until: addDays(today(), 15), created_at: new Date() });
+    valid_until: addDays(today(), 15), ...(training ? { tutorial_session_id: training.id } : {}), created_at: new Date() });
 }));
 
 r.get('/sales', allow('vendedor', 'cobrador', 'bodega'), h(async (req) => {
@@ -98,6 +102,9 @@ r.post('/sales', allow('vendedor'), h((req) => tx(async (session) => {
   const customer = out(await col('customers').findOneAndUpdate({ _id: Number(b.customer_id) },
     { $set: { last_sale_at: new Date() } }, { session }));
   if (!customer) fail('Cliente no encontrado');
+  const training = customer.tutorial_session_id
+    ? await assertActiveTutorialSession(customer.tutorial_session_id, req.user.id, session)
+    : null;
   const items = await priceItems(b.items, session);
   const priceField = type === 'contado' ? 'price_cash' : 'price_credit';
   const subtotal = sum(items, priceField);
@@ -140,7 +147,7 @@ r.post('/sales', allow('vendedor'), h((req) => tx(async (session) => {
     cash_price: money(sum(items, 'price_cash')), subtotal: money(subtotal), discount: money(discount), total: money(saleTotal),
     down_payment: money(down), frequency, num_payments: numPayments,
     commission: money(Math.round(saleTotal * (req.user.commission_pct || 0) / 100)),
-    notes: opt(b.notes), day, created_at: new Date() }, session);
+    notes: opt(b.notes), ...(training ? { tutorial_session_id: training.id } : {}), day, created_at: new Date() }, session);
   if (down > 0) {
     const paymentMethod = method(b.method);
     await insert('payments', { sale_id: sale.id, amount: money(down), method: paymentMethod,
@@ -151,7 +158,7 @@ r.post('/sales', allow('vendedor'), h((req) => tx(async (session) => {
       title: type === 'contado' ? 'Pago de contado registrado' : 'Enganche de crédito recibido',
       message: `${customer.name} · Venta #${sale.id} a ${type} · ${money(down)} por ${paymentMethod} · ${req.user.name}`,
       href: `/ventas/${sale.id}`,
-      data: { sale_id: sale.id, sale_type: type, amount: money(down), method: paymentMethod, concept: type === 'contado' ? 'pago de contado' : 'enganche' },
+      data: { sale_id: sale.id, sale_type: type, amount: money(down), method: paymentMethod, concept: type === 'contado' ? 'pago de contado' : 'enganche', ...(training ? { tutorial_session_id: training.id } : {}) },
     });
   }
   return { id: sale.id };
@@ -178,7 +185,7 @@ export async function addPayment(session, saleId, value, how, userId) {
     title: sale.type === 'credito' ? 'Abono a crédito recibido' : 'Pago de contado registrado',
     message: `${customer?.name ?? 'Cliente'} · Venta #${sale.id} a ${sale.type} · ${money(amount)} por ${paymentMethod} · ${actor?.name ?? 'Usuario'}`,
     href: `/ventas/${sale.id}`,
-    data: { sale_id: sale.id, sale_type: sale.type, amount: money(amount), method: paymentMethod, concept: 'abono' },
+    data: { sale_id: sale.id, sale_type: sale.type, amount: money(amount), method: paymentMethod, concept: 'abono', ...(sale.tutorial_session_id ? { tutorial_session_id: sale.tutorial_session_id } : {}) },
   });
   return { id: p.id, balance: money(balance - amount) };
 }

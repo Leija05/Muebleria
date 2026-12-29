@@ -28,6 +28,13 @@ class _TabItem {
   });
 }
 
+class _GuideStep {
+  final String label;
+  final String description;
+
+  const _GuideStep(this.label, this.description);
+}
+
 class Home extends StatefulWidget {
   const Home({super.key});
 
@@ -40,6 +47,49 @@ class _HomeState extends State<Home> {
   Future<AlertsData>? _alertsFuture;
   Timer? _alertsTimer;
   bool _tutorialShown = false;
+  bool _interactiveGuide = false;
+  int _guideStep = 0;
+
+  List<_GuideStep> get _guideSteps {
+    switch (Session.role) {
+      case 'admin':
+        return const [
+          _GuideStep('Inicio', 'Revisa el resumen general y vuelve aquí para tener una vista rápida del negocio.'),
+          _GuideStep('Ventas', 'Consulta folios, pagos, saldos y productos de las operaciones.'),
+          _GuideStep('Inventario', 'En Productos revisa existencias; en Compras usa Nueva compra para pedir muebles y Nuevo proveedor para registrar a quien los surte.'),
+          _GuideStep('Entregas', 'Sigue pedidos, rutas, firmas y comprobantes de recepción.'),
+          _GuideStep('IA 3D', 'Abre el estudio para trabajar con fotos y modelos de muebles.'),
+          _GuideStep('Cuenta', 'Administra tus datos y preferencias de la aplicación.'),
+        ];
+      case 'vendedor':
+        return const [
+          _GuideStep('Ventas', 'Busca ventas, abre folios y consulta pagos y saldos.'),
+          _GuideStep('Inventario', 'Confirma existencias antes de armar un pedido.'),
+          _GuideStep('Entregas', 'Sigue el avance de los pedidos asociados a tus ventas.'),
+          _GuideStep('IA 3D', 'Abre el estudio para revisar las herramientas de fotos y modelos.'),
+          _GuideStep('Cuenta', 'Administra tus datos y preferencias de la aplicación.'),
+        ];
+      case 'repartidor':
+        return const [
+          _GuideStep('Entregas', 'Revisa el domicilio, inicia la ruta y confirma quién recibió el pedido.'),
+          _GuideStep('Cuenta', 'Administra tus datos y preferencias de la aplicación.'),
+        ];
+      case 'cobrador':
+        return const [
+          _GuideStep('Cobranza', 'Registra abonos y concilia los pagos que reporta el reparto.'),
+          _GuideStep('Ventas', 'Abre folios para revisar el saldo y los pagos aplicados.'),
+          _GuideStep('IA 3D', 'Consulta las herramientas de fotos y modelos de muebles.'),
+          _GuideStep('Cuenta', 'Administra tus datos y preferencias de la aplicación.'),
+        ];
+      default:
+        return const [
+          _GuideStep('Inventario', 'Consulta existencias y movimientos de muebles.'),
+          _GuideStep('Entregas', 'Revisa el avance de los pedidos y sus comprobantes.'),
+          _GuideStep('IA 3D', 'Consulta las herramientas de fotos y modelos de muebles.'),
+          _GuideStep('Cuenta', 'Administra tus datos y preferencias de la aplicación.'),
+        ];
+    }
+  }
 
   static const _aiTab = _TabItem(
     label: 'IA 3D',
@@ -173,8 +223,20 @@ class _HomeState extends State<Home> {
   Future<void> _showFirstRunTutorial() async {
     if (!mounted || _tutorialShown || !Session.tutorialPending) return;
     _tutorialShown = true;
-    final finished = await showFirstRunTutorial(context, isDriver: Session.role == 'repartidor');
-    if (!finished || !mounted) return;
+    final choice = await showFirstRunTutorial(context, role: Session.role);
+    if (!mounted || choice == null) return;
+    if (choice == FirstRunTutorialChoice.fullGuide) {
+      setState(() {
+        _interactiveGuide = true;
+        _guideStep = 0;
+      });
+      return;
+    }
+    await _completeTutorial();
+  }
+
+  Future<void> _completeTutorial() async {
+    if (mounted) setState(() => _interactiveGuide = false);
     try {
       await Api.post('/tutorial/complete', {});
       await Session.completeTutorialLocally();
@@ -418,6 +480,13 @@ class _HomeState extends State<Home> {
       ),
       body: Column(
         children: [
+          if (_interactiveGuide && _guideStep < _guideSteps.length)
+            _InteractiveGuideCard(
+              step: _guideSteps[_guideStep],
+              index: _guideStep,
+              total: _guideSteps.length,
+              onExit: _completeTutorial,
+            ),
           Expanded(
             child: _TabTransition(
               tabIndex: selected,
@@ -447,19 +516,124 @@ class _HomeState extends State<Home> {
         child: NavigationBar(
           selectedIndex: selected,
           onDestinationSelected: (i) {
+            if (_interactiveGuide && _guideStep < _guideSteps.length) {
+              final expected = _guideSteps[_guideStep];
+              if (tabs[i].label != expected.label) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Para continuar, toca ${expected.label} en la barra inferior.')),
+                );
+                return;
+              }
+              final finished = _guideStep + 1 >= _guideSteps.length;
+              setState(() {
+                _index = i;
+                _guideStep++;
+                if (finished) _interactiveGuide = false;
+              });
+              if (finished) unawaited(_completeTutorial());
+              if (i == 0) _refreshAlerts();
+              return;
+            }
             setState(() => _index = i);
             if (i == 0) _refreshAlerts();
           },
           destinations: [
             for (final tab in tabs)
               NavigationDestination(
-                icon: Icon(tab.icon),
+                icon: _interactiveGuide && _guideStep < _guideSteps.length && _guideSteps[_guideStep].label == tab.label
+                    ? _GuideTargetIcon(icon: tab.icon)
+                    : Icon(tab.icon),
                 selectedIcon: Icon(tab.selectedIcon),
                 label: tab.label,
               ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _InteractiveGuideCard extends StatelessWidget {
+  final _GuideStep step;
+  final int index;
+  final int total;
+  final Future<void> Function() onExit;
+
+  const _InteractiveGuideCard({
+    required this.step,
+    required this.index,
+    required this.total,
+    required this.onExit,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+      color: scheme.primaryContainer.withValues(alpha: .72),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'GUÍA COMPLETA · ${index + 1}/$total',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: scheme.onPrimaryContainer,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: .8,
+                        ),
+                  ),
+                ),
+                TextButton(onPressed: onExit, child: const Text('Salir')),
+              ],
+            ),
+            Text(step.label, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 3),
+            Text(step.description, style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 9),
+            Row(
+              children: [
+                Icon(Icons.touch_app_outlined, size: 17, color: scheme.primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Toca “${step.label}” en la barra inferior para continuar.',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: (index + 1) / total, minHeight: 4),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GuideTargetIcon extends StatelessWidget {
+  final IconData icon;
+
+  const _GuideTargetIcon({required this.icon});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        border: Border.all(color: scheme.primary, width: 2),
+        borderRadius: BorderRadius.circular(12),
+        color: scheme.primaryContainer,
+      ),
+      child: Icon(icon, color: scheme.onPrimaryContainer),
     );
   }
 }

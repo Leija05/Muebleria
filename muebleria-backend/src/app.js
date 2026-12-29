@@ -36,7 +36,7 @@ app.post('/api/login', h(async (req) => {
       id: u.id,
       name: u.name,
       role: u.role,
-      tutorial_pending: u.tutorial_pending ?? ['admin', 'repartidor'].includes(u.role),
+      tutorial_pending: u.tutorial_pending ?? ['admin', 'vendedor', 'repartidor'].includes(u.role),
     },
   };
 }));

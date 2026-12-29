@@ -58,12 +58,14 @@ export function CollectionsPage() {
   const handleCaptureSubmit = captureForm.handleSubmit(async (values) => {
     if (!capturing) return;
     try {
-      await capturePayment.mutateAsync({
+      const result = await capturePayment.mutateAsync({
         id: capturing.id,
         amount: Number(values.amount),
         method: values.method,
       });
-      setCelebration({ title: '¡Pago aplicado!', detail: `Venta #${formatFolio(capturing.sale_id)} · ${values.method}`, amount: mxn(Number(values.amount)) });
+      setCelebration(result.reconciled
+        ? { title: 'Pago conciliado', detail: `La venta #${formatFolio(capturing.sale_id)} ya estaba liquidada; no se agregó otro cargo.`, amount: mxn(Number(values.amount)) }
+        : { title: '¡Pago aplicado!', detail: `Venta #${formatFolio(capturing.sale_id)} · ${values.method}`, amount: mxn(Number(values.amount)) });
       setCapturing(null);
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo capturar el pago');

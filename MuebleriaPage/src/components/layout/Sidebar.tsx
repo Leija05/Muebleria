@@ -57,6 +57,18 @@ const NAV_ITEMS: NavItem[] = [
   { path: '/configuracion', label: 'Configuración', icon: <Sliders className="h-4 w-4" />, section: 'Administración' },
 ];
 
+const TOUR_TARGETS: Record<string, string> = {
+  '/inicio': 'nav-home',
+  '/nueva-venta': 'nav-new-sale',
+  '/ventas': 'nav-sales',
+  '/clientes': 'nav-customers',
+  '/productos': 'nav-products',
+  '/compras': 'nav-purchases',
+  '/entregas': 'nav-deliveries',
+  '/cobranza': 'nav-collections',
+  '/usuarios': 'nav-users',
+};
+
 interface SidebarProps {
   mobileOpen: boolean;
   onMobileClose: () => void;
@@ -175,6 +187,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
                 <NavLink
                   key={item.path}
                   to={item.path}
+                  data-tour={TOUR_TARGETS[item.path]}
                   className={({ isActive }) =>
                     cn(
                       'group flex min-h-11 items-center gap-3 px-3 rounded-xl text-[13px] font-medium transition-all',

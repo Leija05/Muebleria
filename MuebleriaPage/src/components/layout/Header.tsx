@@ -123,6 +123,7 @@ export function Header({ onMenuClick, onOpenCommandPalette, breadcrumbs }: Heade
               variant="ghost"
               size="sm"
               onClick={onMenuClick}
+              data-tour="menu-toggle"
               aria-label="Abrir menú de navegación"
               className="lg:hidden px-2"
             >
@@ -170,6 +171,7 @@ export function Header({ onMenuClick, onOpenCommandPalette, breadcrumbs }: Heade
                   size="sm"
                   aria-label="Alertas y notificaciones"
                   aria-expanded={isOpen}
+                  data-tour="alerts"
                   className="relative px-2"
                 >
                   <Bell className="h-4 w-4" />

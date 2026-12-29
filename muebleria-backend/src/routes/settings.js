@@ -2,10 +2,17 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { col, find, insert, out } from '../db.js';
 import { allow, fail, h, num, opt } from '../util.js';
+import { cleanupTutorialSession, startTutorialSession } from '../tutorialSessions.js';
 import { geocodeAddress, parseCoords } from './geo.js';
 import { DEMO_CUSTOMERS, DEMO_PRODUCTS } from '../demoData.js';
 
 const r = Router();
+
+r.post('/tutorial/session/start', allow('admin', 'vendedor'), h(async (req) =>
+  startTutorialSession(req.user.id)));
+
+r.post('/tutorial/session/cleanup', allow(), h(async (req) =>
+  cleanupTutorialSession(req.body?.session_id, req.user.id)));
 
 r.post('/tutorial/complete', allow('repartidor', 'vendedor', 'cobrador', 'bodega'), h(async (req) => {
   await col('users').updateOne(

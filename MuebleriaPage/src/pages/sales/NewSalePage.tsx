@@ -145,6 +145,10 @@ export function NewSalePage() {
   );
 
   const isCredit = saleType === 'credito';
+  const selectedProduct = products.find((product) => String(product.id) === selectedProductId);
+  const selectedUnitPrice = selectedProduct
+    ? (isCredit ? selectedProduct.price_credit : selectedProduct.price_cash)
+    : 0;
   const subtotal = isCredit ? creditSubtotal : cashSubtotal;
   const discountNum = Math.max(0, Number(discount || 0));
   const maxSellerDiscount = subtotal * 0.1;
@@ -301,20 +305,21 @@ export function NewSalePage() {
               }
             />
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-12 gap-2.5">
                 <input
                   type="search"
                   value={productQuery}
                   onChange={(e) => setProductQuery(e.target.value)}
                   placeholder="Filtrar catálogo por clave o nombre..."
-                  className="md:col-span-4 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  className="min-w-0 sm:col-span-1 2xl:col-span-4 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
                 />
                 <select
                   value={selectedProductId}
                   onChange={(e) => setSelectedProductId(e.target.value)}
                   disabled={loadingProducts}
                   aria-label="Seleccionar producto"
-                  className="md:col-span-5 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  data-tour="sale-product"
+                  className="min-w-0 sm:col-span-2 2xl:col-span-5 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
                 >
                   <option value="">{loadingProducts ? 'Cargando catálogo...' : 'Seleccionar producto...'}</option>
                   {filteredProducts.map((p) => (
@@ -323,20 +328,35 @@ export function NewSalePage() {
                     </option>
                   ))}
                 </select>
-                <div className="md:col-span-3 flex gap-2">
+                <div className="min-w-0 sm:col-span-2 2xl:col-span-3 flex gap-2">
                   <input
                     type="number"
                     min={1}
                     value={selectedQty}
                     onChange={(e) => setSelectedQty(Math.max(1, Number(e.target.value) || 1))}
                     aria-label="Cantidad"
-                    className="w-20 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-primary-500"
+                    className="w-20 shrink-0 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-primary-500"
                   />
-                  <Button type="button" onClick={handleAddProduct} leftIcon={<Plus className="h-4 w-4" />} className="flex-1">
+                  <Button type="button" data-tour="sale-add" onClick={handleAddProduct} leftIcon={<Plus className="h-4 w-4" />} className="flex-1">
                     Agregar
                   </Button>
                 </div>
               </div>
+
+              {selectedProduct && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary-200 bg-primary-50/70 px-4 py-3 dark:border-primary-900/60 dark:bg-primary-950/30">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">{selectedProduct.name}</p>
+                    <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                      {selectedProduct.sku} · {isCredit ? 'Precio a crédito' : 'Precio de contado'} · {selectedProduct.available} disponibles
+                    </p>
+                  </div>
+                  <div className="text-right tabular-nums">
+                    <p className="text-lg font-bold text-primary-700 dark:text-primary-300">{mxn(selectedUnitPrice * selectedQty)}</p>
+                    <p className="text-xs text-neutral-500">{mxn(selectedUnitPrice)} por pieza · {selectedQty} {selectedQty === 1 ? 'pieza' : 'piezas'}</p>
+                  </div>
+                </div>
+              )}
 
               {cart.length === 0 ? (
                 <div className="border border-dashed border-neutral-300 dark:border-neutral-700 rounded-xl">
@@ -449,6 +469,7 @@ export function NewSalePage() {
                   value={customerId}
                   onChange={(e) => setCustomerId(e.target.value)}
                   disabled={loadingCustomers}
+                  data-tour="sale-customer"
                   className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
                 >
                   <option value="">{loadingCustomers ? 'Cargando clientes...' : 'Selecciona un cliente...'}</option>
@@ -488,6 +509,7 @@ export function NewSalePage() {
                 <div className="grid grid-cols-2 gap-3">
                   <button
                     type="button"
+                    data-tour="sale-cash"
                     onClick={() => setSaleType('contado')}
                     className={cn(
                       'flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all',
@@ -505,6 +527,7 @@ export function NewSalePage() {
 
                   <button
                     type="button"
+                    data-tour="sale-credit"
                     onClick={() => setSaleType('credito')}
                     className={cn(
                       'flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all',
@@ -537,6 +560,7 @@ export function NewSalePage() {
                     id="sale-method"
                     value={method}
                     onChange={(e) => setMethod(e.target.value as PaymentMethod)}
+                    data-tour="sale-method"
                     className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
                   >
                     {PAYMENT_METHODS.map((m) => (
@@ -635,6 +659,7 @@ export function NewSalePage() {
                         id="sale-frequency"
                         value={frequency}
                         onChange={(e) => setFrequency(e.target.value as Frequency)}
+                        data-tour="sale-frequency"
                         className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
                       >
                         {FREQUENCIES.map((f) => (
@@ -741,6 +766,7 @@ export function NewSalePage() {
             <div className="mt-6 space-y-2.5">
               <Button
                 type="button"
+                data-tour="sale-register"
                 fullWidth
                 size="lg"
                 leftIcon={<CheckCircle2 className="h-4 w-4" />}
@@ -758,6 +784,7 @@ export function NewSalePage() {
               </Button>
               <Button
                 type="button"
+                data-tour="sale-quote"
                 variant="outline"
                 fullWidth
                 leftIcon={<FileText className="h-4 w-4" />}

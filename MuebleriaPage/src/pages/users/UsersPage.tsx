@@ -38,6 +38,7 @@ const ROLE_LABELS: Record<Role, string> = {
 
 const CREATABLE_ROLES = [
   { value: 'admin', label: 'Administrador' },
+  { value: 'vendedor', label: 'Vendedor' },
   { value: 'repartidor', label: 'Repartidor' },
 ] as const;
 
@@ -45,7 +46,7 @@ interface CreateUserValues {
   username: string;
   name: string;
   password: string;
-  role: 'admin' | 'repartidor';
+  role: 'admin' | 'vendedor' | 'repartidor';
 }
 
 export function UsersPage() {
@@ -56,10 +57,10 @@ export function UsersPage() {
 
   const [search, setSearch] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [previewRole, setPreviewRole] = useState<'admin' | 'repartidor' | null>(null);
+  const [previewRole, setPreviewRole] = useState<'admin' | 'vendedor' | 'repartidor' | null>(null);
 
   const form = useForm<CreateUserValues>({
-    defaultValues: { role: 'repartidor' },
+    defaultValues: { role: 'vendedor' },
   });
 
   const filtered = users.filter((u) => {
@@ -78,7 +79,7 @@ export function UsersPage() {
         commission_pct: 0,
       });
       toastHelpers.success(`Usuario "${values.username}" creado. Revisa su guía de capacitación.`);
-      form.reset({ role: 'repartidor' });
+      form.reset({ role: 'vendedor' });
       setShowCreateModal(false);
       setPreviewRole(values.role);
     } catch (err) {
@@ -171,7 +172,7 @@ export function UsersPage() {
       <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title="Crear nuevo usuario" size="md">
         <form onSubmit={(e) => void handleCreate(e)} className="space-y-4">
           <p className="rounded-xl border border-primary-200 bg-primary-50 px-3 py-2 text-xs text-primary-900 dark:border-primary-900 dark:bg-primary-950/40 dark:text-primary-200">
-            Puedes crear una cuenta de administrador o repartidor. Al guardar verás la guía de ese puesto; la cuenta también la verá al iniciar sesión.
+            Crea cuentas de administrador, vendedor o repartidor. El administrador también puede registrar ventas; cada cuenta nueva recibirá su guía al iniciar sesión.
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField name="username" label="Usuario" control={form.control} required />

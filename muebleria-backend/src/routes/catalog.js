@@ -2,6 +2,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { col, tx, insert, find, byId, out, lookup } from '../db.js';
 import { h, allow, fail, num, text, opt, oneOf, method, date, like, today, cents, money } from '../util.js';
+import { assertActiveTutorialSession } from '../tutorialSessions.js';
 
 const r = Router();
 const update = async (name, id, set) => {
@@ -12,7 +13,7 @@ const update = async (name, id, set) => {
 
 // ---------- Usuarios ----------
 export const ROLES = ['admin', 'vendedor', 'cobrador', 'repartidor', 'bodega'];
-const NEW_USER_ROLES = ['admin', 'repartidor'];
+const NEW_USER_ROLES = ['admin', 'vendedor', 'repartidor'];
 r.get('/users', allow('vendedor', 'bodega'), h(async () =>
   (await find('users', {}, { sort: { name: 1 } })).map(({ password_hash, ...u }) => u)));
 r.post('/users', allow(), h(async (req) => {
@@ -128,12 +129,13 @@ r.post('/products', allow(), h((req) => insert('products', { ...productFields(re
 r.put('/products/:id', allow(), h((req) => update('products', req.params.id, productFields(req.body))));
 
 /** Cambia la existencia (nunca queda negativa) y deja registro del movimiento. */
-export async function moveStock(productId, qty, reason, ref, userId, session, set = {}) {
+export async function moveStock(productId, qty, reason, ref, userId, session, set = {}, metadata = {}) {
   const filter = { _id: Number(productId), ...(qty < 0 ? { stock: { $gte: -qty } } : {}) };
   const change = { $inc: { stock: qty }, ...(Object.keys(set).length ? { $set: set } : {}) };
   const p = await col('products').findOneAndUpdate(filter, change, { returnDocument: 'after', session });
   if (!p) fail('No hay existencia suficiente. Revisa el inventario.');
-  await insert('movements', { product_id: p._id, qty, reason, ref, user_id: userId, created_at: new Date() }, session);
+  await insert('movements', { product_id: p._id, qty, reason, ref, user_id: userId,
+    ...(metadata.tutorial_session_id ? { tutorial_session_id: metadata.tutorial_session_id } : {}), created_at: new Date() }, session);
   return { stock: p.stock };
 }
 r.post('/products/:id/adjust', allow('bodega'), h((req) => tx((s) => moveStock(req.params.id,
@@ -148,15 +150,21 @@ r.get('/movements', allow('bodega'), h(async () => {
 
 // ---------- Proveedores y compras (CPP) ----------
 r.get('/suppliers', allow('bodega'), h(() => find('suppliers', {}, { sort: { name: 1 } })));
-r.post('/suppliers', allow(), h((req) => insert('suppliers', {
-  name: text(req.body.name, 'nombre'),
-  phone: opt(req.body.phone),
-  contact: opt(req.body.contact),
-  rfc: opt(req.body.rfc) ? opt(req.body.rfc).toUpperCase() : null,
-  credit_days: req.body.credit_days !== undefined && req.body.credit_days !== '' ? num(req.body.credit_days, 'días de crédito', { min: 0, int: true }) : 0,
-  category: opt(req.body.category),
-  bank_info: opt(req.body.bank_info),
-})));
+r.post('/suppliers', allow(), h(async (req) => {
+  const training = req.body.tutorial_session_id
+    ? await assertActiveTutorialSession(req.body.tutorial_session_id, req.user.id)
+    : null;
+  return insert('suppliers', {
+    name: text(req.body.name, 'nombre'),
+    phone: opt(req.body.phone),
+    contact: opt(req.body.contact),
+    rfc: opt(req.body.rfc) ? opt(req.body.rfc).toUpperCase() : null,
+    credit_days: req.body.credit_days !== undefined && req.body.credit_days !== '' ? num(req.body.credit_days, 'días de crédito', { min: 0, int: true }) : 0,
+    category: opt(req.body.category),
+    bank_info: opt(req.body.bank_info),
+    ...(training ? { tutorial_session_id: training.id } : {}),
+  });
+}));
 r.get('/purchases', allow('bodega'), h(async () => {
   const rows = await find('purchases', {}, { sort: { _id: -1 }, limit: 200 });
   const suppliers = await lookup('suppliers', rows.map((x) => x.supplier_id));
@@ -167,8 +175,12 @@ r.get('/purchases', allow('bodega'), h(async () => {
   });
 }));
 r.post('/purchases', allow(), h(async (req) => {
+  const training = req.body.tutorial_session_id
+    ? await assertActiveTutorialSession(req.body.tutorial_session_id, req.user.id)
+    : null;
   const supplier = await byId('suppliers', req.body.supplier_id);
   if (!supplier) fail('Elige un proveedor');
+  if (training && supplier.tutorial_session_id !== training.id) fail('Usa el proveedor temporal de esta guía');
   if (!Array.isArray(req.body.items) || !req.body.items.length) fail('Agrega al menos un producto');
   const items = [];
   for (const i of req.body.items) {
@@ -190,6 +202,7 @@ r.post('/purchases', allow(), h(async (req) => {
     notes: opt(req.body.notes),
     due_date: due,
     payment_history: [],
+    ...(training ? { tutorial_session_id: training.id } : {}),
     expected_date: req.body.expected_date ? date(req.body.expected_date, 'llegada') : null,
     total: money(items.reduce((t, i) => t + cents(i.cost) * i.qty, 0)),
     created_at: new Date(),
@@ -199,7 +212,8 @@ r.post('/purchases/:id/receive', allow('bodega'), h((req) => tx(async (session) 
   const c = await col('purchases').findOneAndUpdate({ _id: Number(req.params.id), status: 'pedida' },
     { $set: { status: 'recibida' } }, { session });
   if (!c) fail('La compra no está pendiente de recibir');
-  for (const i of c.items) await moveStock(i.product_id, i.qty, 'compra', `Compra ${c._id}`, req.user.id, session, { cost: i.cost });
+  for (const i of c.items) await moveStock(i.product_id, i.qty, 'compra', `Compra ${c._id}`, req.user.id, session,
+    { cost: i.cost }, c.tutorial_session_id ? { tutorial_session_id: c.tutorial_session_id } : {});
 })));
 r.post('/purchases/:id/pay', allow(), h((req) => tx(async (session) => {
   const amount = num(req.body.amount, 'monto', { min: 0.01 });
@@ -207,11 +221,13 @@ r.post('/purchases/:id/pay', allow(), h((req) => tx(async (session) => {
   const reference = opt(req.body.reference);
   const c = await byId('purchases', req.params.id, session);
   if (!c || cents(c.paid) + cents(amount) > cents(c.total)) fail('El pago excede lo que se debe');
+  if (c.tutorial_session_id) await assertActiveTutorialSession(c.tutorial_session_id, req.user.id, session);
   await col('purchases').updateOne(
     { _id: c.id },
     {
       $set: { paid: money(cents(c.paid) + cents(amount)) },
-      $push: { payment_history: { amount, method: how, reference, day: today(), user_id: req.user.id, created_at: new Date() } },
+      $push: { payment_history: { amount, method: how, reference, day: today(), user_id: req.user.id,
+        ...(c.tutorial_session_id ? { tutorial_session_id: c.tutorial_session_id } : {}), created_at: new Date() } },
     },
     { session }
   );
@@ -222,6 +238,7 @@ r.post('/purchases/:id/pay', allow(), h((req) => tx(async (session) => {
     method: how,
     user_id: req.user.id,
     day: today(),
+    ...(c.tutorial_session_id ? { tutorial_session_id: c.tutorial_session_id } : {}),
     created_at: new Date(),
   }, session);
 })));

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+enum FirstRunTutorialChoice { completed, fullGuide }
+
 class _TutorialStep {
   final String title;
   final String description;
@@ -9,10 +11,12 @@ class _TutorialStep {
   const _TutorialStep(this.title, this.description, this.points, this.icon);
 }
 
-Future<bool> showFirstRunTutorial(
+Future<FirstRunTutorialChoice?> showFirstRunTutorial(
   BuildContext context, {
-  required bool isDriver,
+  required String role,
 }) async {
+  final isDriver = role == 'repartidor';
+  final isSeller = role == 'vendedor';
   final steps = isDriver
       ? const [
           _TutorialStep(
@@ -30,38 +34,59 @@ Future<bool> showFirstRunTutorial(
           _TutorialStep(
             'Cobros y evidencia',
             'Si recibes dinero en domicilio, repórtalo para que la oficina pueda conciliarlo.',
-            ['Indica el monto y la forma de pago.', 'La administración recibirá el aviso junto con la entrega confirmada.'],
+            ['Indica el monto y la forma de pago.', 'La administración recibe el aviso junto con la entrega confirmada.'],
             Icons.payments_outlined,
           ),
         ]
-      : const [
-          _TutorialStep(
-            'Inicio y avisos',
-            'El inicio resume la operación y muestra los cambios importantes del negocio.',
-            ['Revisa ventas, saldos y entregas pendientes.', 'Las notificaciones informan de entregas y pagos nuevos.'],
-            Icons.space_dashboard_outlined,
-          ),
-          _TutorialStep(
-            'Ventas y cobranza',
-            'Consulta ventas de contado y crédito, sus pagos y el saldo de cada cliente.',
-            ['Abre una venta para ver sus abonos y entregas.', 'Revisa en Cobranza los pagos reportados desde domicilio.'],
-            Icons.account_balance_wallet_outlined,
-          ),
-          _TutorialStep(
-            'Entregas e inventario',
-            'Sigue los pedidos, consulta existencias y revisa las compras de muebles.',
-            ['En Entregas verás rutas, firmas y evidencia.', 'Inventario muestra existencias y movimientos.'],
-            Icons.inventory_2_outlined,
-          ),
-          _TutorialStep(
-            'Usuarios y reportes',
-            'Administra el acceso del equipo y consulta la actividad general.',
-            ['Las cuentas nuevas son de administrador o repartidor.', 'Reportes y el asistente ayudan con consultas del negocio.'],
-            Icons.manage_accounts_outlined,
-          ),
-        ];
+      : isSeller
+          ? const [
+              _TutorialStep(
+                'Nueva venta',
+                'Busca muebles en el catálogo y revisa el precio antes de agregarlos al pedido.',
+                ['Elige contado o crédito para ver el precio correcto.', 'Confirma cantidades y cliente antes de registrar.'],
+                Icons.add_shopping_cart_outlined,
+              ),
+              _TutorialStep(
+                'Ventas y clientes',
+                'Consulta folios, productos y datos de compradores desde los módulos de ventas y clientes.',
+                ['Abre una venta para revisar sus pagos y entregas.', 'Usa la búsqueda para localizar un cliente.'],
+                Icons.receipt_long_outlined,
+              ),
+              _TutorialStep(
+                'Entregas y alertas',
+                'Sigue el avance de los pedidos y revisa los avisos nuevos.',
+                ['En Entregas puedes consultar el estado del pedido.', 'La campana muestra alertas disponibles.'],
+                Icons.local_shipping_outlined,
+              ),
+            ]
+          : const [
+              _TutorialStep(
+                'Inicio y avisos',
+                'El inicio resume la operación y muestra los cambios importantes del negocio.',
+                ['Revisa ventas, saldos y entregas pendientes.', 'Las notificaciones informan de entregas y pagos nuevos.'],
+                Icons.space_dashboard_outlined,
+              ),
+              _TutorialStep(
+                'Ventas',
+                'Consulta operaciones de contado y crédito, sus pagos y el saldo de cada cliente.',
+                ['Abre un folio para ver productos, pagos y entregas.', 'Como administrador también puedes registrar ventas.'],
+                Icons.account_balance_wallet_outlined,
+              ),
+              _TutorialStep(
+                'Inventario y entregas',
+            'Sigue pedidos y revisa existencias, compras y proveedores.',
+            ['En Entregas verás rutas, firmas y evidencia.', 'En Inventario > Compras puedes usar Nueva compra y Nuevo proveedor.'],
+                Icons.inventory_2_outlined,
+              ),
+              _TutorialStep(
+                'Equipo y reportes',
+                'Administra accesos y consulta la actividad general del negocio.',
+                ['Crea cuentas de administrador, vendedor o repartidor.', 'Reportes ayudan a revisar el desempeño.'],
+                Icons.manage_accounts_outlined,
+              ),
+            ];
 
-  final result = await showDialog<bool>(
+  return showDialog<FirstRunTutorialChoice>(
     context: context,
     barrierDismissible: false,
     builder: (dialogContext) {
@@ -84,7 +109,7 @@ Future<bool> showFirstRunTutorial(
                       children: [
                         Expanded(
                           child: Text(
-                            isDriver ? 'Guía del repartidor' : 'Guía del administrador',
+                            isDriver ? 'Guía del repartidor' : isSeller ? 'Guía del vendedor' : 'Guía del administrador',
                             style: Theme.of(context).textTheme.labelLarge?.copyWith(
                                   color: Theme.of(context).colorScheme.primary,
                                   fontWeight: FontWeight.w800,
@@ -137,11 +162,20 @@ Future<bool> showFirstRunTutorial(
                         ],
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => Navigator.of(dialogContext).pop(FirstRunTutorialChoice.fullGuide),
+                        icon: const Icon(Icons.touch_app_outlined, size: 18),
+                        label: const Text('Ver guía completa interactiva'),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
                     Row(
                       children: [
                         TextButton(
-                          onPressed: () => Navigator.of(dialogContext).pop(true),
+                          onPressed: () => Navigator.of(dialogContext).pop(FirstRunTutorialChoice.completed),
                           child: const Text('Omitir'),
                         ),
                         const Spacer(),
@@ -155,7 +189,7 @@ Future<bool> showFirstRunTutorial(
                         FilledButton.icon(
                           onPressed: () {
                             if (index == steps.length - 1) {
-                              Navigator.of(dialogContext).pop(true);
+                              Navigator.of(dialogContext).pop(FirstRunTutorialChoice.completed);
                             } else {
                               setDialogState(() => index++);
                             }
@@ -174,5 +208,4 @@ Future<bool> showFirstRunTutorial(
       );
     },
   );
-  return result == true;
 }

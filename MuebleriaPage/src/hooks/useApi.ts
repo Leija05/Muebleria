@@ -299,7 +299,7 @@ export function useOverduePayments() {
 
 export function useCapturePendingPayment() {
   const invalidate = useInvalidateAll();
-  return useMutation<{ id: number; balance: number }, ApiError, { id: number; amount: number; method: string }>({
+  return useMutation<{ id: number | null; balance: number; reconciled?: boolean }, ApiError, { id: number; amount: number; method: string }>({
     mutationFn: ({ id, ...payload }) => api.post(`/pending-payments/${id}/capture`, payload),
     onSuccess: invalidate,
   });

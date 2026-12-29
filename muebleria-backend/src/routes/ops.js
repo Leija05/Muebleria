@@ -104,6 +104,7 @@ r.post('/deliveries/:id/status', allow('repartidor', 'bodega'), h((req) => tx(as
   const status = oneOf(b.status, ['en_ruta', 'entregada', 'fallida'], 'estado');
   const d = await byId('deliveries', req.params.id, session);
   if (!d || ![...OPEN].includes(d.status)) fail('La entrega ya está cerrada');
+  const sale = await byId('sales', d.sale_id, session);
   if (req.user.role === 'repartidor' && d.driver_id !== req.user.id) fail('Esta entrega no es tuya', 403);
   if (status === 'fallida' && !opt(b.notes)) fail('Escribe por qué no se entregó');
   const set = { status };
@@ -133,14 +134,14 @@ r.post('/deliveries/:id/status', allow('repartidor', 'bodega'), h((req) => tx(as
     set.reported_method = b.paid === true ? method(b.paid_method || 'efectivo') : null;
     set.reported_amount = b.paid === true && b.paid_amount ? num(b.paid_amount, 'monto', { min: 0.01 }) : null;
     for (const x of d.items) {
-      await moveStock(x.product_id, -x.qty, 'entrega', `Folio ${d.sale_id}`, req.user.id, session);
+      await moveStock(x.product_id, -x.qty, 'entrega', `Folio ${d.sale_id}`, req.user.id, session, {},
+        sale?.tutorial_session_id ? { tutorial_session_id: sale.tutorial_session_id } : {});
       await col('sales').updateOne({ _id: d.sale_id, 'items.id': x.sale_item_id },
         { $inc: { 'items.$.delivered_qty': x.qty } }, { session });
     }
   }
   await col('deliveries').updateOne({ _id: d.id }, { $set: set }, { session });
   if (status === 'entregada') {
-    const sale = await byId('sales', d.sale_id, session);
     const customer = sale ? await byId('customers', sale.customer_id, session) : null;
     const customerName = customer?.name ?? 'Cliente';
     const saleType = sale?.type ?? 'venta';
@@ -150,7 +151,8 @@ r.post('/deliveries/:id/status', allow('repartidor', 'bodega'), h((req) => tx(as
       title: 'Pedido entregado',
       message: `${customerName} · Venta #${d.sale_id} a ${saleType} · Recibió ${set.received_by} · ${req.user.name}`,
       href,
-      data: { sale_id: d.sale_id, sale_type: saleType, delivery_id: d.id, received_by: set.received_by, delivered_by: req.user.name },
+      data: { sale_id: d.sale_id, sale_type: saleType, delivery_id: d.id, received_by: set.received_by, delivered_by: req.user.name,
+        ...(sale?.tutorial_session_id ? { tutorial_session_id: sale.tutorial_session_id } : {}) },
     });
     if (b.paid === true) {
       await notifyAdmins(session, {
@@ -158,14 +160,15 @@ r.post('/deliveries/:id/status', allow('repartidor', 'bodega'), h((req) => tx(as
         title: 'Pago recibido en domicilio',
         message: `${customerName} · Venta #${d.sale_id} a ${saleType} · ${set.reported_amount ? `${set.reported_amount} ` : ''}por ${set.reported_method} · Reportó ${req.user.name}`,
         href,
-        data: { sale_id: d.sale_id, sale_type: saleType, delivery_id: d.id, amount: set.reported_amount, method: set.reported_method, status: 'pendiente_de_captura' },
+        data: { sale_id: d.sale_id, sale_type: saleType, delivery_id: d.id, amount: set.reported_amount, method: set.reported_method, status: 'pendiente_de_captura',
+          ...(sale?.tutorial_session_id ? { tutorial_session_id: sale.tutorial_session_id } : {}) },
       });
     }
   }
 })));
 
 // ---------- Pagos marcados por el repartidor, pendientes de capturar ----------
-const PENDING = { paid_reported: true, payment_id: null, dismiss_reason: null };
+const PENDING = { paid_reported: true, payment_id: null, captured_at: null, dismiss_reason: null };
 r.get('/pending-payments', allow('cobrador'), h(async () => {
   const rows = await find('deliveries', PENDING, { sort: { delivered_at: 1 } });
   const sales = await lookup('sales', rows.map((d) => d.sale_id));
@@ -181,10 +184,39 @@ const attend = async (id, set, session) => {
   return d;
 };
 r.post('/pending-payments/:id/capture', allow('cobrador'), h((req) => tx(async (session) => {
-  const d = await attend(req.params.id, { captured_at: new Date() }, session);
+  const d = await attend(req.params.id, { capture_started_at: new Date() }, session);
+  const sale = await byId('sales', d.sale_id, session);
+  if (!sale || sale.status === 'cancelada') fail('No se puede conciliar el pago de una venta cancelada');
+  const capturedAt = new Date();
+  if (sale.status === 'liquidada') {
+    const amount = money(cents(num(req.body.amount, 'monto', { min: 0.01 })));
+    const paymentMethod = method(req.body.method);
+    await col('deliveries').updateOne({ _id: d._id }, { $set: {
+      captured_at: capturedAt,
+      captured_amount: amount,
+      captured_method: paymentMethod,
+      captured_by: req.user.id,
+      capture_status: 'conciliado_sin_cargo',
+    } }, { session });
+    await notifyAdmins(session, {
+      type: 'payment_reported',
+      title: 'Pago de entrega conciliado',
+      message: `Venta #${sale.id} ya estaba liquidada · ${amount} por ${paymentMethod} · Confirmó ${req.user.name}; no se agregó otro cargo.`,
+      href: `/ventas/${sale.id}`,
+      data: { sale_id: sale.id, delivery_id: d.id, amount, method: paymentMethod, status: 'conciliado_sin_cargo' },
+    });
+    return { id: null, balance: 0, reconciled: true };
+  }
   const payment = await addPayment(session, d.sale_id, req.body.amount, req.body.method, req.user.id);
-  await col('deliveries').updateOne({ _id: d._id }, { $set: { payment_id: payment.id } }, { session });
-  return payment;
+  await col('deliveries').updateOne({ _id: d._id }, { $set: {
+    captured_at: capturedAt,
+    captured_amount: payment.amount,
+    captured_method: payment.method,
+    captured_by: req.user.id,
+    capture_status: 'aplicado',
+    payment_id: payment.id,
+  } }, { session });
+  return { ...payment, reconciled: false };
 })));
 r.post('/pending-payments/:id/dismiss', allow(), h((req) => tx(async (session) => {
   await attend(req.params.id, { dismiss_reason: text(req.body.reason, 'motivo') }, session);

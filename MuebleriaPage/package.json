@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node ./dev-stack.mjs",
+    "dev:web": "vite",
     "build": "npx tsc --noEmit && vite build",
     "preview": "vite preview",
     "lint": "npx eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
