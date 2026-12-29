@@ -1,12 +1,38 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, BadgeCheck, Banknote, BookOpenCheck, ChartNoAxesCombined, MapPinned, PackageCheck, Shield, Truck, Users, WalletCards } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BadgeCheck,
+  Banknote,
+  BookOpenCheck,
+  ChartNoAxesCombined,
+  CheckCircle2,
+  FlaskConical,
+  MapPinned,
+  PackageCheck,
+  Shield,
+  Sparkles,
+  Trash2,
+  Truck,
+  Users,
+  WalletCards,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Button, Modal, toastHelpers } from '@components/ui';
 import { useAuth } from '@lib/auth';
+import { getDefaultRouteForRole } from '@lib/auth/permissions';
 import { api, updateStoredUser } from '@lib/api';
+import {
+  clearTutorialSession,
+  getTutorialSession,
+  storeTutorialSession,
+  type TutorialSession,
+} from '@lib/tutorialSession';
+import type { Role } from '@lib/utils/constants';
 
-type TutorialRole = 'admin' | 'vendedor' | 'repartidor';
+type TutorialRole = 'admin' | 'vendedor' | 'repartidor' | 'cobrador' | 'bodega';
 
 interface TutorialStep {
   title: string;
@@ -22,139 +48,345 @@ interface GuidedStep {
   title: string;
   description: string;
   event?: 'click' | 'change' | 'input';
-  safeClick?: boolean;
+  autoClickNext?: boolean;
 }
 
 const ADMIN_STEPS: TutorialStep[] = [
-  { title: 'Inicio y avisos', description: 'El inicio resume la operación y te mantiene al tanto de los cambios importantes.', points: ['Revisa ventas, saldos y entregas pendientes.', 'La campana avisa cuando se completa una entrega o se registra un pago.'], icon: ChartNoAxesCombined },
-  { title: 'Ventas y cobranza', description: 'Consulta ventas de contado y crédito, sus pagos y el saldo de cada cliente.', points: ['Abre una venta para ver abonos y entregas.', 'En Cobranza puedes revisar pagos reportados desde domicilio.'], icon: WalletCards },
-  { title: 'Entregas e inventario', description: 'Sigue cada pedido desde que se programa hasta que el cliente lo recibe.', points: ['Consulta rutas, firmas y evidencia de entrega.', 'Productos e Inventario muestran existencias, movimientos y compras.'], icon: PackageCheck },
-  { title: 'Usuarios y reportes', description: 'Administra el acceso del equipo y revisa el desempeño general del negocio.', points: ['Crea cuentas de administrador, vendedor o repartidor.', 'Administradores también pueden registrar ventas.'], icon: Users },
+  {
+    title: 'Inicio y avisos',
+    description: 'El panel resume ventas del día, cartera por cobrar, CPP y entregas activas en tiempo real.',
+    points: ['Revisa KPIs financieros y vendedores del mes.', 'La campana notifica entregas confirmadas y abonos recibidos.'],
+    icon: ChartNoAxesCombined,
+  },
+  {
+    title: 'Ventas y crédito',
+    description: 'Registra operaciones de contado o crédito con cálculo automático de mensualidades, pagarés y cotizaciones.',
+    points: ['Cada venta a crédito genera calendario de pagos.', 'En Cobranza se concilian pagos reportados en domicilio.'],
+    icon: WalletCards,
+  },
+  {
+    title: 'Showroom 3D, IA e Inventario',
+    description: 'Visualiza muebles en 3D con medidas, almacén interactivo y reconstrucción 3D desde fotos reales.',
+    points: ['En Estudio IA 3D sube fotos para modelar muebles completos.', 'En Compras administra proveedores y órdenes CPP.'],
+    icon: PackageCheck,
+  },
+  {
+    title: 'Práctica aislada sin riesgo',
+    description: 'Si inicias la Guía completa, crearemos un Cliente de Prueba temporal y al salir borraremos todo automáticamente.',
+    points: ['Los formularios prellenan solo los campos mínimos.', 'Al terminar o salir todo vuelve exactamente a la normalidad.'],
+    icon: Users,
+  },
 ];
 
 const SELLER_STEPS: TutorialStep[] = [
-  { title: 'Tu inicio de ventas', description: 'Usa el catálogo para armar pedidos y revisar las ventas registradas.', points: ['Busca muebles por clave o nombre.', 'El precio cambia entre contado y crédito.'], icon: Banknote },
-  { title: 'Clientes y entregas', description: 'Cada operación queda ligada a un cliente y puede seguirse hasta su entrega.', points: ['Revisa los datos y condiciones del comprador.', 'En Entregas consulta el avance del pedido.'], icon: Truck },
-  { title: 'Seguimiento', description: 'Ventas y avisos te ayudan a encontrar operaciones y cambios recientes.', points: ['Abre una venta para consultar sus productos y pagos.', 'Usa la campana para revisar alertas disponibles.'], icon: WalletCards },
+  {
+    title: 'Tu inicio de ventas',
+    description: 'Arma pedidos rápidos desde catálogo con precios separados de contado y crédito.',
+    points: ['Genera cotizaciones o registra ventas en minutos.', 'Consulta disponibilidad real (stock menos apartados).'],
+    icon: Banknote,
+  },
+  {
+    title: 'Clientes y entregas',
+    description: 'Consulta el historial 360° de tus clientes, su límite de crédito y el avance de sus entregas.',
+    points: ['Usa Nueva venta para cotizar o vender.', 'La guía completa crea un Cliente de Prueba temporal y lo borra al salir.'],
+    icon: Truck,
+  },
+  {
+    title: 'Seguimiento e IA 3D',
+    description: 'Muestra muebles en 3D a escala real, comparte fichas por WhatsApp y sigue tus avisos.',
+    points: ['Abre Showroom & 3D o Estudio IA 3D.', 'Cada paso de práctica limpia sus datos al finalizar.'],
+    icon: WalletCards,
+  },
 ];
 
 const DRIVER_STEPS: TutorialStep[] = [
-  { title: 'Tu inicio', description: 'Aquí encuentras las entregas asignadas y accesos rápidos a tus tareas.', points: ['Revisa el domicilio, el cliente y los muebles del pedido.', 'Mantén la app abierta para consultar cambios en tu lista.'], icon: Truck },
-  { title: 'Ruta y confirmación', description: 'Abre la ubicación y actualiza el estado al avanzar con el pedido.', points: ['Usa En ruta para iniciar el recorrido.', 'Al entregar, indica quién recibió y guarda su firma.'], icon: MapPinned },
-  { title: 'Cobros y evidencia', description: 'Registra si recibiste dinero en domicilio para que administración pueda conciliarlo.', points: ['Indica el monto y la forma de pago.', 'La oficina recibe el aviso y la entrega queda con su evidencia.'], icon: Banknote },
+  {
+    title: 'Tus entregas asignadas',
+    description: 'Consulta rutas, paradas, teléfonos y direcciones con acceso directo al mapa.',
+    points: ['Revisa el domicilio, cliente y muebles del pedido.', 'Usa En ruta antes de salir a entregar.'],
+    icon: Truck,
+  },
+  {
+    title: 'Firma y cobro en domicilio',
+    description: 'Al entregar, captura quién recibe, firma digital y reporta si recibiste pago.',
+    points: ['Guarda ubicación exacta desde mapa o GPS.', 'La oficina recibe notificación instantánea.'],
+    icon: MapPinned,
+  },
+];
+
+const COLLECTOR_STEPS: TutorialStep[] = [
+  {
+    title: 'Cobranza y conciliación',
+    description: 'Revisa cuentas vencidas y captura pagos reportados por los repartidores sin duplicar cargos.',
+    points: ['Envía recordatorios por WhatsApp en 1 clic.', 'Aplica abonos parciales o liquidaciones totales.'],
+    icon: WalletCards,
+  },
+];
+
+const WAREHOUSE_STEPS: TutorialStep[] = [
+  {
+    title: 'Inventario, compras y entregas',
+    description: 'Controla existencias, ajusta entradas/salidas, recibe compras a proveedor y programa rutas.',
+    points: ['Al recibir una compra, el stock aumenta en automático.', 'Consulta garantías abiertas y movimientos históricos.'],
+    icon: PackageCheck,
+  },
 ];
 
 const SALES_GUIDE: GuidedStep[] = [
-  { target: 'sale-product', control: 'Seleccionar producto', path: '/nueva-venta', title: 'Elige el mueble', description: 'Abre la lista de productos y selecciona un mueble. El precio y las existencias aparecen antes de agregarlo.', event: 'change' },
-  { target: 'sale-add', control: 'Agregar', title: 'Agregar al pedido', description: 'Pulsa Agregar para sumar el mueble y la cantidad al pedido. Este paso solo modifica el borrador de práctica.' },
-  { target: 'sale-customer', control: 'Cliente', title: 'Selecciona el cliente', description: 'Elige el comprador. El sistema usa su información para guardar la venta y revisar si tiene crédito autorizado.', event: 'change' },
-  { target: 'sale-cash', control: 'Contado', title: 'Venta de contado', description: 'Pulsa Contado para cobrar el total en una sola exhibición y elegir el método de pago.' },
-  { target: 'sale-method', control: 'Forma de pago', title: 'Método de pago', description: 'Selecciona efectivo, transferencia u otro método para registrar cómo se recibirá el dinero.', event: 'change' },
-  { target: 'sale-credit', control: 'Crédito', title: 'Venta a crédito', description: 'Pulsa Crédito para mostrar enganche, número y frecuencia de pagos. El total se actualiza con el precio a crédito.' },
-  { target: 'sale-frequency', control: 'Frecuencia', title: 'Plan de pagos', description: 'Elige cada cuándo pagará el cliente. El calendario de abajo muestra las fechas y montos estimados.', event: 'change' },
-  { target: 'sale-register', control: 'Registrar venta', title: 'Registrar venta', description: 'Este botón valida cliente, productos y plan. Durante la guía la acción se detiene y no guarda una venta real.', safeClick: true },
-  { target: 'sale-quote', control: 'Guardar como cotización', title: 'Guardar cotización', description: 'La cotización conserva productos y precios para revisarlos después sin crear una venta ni cobrar.', safeClick: true },
+  {
+    target: 'sale-product',
+    control: 'Seleccionar producto',
+    path: '/nueva-venta',
+    title: '1. Elige un mueble',
+    description: 'Selecciona cualquier mueble del catálogo para calcular precios y existencias disponibles.',
+    event: 'change',
+  },
+  {
+    target: 'sale-add',
+    control: 'Agregar',
+    path: '/nueva-venta',
+    title: '2. Agregar al pedido',
+    description: 'Pulsa Agregar para incluir el mueble al carrito de práctica.',
+  },
+  {
+    target: 'sale-customer',
+    control: 'Cliente',
+    path: '/nueva-venta',
+    title: '3. Selecciona al Cliente de Prueba',
+    description: 'El Cliente de Prueba ya está preautorizado. Al terminar la guía se eliminarán todos sus registros.',
+    event: 'change',
+  },
+  {
+    target: 'sale-cash',
+    control: 'Contado',
+    path: '/nueva-venta',
+    title: '4. Modalidad Contado / Crédito',
+    description: 'Prueba cambiar entre Contado y Crédito para ver cómo se ajusta el total y el calendario.',
+  },
+  {
+    target: 'sale-quote',
+    control: 'Guardar como cotización',
+    path: '/nueva-venta',
+    title: '5. Guardar cotización de práctica',
+    description: 'Guardaremos una cotización ligada únicamente al Cliente de Prueba (se limpiará automáticamente al salir).',
+  },
 ];
 
 const PURCHASE_GUIDE: GuidedStep[] = [
-  { target: 'supplier-new', control: 'Nuevo proveedor', path: '/compras', title: 'Registrar proveedor', description: 'Abre el formulario para guardar razón social, contacto, RFC y días de crédito. No guardaremos datos durante esta práctica.' },
-  { target: 'supplier-save', control: 'Guardar proveedor', title: 'Guardar proveedor', description: 'Este botón registra el proveedor para poder usarlo en pedidos. La guía bloquea el guardado.', safeClick: true },
-  { target: 'supplier-cancel', control: 'Cancelar', title: 'Cerrar el formulario', description: 'Pulsa Cancelar para salir sin crear un proveedor de prueba.' },
-  { target: 'purchase-new', control: 'Nuevo pedido', title: 'Crear compra', description: 'Abre un pedido a proveedor. Después podrás agregar productos, cantidades, costos y fechas.' },
-  { target: 'purchase-supplier', control: 'Proveedor', title: 'Asignar proveedor', description: 'Selecciona quién surtirá la compra. Sus días de crédito ayudan a calcular el vencimiento CPP.', event: 'change' },
-  { target: 'purchase-product', control: 'Producto', title: 'Elegir producto', description: 'Selecciona el mueble que vas a comprar. Indica cantidad y costo unitario.', event: 'change' },
-  { target: 'purchase-add', control: 'Agregar', title: 'Agregar al pedido', description: 'Agrega el producto al borrador y revisa el total antes de guardar.' },
-  { target: 'purchase-save', control: 'Guardar pedido', title: 'Guardar pedido', description: 'Al guardar se crea la orden en CPP. Durante la guía no se enviará el pedido.', safeClick: true },
-  { target: 'purchase-cancel', control: 'Cancelar', title: 'Cerrar el pedido', description: 'Pulsa Cancelar para salir sin registrar esta compra de práctica.' },
+  {
+    target: 'supplier-new',
+    control: 'Nuevo proveedor',
+    path: '/compras',
+    title: 'Registrar proveedor de prueba',
+    description: 'Abre el formulario. Se rellenará automáticamente solo el nombre obligatorio para continuar rápido.',
+  },
+  {
+    target: 'supplier-save',
+    control: 'Guardar proveedor',
+    path: '/compras',
+    title: 'Guardar proveedor temporal',
+    description: 'Guarda el proveedor de prueba; también se eliminará automáticamente al finalizar la guía.',
+  },
+  {
+    target: 'purchase-new',
+    control: 'Nuevo pedido',
+    path: '/compras',
+    title: 'Crear pedido de prueba',
+    description: 'Abre el pedido. Ya viene preseleccionado el proveedor de prueba y un producto listo.',
+  },
+  {
+    target: 'purchase-save',
+    control: 'Guardar pedido',
+    path: '/compras',
+    title: 'Registrar orden de prueba',
+    description: 'Guarda este pedido en la sesión de práctica para comprobar el flujo completo CPP.',
+  },
 ];
 
 const ADMIN_GUIDE: GuidedStep[] = [
-  { target: 'nav-home', control: 'Dashboard', path: '/inicio', title: 'Dashboard', description: 'Aquí puedes revisar ventas, saldos, inventario y entregas desde un solo lugar.' },
-  { target: 'nav-new-sale', control: 'Nueva venta', path: '/nueva-venta', title: 'Nueva venta', description: 'Vamos a practicar el flujo para armar y registrar una venta.' },
+  { target: 'nav-home', control: 'Dashboard', path: '/inicio', title: 'Panel principal', description: 'Aquí monitoreas ventas del día, cartera por cobrar, CPP y entregas abiertas.' },
+  { target: 'nav-customers', control: 'Clientes', path: '/clientes', title: 'Directorio de clientes', description: 'Vamos a Clientes para ver cómo se rellena lo mínimo al crear un registro de prueba.' },
+  { target: 'customer-new', control: 'Nuevo cliente', path: '/clientes', title: 'Crear cliente de prueba', description: 'Abre el formulario. Solo se llenarán nombre y teléfono requeridos del Cliente de Prueba.' },
+  { target: 'customer-save', control: 'Guardar datos', path: '/clientes', title: 'Guardar cliente temporal', description: 'Guarda este cliente temporal; al terminar la guía se borrará automáticamente.' },
+  { target: 'nav-new-sale', control: 'Nueva venta', path: '/nueva-venta', title: 'Flujo de Nueva venta', description: 'Ahora probaremos una operación real con tu Cliente de Prueba.' },
   ...SALES_GUIDE,
-  { target: 'nav-sales', control: 'Ventas', path: '/ventas', title: 'Ventas registradas', description: 'Busca folios, abre el detalle y revisa productos, abonos, saldo y entregas.' },
-  { target: 'nav-collections', control: 'Cobranza', path: '/cobranza', title: 'Cobranza', description: 'Registra abonos y concilia pagos que el repartidor reportó en domicilio.' },
-  { target: 'nav-products', control: 'Inventario', path: '/productos', title: 'Inventario', description: 'Consulta existencias, mínimos, movimientos y fichas de producto.' },
-  { target: 'nav-purchases', control: 'Compras', path: '/compras', title: 'Compras y proveedores', description: 'Ahora revisaremos cómo registrar proveedor y pedido. El pedido de práctica no se guardará.' },
+  { target: 'nav-products', control: 'Inventario', path: '/productos', title: 'Inventario y stock', description: 'Revisa existencias físicas, apartados y movimientos.' },
+  { target: 'nav-purchases', control: 'Compras', path: '/compras', title: 'Proveedores y CPP', description: 'Probemos crear un proveedor y orden temporal en CPP.' },
   ...PURCHASE_GUIDE,
-  { target: 'nav-deliveries', control: 'Entregas', path: '/entregas', title: 'Entregas', description: 'Asigna pedidos, actualiza su estado y revisa firmas y evidencia de recepción.' },
-  { target: 'nav-users', control: 'Usuarios', path: '/usuarios', title: 'Usuarios', description: 'Crea cuentas de administrador, vendedor y repartidor, y activa o desactiva accesos.' },
-  { target: 'alerts', control: 'Alertas', title: 'Notificaciones', description: 'Abre la campana para revisar avisos de entregas, pagos e inventario.' },
+  { target: 'nav-deliveries', control: 'Entregas', path: '/entregas', title: 'Entregas y rutas', description: 'Consulta pedidos asignados, firmas y evidencia.' },
+  { target: 'alerts', control: 'Alertas', title: 'Campana de avisos', description: 'Abre la campana para consultar alertas y notificaciones del equipo.' },
 ];
 
 const SELLER_GUIDE: GuidedStep[] = [
-  { target: 'nav-new-sale', control: 'Nueva venta', path: '/nueva-venta', title: 'Nueva venta', description: 'Vamos a practicar cómo preparar una operación y consultar sus precios.' },
+  { target: 'nav-customers', control: 'Clientes', path: '/clientes', title: 'Clientes', description: 'Consulta compradores y líneas de crédito. Probaremos un alta rápida temporal.' },
+  { target: 'customer-new', control: 'Nuevo cliente', path: '/clientes', title: 'Nuevo cliente de prueba', description: 'Abre el formulario; se rellenan únicamente los campos obligatorios.' },
+  { target: 'customer-save', control: 'Guardar datos', path: '/clientes', title: 'Guardar cliente temporal', description: 'Guarda el cliente temporal (se borrará automáticamente al finalizar).' },
+  { target: 'nav-new-sale', control: 'Nueva venta', path: '/nueva-venta', title: 'Nueva venta', description: 'Vamos al punto de venta para armar una operación de práctica.' },
   ...SALES_GUIDE,
-  { target: 'nav-sales', control: 'Ventas', path: '/ventas', title: 'Ventas registradas', description: 'Busca folios y revisa el estado, los productos y los pagos de cada operación.' },
-  { target: 'nav-customers', control: 'Clientes', path: '/clientes', title: 'Clientes', description: 'Busca compradores, consulta sus datos y revisa sus condiciones de crédito.' },
-  { target: 'nav-deliveries', control: 'Entregas', path: '/entregas', title: 'Entregas', description: 'Consulta el avance de los pedidos ligados a las ventas.' },
-  { target: 'alerts', control: 'Alertas', title: 'Alertas', description: 'Abre la campana para ver avisos disponibles sobre el trabajo del día.' },
+  { target: 'nav-sales', control: 'Ventas', path: '/ventas', title: 'Ventas registradas', description: 'Consulta folios, abonos, saldo y documentos imprimibles.' },
+  { target: 'nav-deliveries', control: 'Entregas', path: '/entregas', title: 'Entregas', description: 'Sigue el estado de entrega de tus ventas.' },
+  { target: 'alerts', control: 'Alertas', title: 'Avisos', description: 'Abre la campana para revisar alertas del día.' },
 ];
 
 const DRIVER_GUIDE: GuidedStep[] = [
-  { target: 'nav-deliveries', control: 'Entregas', path: '/entregas', title: 'Entregas asignadas', description: 'Revisa tus pedidos, abre la dirección y actualiza el estado de cada recorrido.' },
-  { target: 'nav-products', control: 'Inventario', path: '/productos', title: 'Productos', description: 'Consulta existencias e información del mueble que vas a entregar.' },
-  { target: 'alerts', control: 'Alertas', title: 'Avisos', description: 'Abre la campana para revisar cambios y avisos de operación disponibles.' },
+  { target: 'nav-deliveries', control: 'Entregas', path: '/entregas', title: 'Entregas asignadas', description: 'Revisa pedidos, direcciones, teléfonos y confirma entregas con firma.' },
+  { target: 'nav-products', control: 'Inventario', path: '/productos', title: 'Productos', description: 'Consulta medidas, categoría y disponibilidad de los muebles.' },
+  { target: 'alerts', control: 'Alertas', title: 'Avisos', description: 'Abre la campana para consultar alertas de entregas pendientes.' },
 ];
 
-interface FirstRunTutorialProps {
-  previewRole?: TutorialRole | null;
-  onPreviewClose?: () => void;
-}
+const COLLECTOR_GUIDE: GuidedStep[] = [
+  { target: 'nav-collections', control: 'Cobranza', path: '/cobranza', title: 'Cobranza y pagos reportados', description: 'Concilia abonos reportados en domicilio y da seguimiento a vencidos.' },
+  { target: 'nav-sales', control: 'Ventas', path: '/ventas', title: 'Ventas', description: 'Abre cualquier folio para registrar abonos o notas de gestión.' },
+  { target: 'alerts', control: 'Alertas', title: 'Avisos', description: 'Revisa la campana para pagos pendientes de captura.' },
+];
 
-export function FirstRunTutorial({ previewRole, onPreviewClose }: FirstRunTutorialProps = {}) {
+const WAREHOUSE_GUIDE: GuidedStep[] = [
+  { target: 'nav-products', control: 'Inventario', path: '/productos', title: 'Catálogo e inventario', description: 'Ajusta existencias y verifica mínimos de stock.' },
+  { target: 'nav-purchases', control: 'Compras', path: '/compras', title: 'Compras a proveedor', description: 'Recibe órdenes pedidas para sumar piezas automáticamente.' },
+  { target: 'nav-deliveries', control: 'Entregas', path: '/entregas', title: 'Entregas', description: 'Programa entregas y revisa evidencia firmada.' },
+];
+
+export function FirstRunTutorial() {
   const { user, refreshUser } = useAuth();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
+
   const highlightedTarget = useRef<HTMLElement | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
+
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState(0);
   const [guided, setGuided] = useState(false);
   const [guidedStep, setGuidedStep] = useState(0);
   const [finishing, setFinishing] = useState(false);
+  const [startingSandbox, setStartingSandbox] = useState(false);
+  const [sandboxSession, setSandboxSession] = useState<TutorialSession | null>(null);
   const [targetMissing, setTargetMissing] = useState(false);
-  const role = (previewRole ?? user?.role ?? 'admin') as TutorialRole;
-  const isDriver = role === 'repartidor';
-  const isSeller = role === 'vendedor';
-  const steps = isDriver ? DRIVER_STEPS : isSeller ? SELLER_STEPS : ADMIN_STEPS;
-  const guidedSteps = isDriver ? DRIVER_GUIDE : isSeller ? SELLER_GUIDE : ADMIN_GUIDE;
 
+  const role = (user?.role ?? 'admin') as TutorialRole;
+  const steps =
+    role === 'repartidor'
+      ? DRIVER_STEPS
+      : role === 'vendedor'
+        ? SELLER_STEPS
+        : role === 'cobrador'
+          ? COLLECTOR_STEPS
+          : role === 'bodega'
+            ? WAREHOUSE_STEPS
+            : ADMIN_STEPS;
+
+  const guidedSteps =
+    role === 'repartidor'
+      ? DRIVER_GUIDE
+      : role === 'vendedor'
+        ? SELLER_GUIDE
+        : role === 'cobrador'
+          ? COLLECTOR_GUIDE
+          : role === 'bodega'
+            ? WAREHOUSE_GUIDE
+            : ADMIN_GUIDE;
+
+  // Auto-open ONLY when user.tutorial_pending === true (new user first login)
   useEffect(() => {
-    if (previewRole || user?.tutorial_pending) {
+    if (user?.tutorial_pending === true) {
       setStep(0);
       setGuided(false);
       setOpen(true);
     } else {
       setOpen(false);
     }
-  }, [previewRole, user?.id, user?.tutorial_pending]);
+  }, [user?.id, user?.tutorial_pending]);
 
-  const finish = async () => {
-    if (finishing) return;
-    setGuided(false);
-    if (previewRole) {
-      setOpen(false);
-      onPreviewClose?.();
-      return;
-    }
-    setFinishing(true);
+  // Allow manual reopen from topbar user menu
+  useEffect(() => {
+    const onManualOpen = () => {
+      setStep(0);
+      setGuided(false);
+      setOpen(true);
+    };
+    const onAdvance = () => {
+      setGuided((isGuided) => {
+        if (isGuided) setGuidedStep((cur) => cur + 1);
+        return isGuided;
+      });
+    };
+    window.addEventListener('nova:open-guide', onManualOpen);
+    window.addEventListener('nova:tour-advance', onAdvance);
+    return () => {
+      window.removeEventListener('nova:open-guide', onManualOpen);
+      window.removeEventListener('nova:tour-advance', onAdvance);
+    };
+  }, []);
+
+  const cleanupSandbox = useCallback(async () => {
+    if (!user?.id) return;
+    const active = sandboxSession ?? getTutorialSession(user.id);
+    if (!active) return;
     try {
-      await api.post('/tutorial/complete', {});
-      updateStoredUser({ tutorial_pending: false });
-      await refreshUser();
+      await api.post('/tutorial/session/cleanup', { session_id: active.id });
+    } catch {
+      // Ignore cleanup errors if already expired/removed
+    } finally {
+      clearTutorialSession(user.id);
+      setSandboxSession(null);
+      await queryClient.invalidateQueries();
+    }
+  }, [user?.id, sandboxSession, queryClient]);
+
+  const finish = useCallback(
+    async (wasGuided = false) => {
+      if (finishing) return;
+      setFinishing(true);
+      setGuided(false);
+      cleanupRef.current?.();
+      cleanupRef.current = null;
+      try {
+        await cleanupSandbox();
+        if (user?.tutorial_pending) {
+          await api.post('/tutorial/complete', {});
+          updateStoredUser({ tutorial_pending: false });
+          await refreshUser();
+        }
+        setOpen(false);
+        if (wasGuided && user?.role) {
+          navigate(getDefaultRouteForRole(user.role as Role), { replace: true });
+          toastHelpers.success('Guía finalizada y datos de prueba eliminados. Todo volvió a la normalidad.');
+        }
+      } catch (error) {
+        toastHelpers.error(error instanceof Error ? error.message : 'No se pudo finalizar la guía');
+      } finally {
+        setFinishing(false);
+      }
+    },
+    [finishing, cleanupSandbox, user?.tutorial_pending, user?.role, refreshUser, navigate]
+  );
+
+  const startInteractiveGuide = async () => {
+    if (!user?.id || startingSandbox) return;
+    setStartingSandbox(true);
+    try {
+      const session = await api.post<TutorialSession>('/tutorial/session/start', {});
+      storeTutorialSession(user.id, session);
+      setSandboxSession(session);
+      await queryClient.invalidateQueries();
+      setGuidedStep(0);
       setOpen(false);
-    } catch (error) {
-      toastHelpers.error(error instanceof Error ? error.message : 'No se pudo guardar la guía');
-      setFinishing(false);
+      setGuided(true);
+      toastHelpers.info(`Modo práctica activo con "${session.customer_name}". Al terminar se limpiará todo.`);
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo iniciar la sesión de práctica');
+    } finally {
+      setStartingSandbox(false);
     }
   };
 
+  // Highlight & listen for interactive step completion reliably via MutationObserver + polling
   useEffect(() => {
     if (!guided) return;
     const active = guidedSteps[guidedStep];
     if (!active) {
-      void finish();
+      void finish(true);
       return;
     }
     if (active.path && location.pathname !== active.path) {
@@ -162,16 +394,24 @@ export function FirstRunTutorial({ previewRole, onPreviewClose }: FirstRunTutori
       return;
     }
 
-    const timer = window.setTimeout(() => {
+    let attached = false;
+    let attempts = 0;
+
+    const tryAttach = () => {
+      if (attached) return;
       const target = document.querySelector<HTMLElement>(`[data-tour="${active.target}"]`);
       if (!target) {
-        setTargetMissing(true);
+        attempts += 1;
+        if (attempts > 20) setTargetMissing(true);
         return;
       }
       if (active.event === 'change' && target instanceof HTMLSelectElement && target.options.length <= 1) {
-        setTargetMissing(true);
+        attempts += 1;
+        if (attempts > 25) setTargetMissing(true);
         return;
       }
+
+      attached = true;
       setTargetMissing(false);
       if (window.innerWidth < 1024) {
         const bounds = target.getBoundingClientRect();
@@ -180,6 +420,7 @@ export function FirstRunTutorial({ previewRole, onPreviewClose }: FirstRunTutori
         }
       }
       target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+
       const previous = {
         outline: target.style.outline,
         outlineOffset: target.style.outlineOffset,
@@ -187,33 +428,30 @@ export function FirstRunTutorial({ previewRole, onPreviewClose }: FirstRunTutori
         borderRadius: target.style.borderRadius,
         backgroundColor: target.style.backgroundColor,
         color: target.style.color,
-        transform: target.style.transform,
         zIndex: target.style.zIndex,
         position: target.style.position,
       };
-      target.style.outline = '4px solid #ff8a58';
-      target.style.outlineOffset = '5px';
-      target.style.boxShadow = '0 0 0 9px rgba(228,91,43,.28), 0 10px 28px rgba(0,0,0,.34)';
-      target.style.borderRadius = '12px';
+      target.style.outline = '3px solid #ea580c';
+      target.style.outlineOffset = '4px';
+      target.style.boxShadow = '0 0 0 8px rgba(234,88,12,.26), 0 10px 24px rgba(0,0,0,.28)';
+      target.style.borderRadius = target.style.borderRadius || '12px';
       target.style.zIndex = '1201';
-      target.style.position = 'relative';
-      if (target.tagName === 'A' || target.tagName === 'BUTTON') {
-        target.style.backgroundColor = '#d94a1b';
-        target.style.color = '#ffffff';
-        target.style.transform = 'scale(1.035)';
-      }
+      if (!target.style.position) target.style.position = 'relative';
+
       const pulse = window.matchMedia('(prefers-reduced-motion: reduce)').matches
         ? null
         : target.animate(
             [
-              { boxShadow: '0 0 0 5px rgba(228,91,43,.22), 0 8px 20px rgba(0,0,0,.28)' },
-              { boxShadow: '0 0 0 11px rgba(228,91,43,.34), 0 12px 30px rgba(0,0,0,.35)' },
-              { boxShadow: '0 0 0 5px rgba(228,91,43,.22), 0 8px 20px rgba(0,0,0,.28)' },
+              { boxShadow: '0 0 0 4px rgba(234,88,12,.22), 0 8px 18px rgba(0,0,0,.24)' },
+              { boxShadow: '0 0 0 10px rgba(234,88,12,.38), 0 12px 26px rgba(0,0,0,.32)' },
+              { boxShadow: '0 0 0 4px rgba(234,88,12,.22), 0 8px 18px rgba(0,0,0,.24)' },
             ],
-            { duration: 1050, iterations: Infinity },
+            { duration: 1050, iterations: Infinity }
           );
+
       highlightedTarget.current = target;
       const interaction = active.event ?? 'click';
+
       const restoreTarget = () => {
         pulse?.cancel();
         target.style.outline = previous.outline;
@@ -222,36 +460,41 @@ export function FirstRunTutorial({ previewRole, onPreviewClose }: FirstRunTutori
         target.style.borderRadius = previous.borderRadius;
         target.style.backgroundColor = previous.backgroundColor;
         target.style.color = previous.color;
-        target.style.transform = previous.transform;
         target.style.zIndex = previous.zIndex;
         target.style.position = previous.position;
         highlightedTarget.current = null;
       };
+
       const handleInteraction = (event: Event) => {
         const clicked = event.target;
         if (!(clicked instanceof Node) || !target.contains(clicked)) return;
         if (interaction === 'change' && target instanceof HTMLSelectElement && !target.value) return;
-        if (active.safeClick) {
-          event.preventDefault();
-          event.stopPropagation();
-          event.stopImmediatePropagation();
-        }
+        // Let submit buttons handle their async mutation cleanly before advancing via nova:tour-advance or short delay
         restoreTarget();
-        setGuidedStep((current) => current + 1);
+        window.setTimeout(() => {
+          setGuidedStep((cur) => (cur === guidedStep ? cur + 1 : cur));
+        }, 120);
       };
+
       target.addEventListener(interaction, handleInteraction, true);
-      const cleanupHighlight = () => {
+      cleanupRef.current = () => {
         target.removeEventListener(interaction, handleInteraction, true);
         if (highlightedTarget.current === target) restoreTarget();
       };
-      cleanupRef.current = cleanupHighlight;
-    }, 180);
+    };
+
+    tryAttach();
+    const interval = window.setInterval(tryAttach, 140);
+    const observer = new MutationObserver(tryAttach);
+    observer.observe(document.body, { childList: true, subtree: true });
+
     return () => {
-      window.clearTimeout(timer);
+      window.clearInterval(interval);
+      observer.disconnect();
       cleanupRef.current?.();
       cleanupRef.current = null;
     };
-  }, [guided, guidedStep, guidedSteps, location.pathname, navigate]);
+  }, [guided, guidedStep, guidedSteps, location.pathname, navigate, finish]);
 
   const active = steps[step] ?? steps[0]!;
   const Icon = active.icon;
@@ -259,55 +502,149 @@ export function FirstRunTutorial({ previewRole, onPreviewClose }: FirstRunTutori
 
   return (
     <>
-      <Modal isOpen={open} onClose={() => void finish()} title={previewRole ? 'Guía de capacitación' : 'Guía rápida'} size="md">
+      <Modal isOpen={open} onClose={() => void finish(false)} title="Guía rápida · Nova Furniture" size="md">
         <div className="space-y-5">
           <div className="flex items-center justify-between gap-4">
-            <span className="text-xs font-semibold uppercase tracking-[0.16em] text-primary-700 dark:text-primary-300">
-              {isDriver ? 'Recorrido del repartidor' : isSeller ? 'Recorrido del vendedor' : 'Recorrido del administrador'}
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-100 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-primary-800 dark:bg-primary-950/60 dark:text-primary-200">
+              <Sparkles className="h-3.5 w-3.5" />
+              {role === 'repartidor'
+                ? 'Recorrido Repartidor'
+                : role === 'vendedor'
+                  ? 'Recorrido Vendedor'
+                  : role === 'cobrador'
+                    ? 'Recorrido Cobranza'
+                    : role === 'bodega'
+                      ? 'Recorrido Bodega'
+                      : 'Recorrido Administrador'}
             </span>
-            <span className="text-xs font-medium text-neutral-500">{step + 1} / {steps.length}</span>
+            <span className="text-xs font-semibold text-neutral-500 tabular-nums">
+              {step + 1} / {steps.length}
+            </span>
           </div>
-          <div className="rounded-2xl border border-primary-100 bg-primary-50/70 p-5 dark:border-primary-900/60 dark:bg-primary-950/30">
-            <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-white text-primary-700 shadow-sm dark:bg-neutral-900 dark:text-primary-300"><Icon className="h-6 w-6" /></div>
+
+          <div className="rounded-2xl border border-primary-200/80 bg-gradient-to-br from-primary-50/80 via-white to-amber-50/40 p-5 dark:border-primary-900/60 dark:from-primary-950/40 dark:via-neutral-900 dark:to-neutral-900">
+            <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-primary-700 text-white shadow-md shadow-primary-700/20">
+              <Icon className="h-6 w-6" />
+            </div>
             <h2 className="text-xl font-bold text-neutral-900 dark:text-neutral-50">{active.title}</h2>
             <p className="mt-2 text-sm leading-6 text-neutral-600 dark:text-neutral-300">{active.description}</p>
             <ul className="mt-4 space-y-2">
-              {active.points.map((point) => <li key={point} className="flex gap-2 text-sm text-neutral-700 dark:text-neutral-200"><BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-success-DEFAULT" /><span>{point}</span></li>)}
+              {active.points.map((point) => (
+                <li key={point} className="flex gap-2 text-sm text-neutral-700 dark:text-neutral-200">
+                  <BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-success-DEFAULT" />
+                  <span>{point}</span>
+                </li>
+              ))}
             </ul>
           </div>
+
           <div className="flex gap-1.5" aria-label={`Paso ${step + 1} de ${steps.length}`}>
-            {steps.map((item, index) => <span key={item.title} className={`h-1.5 flex-1 rounded-full ${index <= step ? 'bg-primary-600' : 'bg-neutral-200 dark:bg-neutral-700'}`} />)}
+            {steps.map((item, index) => (
+              <span
+                key={item.title}
+                className={`h-1.5 flex-1 rounded-full transition-colors ${index <= step ? 'bg-primary-600' : 'bg-neutral-200 dark:bg-neutral-700'}`}
+              />
+            ))}
           </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
-            <Button type="button" variant="ghost" onClick={() => void finish()} loading={finishing}>Omitir guía</Button>
+            <Button type="button" variant="ghost" onClick={() => void finish(false)} loading={finishing}>
+              Omitir guía
+            </Button>
             <div className="flex flex-wrap justify-end gap-2">
-              {!previewRole && (
-                <Button type="button" variant="secondary" leftIcon={<BookOpenCheck className="h-4 w-4" />} onClick={() => { setGuidedStep(0); setOpen(false); setGuided(true); }}>
-                  Guía completa interactiva
+              <Button
+                type="button"
+                variant="outline"
+                leftIcon={<BookOpenCheck className="h-4 w-4" />}
+                loading={startingSandbox}
+                onClick={() => void startInteractiveGuide()}
+              >
+                Guía completa interactiva
+              </Button>
+              {step > 0 && (
+                <Button type="button" variant="secondary" leftIcon={<ArrowLeft className="h-4 w-4" />} onClick={() => setStep((v) => v - 1)}>
+                  Atrás
                 </Button>
               )}
-              {step > 0 && <Button type="button" variant="secondary" leftIcon={<ArrowLeft className="h-4 w-4" />} onClick={() => setStep((value) => value - 1)}>Atrás</Button>}
-              {step < steps.length - 1
-                ? <Button type="button" rightIcon={<ArrowRight className="h-4 w-4" />} onClick={() => setStep((value) => value + 1)}>Siguiente</Button>
-                : <Button type="button" leftIcon={<Shield className="h-4 w-4" />} onClick={() => void finish()} loading={finishing}>Comenzar</Button>}
+              {step < steps.length - 1 ? (
+                <Button type="button" rightIcon={<ArrowRight className="h-4 w-4" />} onClick={() => setStep((v) => v + 1)}>
+                  Siguiente
+                </Button>
+              ) : (
+                <Button type="button" leftIcon={<Shield className="h-4 w-4" />} onClick={() => void finish(false)} loading={finishing}>
+                  Comenzar
+                </Button>
+              )}
             </div>
           </div>
         </div>
       </Modal>
 
       {guided && activeGuided && (
-        <section className="pointer-events-none fixed bottom-4 right-4 z-[120] w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-primary-300 bg-white p-4 shadow-2xl dark:border-primary-800 dark:bg-neutral-900" aria-live="polite">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-primary-700 dark:text-primary-300">Guía completa · {guidedStep + 1}/{guidedSteps.length}</span>
-            <button type="button" onClick={() => void finish()} className="pointer-events-auto text-xs font-semibold text-neutral-500 hover:text-neutral-900 dark:hover:text-white">Salir</button>
+        <>
+          <div className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-[119] flex items-center gap-2 rounded-full border border-emerald-300 bg-emerald-50/95 px-4 py-1.5 text-xs font-semibold text-emerald-900 shadow-lg backdrop-blur dark:border-emerald-700 dark:bg-emerald-950/90 dark:text-emerald-100">
+            <FlaskConical className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              Modo Práctica · {sandboxSession?.customer_name ?? 'Cliente de Prueba'} · Todo se borrará al salir
+            </span>
           </div>
-          <h2 className="mt-2 text-base font-bold text-neutral-900 dark:text-neutral-50">{activeGuided.title}</h2>
-          <p className="mt-1 text-sm leading-5 text-neutral-600 dark:text-neutral-300">{activeGuided.description}</p>
-          <p className="mt-3 rounded-lg bg-primary-50 px-3 py-2 text-xs font-semibold text-primary-800 dark:bg-primary-950/50 dark:text-primary-200">
-            {targetMissing ? 'No aparece este control para tu cuenta. Puedes saltarlo para continuar.' : `Pulsa “${activeGuided.control}” resaltado para continuar.`}
-          </p>
-          {targetMissing && <Button type="button" size="sm" className="pointer-events-auto mt-3" onClick={() => { setTargetMissing(false); setGuidedStep((current) => current + 1); }}>Saltar control</Button>}
-        </section>
+
+          <section
+            className="pointer-events-auto fixed bottom-4 right-4 z-[120] w-[min(26rem,calc(100vw-2rem))] rounded-2xl border-2 border-primary-400 bg-white p-4 shadow-2xl dark:border-primary-700 dark:bg-neutral-900"
+            aria-live="polite"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-primary-700 dark:text-primary-300">
+                Guía completa · {guidedStep + 1} / {guidedSteps.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => void finish(true)}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-error-DEFAULT hover:bg-error-bg/60 dark:hover:bg-error-bgDark/40"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Salir y limpiar
+              </button>
+            </div>
+            <h2 className="mt-2 text-base font-bold text-neutral-900 dark:text-neutral-50">{activeGuided.title}</h2>
+            <p className="mt-1 text-sm leading-5 text-neutral-600 dark:text-neutral-300">{activeGuided.description}</p>
+            <p className="mt-3 rounded-xl bg-primary-50 px-3 py-2 text-xs font-semibold text-primary-900 dark:bg-primary-950/50 dark:text-primary-200">
+              {targetMissing
+                ? `Control “${activeGuided.control}” no visible ahora; pulsa Siguiente para continuar.`
+                : `Haz clic / interactúa con “${activeGuided.control}” resaltado en naranja.`}
+            </p>
+            <div className="mt-3 flex items-center justify-between gap-2">
+              {guidedStep > 0 ? (
+                <Button type="button" size="xs" variant="ghost" onClick={() => setGuidedStep((c) => Math.max(0, c - 1))}>
+                  Anterior
+                </Button>
+              ) : (
+                <span />
+              )}
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => {
+                    setTargetMissing(false);
+                    setGuidedStep((c) => c + 1);
+                  }}
+                >
+                  {guidedStep + 1 >= guidedSteps.length ? 'Terminar' : 'Siguiente paso'}
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                  loading={finishing}
+                  onClick={() => void finish(true)}
+                >
+                  Finalizar y limpiar
+                </Button>
+              </div>
+            </div>
+          </section>
+        </>
       )}
     </>
   );

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Search, User, LogOut, Menu, Plus, ShieldCheck, Bell, KeyRound, AlertTriangle, Truck, Package, DollarSign, CreditCard, CheckCircle2 } from 'lucide-react';
+import { Search, User, LogOut, Menu, Plus, ShieldCheck, Bell, KeyRound, AlertTriangle, Truck, Package, DollarSign, CreditCard, CheckCircle2, BookOpenCheck, Rocket } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@components/ui/Button';
+import { UpdateModal } from '@components/updates/UpdateModal';
 import { Avatar } from '@components/ui/Avatar';
 import { Modal } from '@components/ui/Modal';
 import { FormField } from '@components/ui/FormField';
@@ -32,6 +33,7 @@ export function Header({ onMenuClick, onOpenCommandPalette, breadcrumbs }: Heade
   const markNotificationRead = useMarkNotificationRead();
   const changePassword = useChangePassword();
   const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [showUpdateModal, setShowUpdateModal] = useState(false);
   const seenNotificationIds = useRef<Set<number> | null>(null);
 
   useEffect(() => {
@@ -80,6 +82,8 @@ export function Header({ onMenuClick, onOpenCommandPalette, breadcrumbs }: Heade
 
   const userMenuItems: DropdownItem[] = [
     { label: `${user?.name ?? 'Usuario'} (${getRoleLabel(userRole)})`, value: 'role', icon: <ShieldCheck className="h-4 w-4" />, disabled: true },
+    { label: 'Guía rápida y completa', value: 'guide', icon: <BookOpenCheck className="h-4 w-4" /> },
+    { label: 'Buscar actualizaciones', value: 'updates', icon: <Rocket className="h-4 w-4" /> },
     { label: 'Cambiar contraseña', value: 'password', icon: <KeyRound className="h-4 w-4" /> },
     ...(canAccessPage(userRole, '/usuarios')
       ? [{ label: 'Gestión de usuarios', value: 'users', icon: <User className="h-4 w-4" /> }]
@@ -89,6 +93,8 @@ export function Header({ onMenuClick, onOpenCommandPalette, breadcrumbs }: Heade
 
   const handleUserSelect = (value: string) => {
     if (value === 'logout') logout();
+    if (value === 'guide') window.dispatchEvent(new CustomEvent('nova:open-guide'));
+    if (value === 'updates') setShowUpdateModal(true);
     if (value === 'users') navigate('/usuarios');
     if (value === 'password') {
       passwordForm.reset();
@@ -239,6 +245,7 @@ export function Header({ onMenuClick, onOpenCommandPalette, breadcrumbs }: Heade
           </div>
         </form>
       </Modal>
+      <UpdateModal isOpen={showUpdateModal} onClose={() => setShowUpdateModal(false)} />
     </>
   );
 }

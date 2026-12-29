@@ -1,0 +1,546 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request
+from pymongo import ReturnDocument
+from pymongo.client_session import ClientSession
+
+from ..db import by_id, col, find, insert, lookup, out, tx
+from ..tutorial_sessions import assert_active_tutorial_session
+from ..util import (
+    cents,
+    fail,
+    hash_password,
+    like,
+    method,
+    money,
+    num,
+    one_of,
+    opt,
+    require_roles,
+    text,
+    today,
+    valid_date,
+)
+
+router = APIRouter()
+
+ROLES = ["admin", "vendedor", "cobrador", "repartidor", "bodega"]
+NEW_USER_ROLES = ["admin", "vendedor", "repartidor"]
+
+
+def _update(name: str, item_id: Any, set_fields: dict[str, Any]) -> dict[str, Any]:
+    try:
+        numeric_id = int(item_id)
+    except (TypeError, ValueError):
+        fail("Registro no encontrado", 404)
+    doc = col(name).find_one_and_update(
+        {"_id": numeric_id},
+        {"$set": set_fields},
+        return_document=ReturnDocument.AFTER,
+    )
+    if not doc:
+        fail("Registro no encontrado", 404)
+    return out(doc)  # type: ignore[return-value]
+
+
+# ---------- Usuarios ----------
+@router.get("/users")
+def list_users(user: dict[str, Any] = Depends(require_roles("vendedor", "bodega"))):
+    rows = find("users", {}, sort=[("name", 1)])
+    result = []
+    for u in rows:
+        u_clean = {k: v for k, v in u.items() if k != "password_hash"}
+        result.append(u_clean)
+    return result
+
+
+@router.post("/users")
+async def create_user(request: Request, user: dict[str, Any] = Depends(require_roles())):
+    b = await request.json()
+    password = str(b.get("password") or "")
+    if len(password) < 8:
+        fail("La contraseña debe tener al menos 8 caracteres")
+    pct = num(b.get("commission_pct", 0), "comisión")
+    if pct > 100:
+        fail("Comisión no válida")
+    created = insert(
+        "users",
+        {
+            "username": text(b.get("username"), "usuario"),
+            "name": text(b.get("name"), "nombre"),
+            "password_hash": hash_password(password),
+            "role": one_of(b.get("role"), NEW_USER_ROLES, "puesto"),
+            "commission_pct": pct,
+            "active": True,
+            "tutorial_pending": True,
+            "created_at": datetime.now(timezone.utc),
+        },
+    )
+    return {"id": created["id"]}
+
+
+@router.put("/users/{user_id}/active")
+async def toggle_user_active(
+    user_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles()),
+):
+    if int(user_id) == int(user["id"]):
+        fail("No puedes desactivar tu propio usuario")
+    b = await request.json()
+    _update("users", user_id, {"active": bool(b.get("active"))})
+    return {"ok": True}
+
+
+# ---------- Clientes ----------
+@router.get("/customers")
+def list_customers(q: str = "", user: dict[str, Any] = Depends(require_roles("vendedor", "cobrador"))):
+    customers = find(
+        "customers",
+        {"$or": [{"name": like(q)}, {"phone": like(q)}]},
+        sort=[("name", 1)],
+        limit=300,
+    )
+    hidden = {"rfc", "razon_social", "regimen_fiscal", "codigo_postal", "uso_cfdi", "email"}
+    return [{k: v for k, v in c.items() if k not in hidden} for c in customers]
+
+
+def _customer_fields(b: dict[str, Any]) -> dict[str, Any]:
+    lat_raw = b.get("lat")
+    lng_raw = b.get("lng")
+    fields: dict[str, Any] = {
+        "name": text(b.get("name"), "nombre"),
+        "phone": text(b.get("phone"), "teléfono"),
+        "address": opt(b.get("address")),
+        "neighborhood": opt(b.get("neighborhood")),
+        "city": opt(b.get("city")),
+        "references_text": opt(b.get("references_text")),
+    }
+    if lat_raw not in (None, ""):
+        fields["lat"] = num(lat_raw, "latitud", min_val=-90)
+    if lng_raw not in (None, ""):
+        fields["lng"] = num(lng_raw, "longitud", min_val=-180)
+    return fields
+
+
+@router.post("/customers")
+async def create_customer(request: Request, user: dict[str, Any] = Depends(require_roles("vendedor"))):
+    b = await request.json()
+    training = (
+        assert_active_tutorial_session(b.get("tutorial_session_id"), user["id"])
+        if b.get("tutorial_session_id")
+        else None
+    )
+    doc = {
+        **_customer_fields(b),
+        "id_checked": bool(training),
+        "credit_approved": bool(training),
+        "credit_limit": 500000 if training else 0,
+        "created_at": datetime.now(timezone.utc),
+    }
+    if training:
+        doc["tutorial_session_id"] = training["id"]
+    return insert("customers", doc)
+
+
+@router.put("/customers/{customer_id}")
+async def update_customer(
+    customer_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("vendedor")),
+):
+    b = await request.json()
+    return _update("customers", customer_id, _customer_fields(b))
+
+
+@router.put("/customers/{customer_id}/credit")
+async def update_customer_credit(
+    customer_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles()),
+):
+    b = await request.json()
+    if b.get("credit_approved") and not b.get("id_checked"):
+        fail("Revisa la identificación antes de aprobar crédito")
+    _update(
+        "customers",
+        customer_id,
+        {
+            "id_checked": bool(b.get("id_checked")),
+            "credit_approved": bool(b.get("credit_approved")),
+            "credit_limit": num(b.get("credit_limit", 0), "límite"),
+        },
+    )
+    return {"ok": True}
+
+
+# ---------- Productos e inventario ----------
+@router.get("/products")
+def list_products(q: str = "", user: dict[str, Any] = Depends(require_roles("vendedor", "bodega", "cobrador", "repartidor"))):
+    rows = find(
+        "products",
+        {"active": True, "$or": [{"name": like(q)}, {"sku": like(q)}]},
+        sort=[("name", 1)],
+        limit=500,
+    )
+    agg = col("sales").aggregate(
+        [
+            {"$match": {"status": {"$ne": "cancelada"}}},
+            {"$unwind": "$items"},
+            {
+                "$group": {
+                    "_id": "$items.product_id",
+                    "n": {"$sum": {"$subtract": ["$items.qty", "$items.delivered_qty"]}},
+                }
+            },
+        ]
+    )
+    reserved = {x["_id"]: x["n"] for x in agg}
+    res: list[dict[str, Any]] = []
+    for p in rows:
+        item = dict(p)
+        if user["role"] != "admin":
+            item.pop("cost", None)
+        res_qty = int(reserved.get(p["id"], 0) or 0)
+        stock = int(p.get("stock") or 0)
+        item["reserved"] = res_qty
+        item["available"] = stock - res_qty
+        res.append(item)
+    return res
+
+
+def _opt_num(value: Any, name: str, *, min_val: float = 0, integer: bool = False):
+    if value is None or value == "":
+        return None
+    return num(value, name, min_val=min_val, integer=integer)
+
+
+def _opt_spec_3d(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    parts = value.get("parts")
+    clean_parts = parts[:120] if isinstance(parts, list) else []
+    st = value.get("style") if isinstance(value.get("style"), dict) else None
+    spec: dict[str, Any] = {
+        "shape_3d": opt(value.get("shape_3d")) or "sofa",
+        "category": opt(value.get("category")) or "sala",
+        "name": opt(value.get("name")) or "Mueble 3D",
+        "width_cm": float(value.get("width_cm") or 180),
+        "height_cm": float(value.get("height_cm") or 85),
+        "depth_cm": float(value.get("depth_cm") or 90),
+        "color_hex": opt(value.get("color_hex")) or "#b4532a",
+        "material": opt(value.get("material")) or "madera",
+        "confidence": float(value.get("confidence") or 0.9),
+        "description": opt(value.get("description")) or "",
+        "notes": [str(x) for x in (value.get("notes") or [])[:8]],
+        "parts": clean_parts,
+    }
+    if st:
+        style_obj: dict[str, Any] = {
+            "upholsteryStyle": opt(st.get("upholsteryStyle")) or "plain",
+            "legStyle": opt(st.get("legStyle")) or "tapered",
+            "armStyle": opt(st.get("armStyle")) or "track",
+            "backStyle": opt(st.get("backStyle")) or "tight",
+        }
+        if st.get("tuftCols"):
+            style_obj["tuftCols"] = int(st["tuftCols"])
+        if st.get("tuftRows"):
+            style_obj["tuftRows"] = int(st["tuftRows"])
+        spec["style"] = style_obj
+    return spec
+
+
+def _product_fields(b: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "sku": text(b.get("sku"), "clave"),
+        "name": text(b.get("name"), "nombre"),
+        "model": opt(b.get("model")),
+        "color": opt(b.get("color")),
+        "size": opt(b.get("size")),
+        "category": opt(b.get("category")),
+        "shape_3d": opt(b.get("shape_3d")),
+        "width_cm": _opt_num(b.get("width_cm"), "ancho (cm)", min_val=1),
+        "height_cm": _opt_num(b.get("height_cm"), "alto (cm)", min_val=1),
+        "depth_cm": _opt_num(b.get("depth_cm"), "fondo (cm)", min_val=1),
+        "material": opt(b.get("material")),
+        "color_hex": opt(b.get("color_hex")),
+        "image_url": opt(b.get("image_url")),
+        "spec_3d": _opt_spec_3d(b.get("spec_3d")),
+        "zone": opt(b.get("zone")),
+        "cost": num(b.get("cost", 0), "costo"),
+        "price_cash": num(b.get("price_cash"), "precio contado"),
+        "price_credit": num(b.get("price_credit"), "precio crédito"),
+        "min_stock": num(b.get("min_stock", 0), "mínimo", integer=True),
+    }
+
+
+@router.post("/products")
+async def create_product(request: Request, user: dict[str, Any] = Depends(require_roles())):
+    b = await request.json()
+    training = (
+        assert_active_tutorial_session(b.get("tutorial_session_id"), user["id"])
+        if b.get("tutorial_session_id")
+        else None
+    )
+    doc = {**_product_fields(b), "stock": 0, "active": True}
+    if training:
+        doc["tutorial_session_id"] = training["id"]
+    return insert("products", doc)
+
+
+@router.put("/products/{product_id}")
+async def update_product(
+    product_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles()),
+):
+    b = await request.json()
+    return _update("products", product_id, _product_fields(b))
+
+
+def move_stock(
+    product_id: Any,
+    qty: int,
+    reason: str,
+    ref: str | None,
+    user_id: int,
+    session: ClientSession | None,
+    set_fields: dict[str, Any] | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    pid = int(product_id)
+    flt: dict[str, Any] = {"_id": pid}
+    if qty < 0:
+        flt["stock"] = {"$gte": -qty}
+    change: dict[str, Any] = {"$inc": {"stock": qty}}
+    if set_fields:
+        change["$set"] = set_fields
+    p = col("products").find_one_and_update(
+        flt, change, return_document=ReturnDocument.AFTER, session=session
+    )
+    if not p:
+        fail("No hay existencia suficiente. Revisa el inventario.")
+    mv: dict[str, Any] = {
+        "product_id": p["_id"],
+        "qty": qty,
+        "reason": reason,
+        "ref": ref,
+        "user_id": user_id,
+        "created_at": datetime.now(timezone.utc),
+    }
+    if metadata and metadata.get("tutorial_session_id"):
+        mv["tutorial_session_id"] = metadata["tutorial_session_id"]
+    insert("movements", mv, session=session)
+    return {"stock": p["stock"]}
+
+
+@router.post("/products/{product_id}/adjust")
+async def adjust_product_stock(
+    product_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("bodega")),
+):
+    b = await request.json()
+    qty = int(num(b.get("qty"), "cantidad", min_val=-100000, integer=True))
+    reason = text(b.get("reason"), "motivo")
+    return tx(lambda s: move_stock(product_id, qty, reason, None, user["id"], s))
+
+
+@router.get("/movements")
+def list_movements(user: dict[str, Any] = Depends(require_roles("bodega"))):
+    rows = find("movements", {}, sort=[("_id", -1)], limit=200)
+    products = lookup("products", [r.get("product_id") for r in rows])
+    users = lookup("users", [r.get("user_id") for r in rows])
+    return [
+        {
+            **r,
+            "sku": products.get(r["product_id"], {}).get("sku"),
+            "product": products.get(r["product_id"], {}).get("name"),
+            "user_name": users.get(r["user_id"], {}).get("name"),
+        }
+        for r in rows
+    ]
+
+
+# ---------- Proveedores y compras (CPP) ----------
+@router.get("/suppliers")
+def list_suppliers(user: dict[str, Any] = Depends(require_roles("bodega"))):
+    return find("suppliers", {}, sort=[("name", 1)])
+
+
+@router.post("/suppliers")
+async def create_supplier(request: Request, user: dict[str, Any] = Depends(require_roles())):
+    b = await request.json()
+    training = (
+        assert_active_tutorial_session(b.get("tutorial_session_id"), user["id"])
+        if b.get("tutorial_session_id")
+        else None
+    )
+    rfc_val = opt(b.get("rfc"))
+    credit_days = (
+        int(num(b.get("credit_days"), "días de crédito", min_val=0, integer=True))
+        if b.get("credit_days") not in (None, "")
+        else 0
+    )
+    doc: dict[str, Any] = {
+        "name": text(b.get("name"), "nombre"),
+        "phone": opt(b.get("phone")),
+        "contact": opt(b.get("contact")),
+        "rfc": rfc_val.upper() if rfc_val else None,
+        "credit_days": credit_days,
+        "category": opt(b.get("category")),
+        "bank_info": opt(b.get("bank_info")),
+    }
+    if training:
+        doc["tutorial_session_id"] = training["id"]
+    return insert("suppliers", doc)
+
+
+@router.get("/purchases")
+def list_purchases(user: dict[str, Any] = Depends(require_roles("bodega"))):
+    rows = find("purchases", {}, sort=[("_id", -1)], limit=200)
+    suppliers = lookup("suppliers", [r.get("supplier_id") for r in rows])
+    res = []
+    for raw in rows:
+        p = {k: v for k, v in raw.items() if k != "invoice_ref"}
+        p["supplier"] = suppliers.get(p.get("supplier_id"), {}).get("name")
+        p["detail"] = ", ".join(f"{i['qty']} x {i['name']}" for i in p.get("items", []))
+        res.append(p)
+    return res
+
+
+@router.post("/purchases")
+async def create_purchase(request: Request, user: dict[str, Any] = Depends(require_roles())):
+    b = await request.json()
+    training = (
+        assert_active_tutorial_session(b.get("tutorial_session_id"), user["id"])
+        if b.get("tutorial_session_id")
+        else None
+    )
+    supplier = by_id("suppliers", b.get("supplier_id"))
+    if not supplier:
+        fail("Elige un proveedor")
+    if training and supplier.get("tutorial_session_id") != training["id"]:
+        fail("Usa el proveedor temporal de esta guía")
+    raw_items = b.get("items")
+    if not isinstance(raw_items, list) or not raw_items:
+        fail("Agrega al menos un producto")
+    items = []
+    for item in raw_items:
+        p = by_id("products", item.get("product_id"))
+        if not p:
+            fail("Producto no encontrado")
+        items.append(
+            {
+                "product_id": p["id"],
+                "name": p["name"],
+                "qty": int(num(item.get("qty"), "cantidad", min_val=1, integer=True)),
+                "cost": num(item.get("cost"), "costo"),
+            }
+        )
+    credit_days = int(supplier.get("credit_days") or 0)
+    if b.get("due_date"):
+        due = valid_date(b.get("due_date"), "vencimiento")
+    elif credit_days > 0:
+        due = (datetime.now(timezone.utc) + timedelta(days=credit_days)).strftime("%Y-%m-%d")
+    else:
+        due = None
+
+    doc: dict[str, Any] = {
+        "supplier_id": supplier["id"],
+        "items": items,
+        "status": "pedida",
+        "paid": 0,
+        "notes": opt(b.get("notes")),
+        "due_date": due,
+        "payment_history": [],
+        "expected_date": valid_date(b.get("expected_date"), "llegada") if b.get("expected_date") else None,
+        "total": money(sum(cents(i["cost"]) * i["qty"] for i in items)),
+        "created_at": datetime.now(timezone.utc),
+    }
+    if training:
+        doc["tutorial_session_id"] = training["id"]
+    return insert("purchases", doc)
+
+
+@router.post("/purchases/{purchase_id}/receive")
+def receive_purchase(purchase_id: int, user: dict[str, Any] = Depends(require_roles("bodega"))):
+    def _run(session: ClientSession | None):
+        c = col("purchases").find_one_and_update(
+            {"_id": int(purchase_id), "status": "pedida"},
+            {"$set": {"status": "recibida"}},
+            session=session,
+        )
+        if not c:
+            fail("La compra no está pendiente de recibir")
+        meta = {"tutorial_session_id": c["tutorial_session_id"]} if c.get("tutorial_session_id") else {}
+        for i in c.get("items", []):
+            move_stock(
+                i["product_id"],
+                int(i["qty"]),
+                "compra",
+                f"Compra {c['_id']}",
+                user["id"],
+                session,
+                {"cost": i["cost"]},
+                meta,
+            )
+        return {"ok": True}
+
+    return tx(_run)
+
+
+@router.post("/purchases/{purchase_id}/pay")
+async def pay_purchase(
+    purchase_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles()),
+):
+    b = await request.json()
+    amount = num(b.get("amount"), "monto", min_val=0.01)
+    how = method(b.get("method") or "transferencia")
+    reference = opt(b.get("reference"))
+
+    def _run(session: ClientSession | None):
+        c = by_id("purchases", purchase_id, session=session)
+        if not c or cents(c.get("paid", 0)) + cents(amount) > cents(c.get("total", 0)):
+            fail("El pago excede lo que se debe")
+        if c.get("tutorial_session_id"):
+            assert_active_tutorial_session(c["tutorial_session_id"], user["id"], session)
+        now = datetime.now(timezone.utc)
+        entry: dict[str, Any] = {
+            "amount": amount,
+            "method": how,
+            "reference": reference,
+            "day": today(),
+            "user_id": user["id"],
+            "created_at": now,
+        }
+        if c.get("tutorial_session_id"):
+            entry["tutorial_session_id"] = c["tutorial_session_id"]
+        col("purchases").update_one(
+            {"_id": c["id"]},
+            {
+                "$set": {"paid": money(cents(c.get("paid", 0)) + cents(amount))},
+                "$push": {"payment_history": entry},
+            },
+            session=session,
+        )
+        expense: dict[str, Any] = {
+            "concept": f"Pago a proveedor, compra {c['id']}" + (f" ({reference})" if reference else ""),
+            "category": "Proveedores",
+            "amount": amount,
+            "method": how,
+            "user_id": user["id"],
+            "day": today(),
+            "created_at": now,
+        }
+        if c.get("tutorial_session_id"):
+            expense["tutorial_session_id"] = c["tutorial_session_id"]
+        insert("expenses", expense, session=session)
+        return {"ok": True}
+
+    return tx(_run)

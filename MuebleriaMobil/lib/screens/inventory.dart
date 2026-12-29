@@ -88,7 +88,8 @@ class _InventoryPageState extends State<InventoryPage>
   }
 
   Future<void> _newSupplier() async {
-    final name = TextEditingController();
+    final isPractice = Session.tutorialSessionId != null;
+    final name = TextEditingController(text: isPractice ? 'Proveedor de Prueba' : '');
     final phone = TextEditingController();
     final contact = TextEditingController();
     final rfc = TextEditingController();
@@ -149,6 +150,7 @@ class _InventoryPageState extends State<InventoryPage>
         'category': category.text.trim(),
         'credit_days': days,
         'bank_info': bankInfo.text.trim(),
+        if (Session.tutorialSessionId != null) 'tutorial_session_id': Session.tutorialSessionId,
       });
       if (mounted) {
         toast(context, 'Proveedor registrado');
@@ -722,6 +724,7 @@ class _NewPurchaseSheetState extends State<_NewPurchaseSheet> {
     try {
       await Api.post('/purchases', {
         'supplier_id': _supplierId,
+        if (Session.tutorialSessionId != null) 'tutorial_session_id': Session.tutorialSessionId,
         'items': _items
             .map((item) => {
                   'product_id': item.product.id,

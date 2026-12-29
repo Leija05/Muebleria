@@ -66,8 +66,9 @@ process.once('SIGTERM', () => shutdown(0));
 if (await isListening(port)) {
   console.log(`[dev] API ya disponible en http://127.0.0.1:${port}`);
 } else {
-  console.log(`[dev] Iniciando API en http://127.0.0.1:${port}`);
-  apiChild = spawn(process.execPath, ['src/server.js'], {
+  console.log(`[dev] Iniciando API Python en http://127.0.0.1:${port}`);
+  const pythonBin = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
+  apiChild = spawn(pythonBin, ['run.py'], {
     cwd: backendDir,
     env: { ...process.env, PORT: String(port) },
     stdio: 'inherit',

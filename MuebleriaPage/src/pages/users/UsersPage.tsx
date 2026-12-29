@@ -18,7 +18,6 @@ import { useAuth } from '@lib/auth';
 import type { UserRecord } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
 import { Plus, UserCheck, UserX } from 'lucide-react';
-import { FirstRunTutorial } from '@components/tutorial/FirstRunTutorial';
 
 const ROLE_COLORS: Record<Role, 'success' | 'warning' | 'info' | 'neutral' | 'error'> = {
   admin: 'error',
@@ -57,7 +56,6 @@ export function UsersPage() {
 
   const [search, setSearch] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [previewRole, setPreviewRole] = useState<'admin' | 'vendedor' | 'repartidor' | null>(null);
 
   const form = useForm<CreateUserValues>({
     defaultValues: { role: 'vendedor' },
@@ -78,10 +76,9 @@ export function UsersPage() {
         role: values.role,
         commission_pct: 0,
       });
-      toastHelpers.success(`Usuario "${values.username}" creado. Revisa su guía de capacitación.`);
+      toastHelpers.success(`Usuario "${values.username}" creado. Su guía rápida iniciará cuando ese usuario entre por primera vez.`);
       form.reset({ role: 'vendedor' });
       setShowCreateModal(false);
-      setPreviewRole(values.role);
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo crear el usuario');
     }
@@ -197,7 +194,6 @@ export function UsersPage() {
           </div>
         </form>
       </Modal>
-      <FirstRunTutorial previewRole={previewRole} onPreviewClose={() => setPreviewRole(null)} />
     </div>
   );
 }

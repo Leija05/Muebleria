@@ -17,6 +17,8 @@ Future<FirstRunTutorialChoice?> showFirstRunTutorial(
 }) async {
   final isDriver = role == 'repartidor';
   final isSeller = role == 'vendedor';
+  final isCollector = role == 'cobrador';
+  final isWarehouse = role == 'bodega';
   final steps = isDriver
       ? const [
           _TutorialStep(
@@ -38,53 +40,77 @@ Future<FirstRunTutorialChoice?> showFirstRunTutorial(
             Icons.payments_outlined,
           ),
         ]
-      : isSeller
+      : isCollector
           ? const [
               _TutorialStep(
-                'Nueva venta',
-                'Busca muebles en el catálogo y revisa el precio antes de agregarlos al pedido.',
-                ['Elige contado o crédito para ver el precio correcto.', 'Confirma cantidades y cliente antes de registrar.'],
-                Icons.add_shopping_cart_outlined,
+                'Cobranza y vencidos',
+                'Consulta cuentas con atraso y registra abonos en tienda o visita.',
+                ['Aplica pagos totales o parciales al instante.', 'Concilia los cobros que reportan los repartidores.'],
+                Icons.payments_outlined,
               ),
               _TutorialStep(
-                'Ventas y clientes',
-                'Consulta folios, productos y datos de compradores desde los módulos de ventas y clientes.',
-                ['Abre una venta para revisar sus pagos y entregas.', 'Usa la búsqueda para localizar un cliente.'],
+                'Ventas y saldos',
+                'Revisa el historial de abonos y calendario de cualquier venta.',
+                ['Verifica el progreso pagado y fechas de corte.', 'Usa la guía completa para practicar sin afectar datos reales.'],
                 Icons.receipt_long_outlined,
               ),
-              _TutorialStep(
-                'Entregas y alertas',
-                'Sigue el avance de los pedidos y revisa los avisos nuevos.',
-                ['En Entregas puedes consultar el estado del pedido.', 'La campana muestra alertas disponibles.'],
-                Icons.local_shipping_outlined,
-              ),
             ]
-          : const [
-              _TutorialStep(
-                'Inicio y avisos',
-                'El inicio resume la operación y muestra los cambios importantes del negocio.',
-                ['Revisa ventas, saldos y entregas pendientes.', 'Las notificaciones informan de entregas y pagos nuevos.'],
-                Icons.space_dashboard_outlined,
-              ),
-              _TutorialStep(
-                'Ventas',
-                'Consulta operaciones de contado y crédito, sus pagos y el saldo de cada cliente.',
-                ['Abre un folio para ver productos, pagos y entregas.', 'Como administrador también puedes registrar ventas.'],
-                Icons.account_balance_wallet_outlined,
-              ),
-              _TutorialStep(
-                'Inventario y entregas',
-            'Sigue pedidos y revisa existencias, compras y proveedores.',
-            ['En Entregas verás rutas, firmas y evidencia.', 'En Inventario > Compras puedes usar Nueva compra y Nuevo proveedor.'],
-                Icons.inventory_2_outlined,
-              ),
-              _TutorialStep(
-                'Equipo y reportes',
-                'Administra accesos y consulta la actividad general del negocio.',
-                ['Crea cuentas de administrador, vendedor o repartidor.', 'Reportes ayudan a revisar el desempeño.'],
-                Icons.manage_accounts_outlined,
-              ),
-            ];
+          : isWarehouse
+              ? const [
+                  _TutorialStep(
+                    'Inventario y existencias',
+                    'Monitorea stock físico, apartados y productos con existencia baja.',
+                    ['Registra entradas y salidas manuales con motivo.', 'Recibe órdenes de compra para sumar inventario automáticamente.'],
+                    Icons.inventory_2_outlined,
+                  ),
+                  _TutorialStep(
+                    'Entregas y rutas',
+                    'Revisa entregas pendientes, asignadas y sus evidencias firmadas.',
+                    ['La guía completa crea datos de práctica y los borra al salir.', 'Todo regresa exactamente a la normalidad.'],
+                    Icons.local_shipping_outlined,
+                  ),
+                ]
+              : isSeller
+                  ? const [
+                      _TutorialStep(
+                        'Nueva venta',
+                        'Busca muebles en el catálogo y revisa el precio antes de agregarlos al pedido.',
+                        ['Elige contado o crédito para ver el precio correcto.', 'Confirma cantidades y cliente antes de registrar.'],
+                        Icons.add_shopping_cart_outlined,
+                      ),
+                      _TutorialStep(
+                        'Ventas y clientes',
+                        'Consulta folios, productos y datos de compradores desde los módulos de ventas y clientes.',
+                        ['Abre una venta para revisar sus pagos y entregas.', 'La guía completa crea un Cliente de Prueba y lo elimina al terminar.'],
+                        Icons.receipt_long_outlined,
+                      ),
+                      _TutorialStep(
+                        'Estudio IA 3D',
+                        'Captura fotos de muebles para generar modelos 3D completos y descripciones de venta.',
+                        ['Detecta todos los muebles visibles en las fotos.', 'Guárdalos directo al catálogo.'],
+                        Icons.auto_awesome_outlined,
+                      ),
+                    ]
+                  : const [
+                      _TutorialStep(
+                        'Inicio y avisos',
+                        'El inicio resume ventas, cobranza, CPP e inventario con alertas en tiempo real.',
+                        ['Revisa ventas, saldos y entregas pendientes.', 'Las notificaciones informan de entregas y pagos nuevos.'],
+                        Icons.space_dashboard_outlined,
+                      ),
+                      _TutorialStep(
+                        'Ventas y Estudio IA 3D',
+                        'Consulta operaciones de contado y crédito, y modela muebles en 3D desde fotografías.',
+                        ['Abre un folio para ver productos, pagos y entregas.', 'La guía completa usa un Cliente de Prueba temporal.'],
+                        Icons.account_balance_wallet_outlined,
+                      ),
+                      _TutorialStep(
+                        'Inventario, compras y entregas',
+                        'Administra proveedores, pedidos CPP, rutas, firmas y evidencias.',
+                        ['Al terminar o salir de la guía se borra todo lo de práctica.', 'Los formularios prellenan solo los campos mínimos.'],
+                        Icons.inventory_2_outlined,
+                      ),
+                    ];
 
   return showDialog<FirstRunTutorialChoice>(
     context: context,
@@ -109,7 +135,15 @@ Future<FirstRunTutorialChoice?> showFirstRunTutorial(
                       children: [
                         Expanded(
                           child: Text(
-                            isDriver ? 'Guía del repartidor' : isSeller ? 'Guía del vendedor' : 'Guía del administrador',
+                            isDriver
+                                ? 'Guía del repartidor'
+                                : isCollector
+                                    ? 'Guía de cobranza'
+                                    : isWarehouse
+                                        ? 'Guía de bodega'
+                                        : isSeller
+                                            ? 'Guía del vendedor'
+                                            : 'Guía del administrador',
                             style: Theme.of(context).textTheme.labelLarge?.copyWith(
                                   color: Theme.of(context).colorScheme.primary,
                                   fontWeight: FontWeight.w800,

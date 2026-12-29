@@ -132,6 +132,13 @@ class _AI3DViewerState extends State<AI3DViewer> {
                         _pitch = 0.16;
                       }),
                     ),
+                    _PresetPill(
+                      label: 'Superior',
+                      onTap: () => setState(() {
+                        _yaw = 0;
+                        _pitch = 1.25;
+                      }),
+                    ),
                   ],
                 ),
               ),

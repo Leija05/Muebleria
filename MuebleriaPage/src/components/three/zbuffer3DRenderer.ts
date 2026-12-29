@@ -894,11 +894,15 @@ export function aiPartsToZMeshes(
       lbl.includes('backrest');
 
     const isThrowBlanket =
-      lbl.includes('manta') ||
-      lbl.includes('cobija') ||
-      lbl.includes('pie de cama') ||
-      lbl.includes('throw') ||
-      lbl.includes('edred');
+      !lbl.includes('caída') &&
+      !lbl.includes('caida') &&
+      !lbl.includes('lateral') &&
+      !lbl.includes('colcha') &&
+      (lbl.includes('manta') ||
+        lbl.includes('cobija') ||
+        lbl.includes('pie de cama') ||
+        lbl.includes('throw') ||
+        lbl.includes('edred'));
 
     const matFinish: ZMaterialFinish =
       p.material === 'metal'

@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+import math
+import os
+import re
+from collections import OrderedDict
+from typing import Any
+from urllib.parse import urlencode
+
+import httpx
+from fastapi import APIRouter, Depends, Query
+
+from ..util import get_current_user
+
+router = APIRouter()
+
+_geocode_cache: OrderedDict[str, Any] = OrderedDict()
+_route_cache: OrderedDict[str, Any] = OrderedDict()
+CACHE_LIMIT = 300
+UA = "NovaFurniture/1.0 (gestion de entregas)"
+
+
+def _remember(cache: OrderedDict[str, Any], key: str, value: Any) -> Any:
+    if len(cache) >= CACHE_LIMIT:
+        cache.popitem(last=False)
+    cache[key] = value
+    return value
+
+
+def parse_coords(value: Any) -> dict[str, float] | None:
+    if isinstance(value, str):
+        parts = [p.strip() for p in value.split(",")]
+        if len(parts) >= 2:
+            try:
+                lat = float(parts[0])
+                lng = float(parts[1])
+            except ValueError:
+                return None
+            if math.isfinite(lat) and math.isfinite(lng) and -90 <= lat <= 90 and -180 <= lng <= 180:
+                return {"lat": lat, "lng": lng}
+        return None
+    if isinstance(value, dict):
+        try:
+            raw_lat = value.get("lat")
+            raw_lng = value.get("lng") if value.get("lng") is not None else value.get("lon")
+            if raw_lat is None or raw_lng is None:
+                return None
+            lat = float(raw_lat)
+            lng = float(raw_lng)
+        except (TypeError, ValueError):
+            return None
+        if math.isfinite(lat) and math.isfinite(lng) and -90 <= lat <= 90 and -180 <= lng <= 180:
+            return {"lat": lat, "lng": lng}
+    return None
+
+
+def _fetch_json(url: str, timeout_s: float = 8.0) -> Any:
+    with httpx.Client(timeout=timeout_s, headers={"User-Agent": UA, "Accept": "application/json"}) as client:
+        res = client.get(url)
+        res.raise_for_status()
+        return res.json()
+
+
+def geocode_address(address: str, near: dict[str, float] | None = None) -> dict[str, Any] | None:
+    clean = str(address or "").strip()[:240]
+    if len(clean) < 5:
+        return None
+    near_key = f"{near['lat']:.2f},{near['lng']:.2f}" if near else ""
+    key = f"{clean.lower()}|{near_key}"
+    if key in _geocode_cache:
+        return _geocode_cache[key]
+
+    try:
+        base = os.getenv("GEOCODER_URL", "https://photon.komoot.io/api/").strip()
+        if not base.endswith("/"):
+            base += "/"
+        collapsed = re.sub(r"\s+", " ", re.sub(r"#\s*", " ", clean)).strip()
+        variants = list(dict.fromkeys([clean, collapsed, f"{clean}, México"]))
+        for query in variants:
+            params: dict[str, str] = {"q": query, "limit": "1", "lang": "es"}
+            if near:
+                params["lat"] = str(near["lat"])
+                params["lon"] = str(near["lng"])
+            data = _fetch_json(f"{base}?{urlencode(params)}")
+            features = data.get("features") if isinstance(data, dict) else None
+            first = features[0] if isinstance(features, list) and features else None
+            coords = (first or {}).get("geometry", {}).get("coordinates") or []
+            if len(coords) < 2:
+                continue
+            raw_lng, raw_lat = coords[0], coords[1]
+            lat = float(raw_lat)
+            lng = float(raw_lng)
+            if not (math.isfinite(lat) and math.isfinite(lng) and -90 <= lat <= 90 and -180 <= lng <= 180):
+                continue
+            props = (first or {}).get("properties") or {}
+            display_name = ", ".join(
+                str(x)
+                for x in [
+                    props.get("name"),
+                    props.get("street"),
+                    props.get("housenumber"),
+                    props.get("city") or props.get("locality"),
+                    props.get("state"),
+                    props.get("country"),
+                ]
+                if x
+            )
+            return _remember(
+                _geocode_cache,
+                key,
+                {
+                    "lat": round(lat, 6),
+                    "lng": round(lng, 6),
+                    "display_name": (display_name or clean)[:200],
+                },
+            )
+        return _remember(_geocode_cache, key, None)
+    except Exception:
+        return None
+
+
+def _haversine_meters(a: dict[str, float], b: dict[str, float]) -> float:
+    rad = math.pi / 180.0
+    d_lat = (b["lat"] - a["lat"]) * rad
+    d_lng = (b["lng"] - a["lng"]) * rad
+    x = math.sin(d_lat / 2) ** 2 + math.cos(a["lat"] * rad) * math.cos(b["lat"] * rad) * math.sin(d_lng / 2) ** 2
+    return 6371000.0 * 2.0 * math.atan2(math.sqrt(x), math.sqrt(1.0 - x))
+
+
+def shortest_route(frm: dict[str, float], to: dict[str, float]) -> dict[str, Any]:
+    distance_m = round(_haversine_meters(frm, to))
+    fallback = {
+        "distance_m": distance_m,
+        "duration_s": round(distance_m / 11.0),
+        "coordinates": [[frm["lat"], frm["lng"]], [to["lat"], to["lng"]]],
+        "provider": "directa",
+    }
+    key = f"{frm['lat']:.5f},{frm['lng']:.5f}>{to['lat']:.5f},{to['lng']:.5f}"
+    if key in _route_cache:
+        return _route_cache[key]
+    try:
+        url = (
+            f"https://router.project-osrm.org/route/v1/driving/"
+            f"{frm['lng']},{frm['lat']};{to['lng']},{to['lat']}?overview=full&geometries=geojson&alternatives=3"
+        )
+        data = _fetch_json(url, 9.0)
+        routes = data.get("routes") if isinstance(data, dict) else []
+        if not routes:
+            return _remember(_route_cache, key, fallback)
+        best = min(routes, key=lambda r: float(r.get("distance", float("inf"))))
+        coords = best.get("geometry", {}).get("coordinates")
+        if not isinstance(coords, list) or len(coords) < 2:
+            return _remember(_route_cache, key, fallback)
+        return _remember(
+            _route_cache,
+            key,
+            {
+                "distance_m": round(float(best["distance"])),
+                "duration_s": round(float(best["duration"])),
+                "coordinates": [[c[1], c[0]] for c in coords],
+                "provider": "osrm_shortest",
+            },
+        )
+    except Exception:
+        return fallback
+
+
+@router.get("/geo/geocode")
+def geo_geocode(address: str = "", near: str | None = None, user: dict[str, Any] = Depends(get_current_user)):
+    near_coords = parse_coords(near) if near else None
+    found = geocode_address(address, near_coords)
+    return found or {"lat": None, "lng": None, "display_name": "", "error": "No se encontró la dirección"}
+
+
+@router.get("/geo/route")
+def geo_route(
+    frm: str | None = Query(default=None, alias="from"),
+    to: str | None = Query(default=None),
+    user: dict[str, Any] = Depends(get_current_user),
+):
+    from_coords = parse_coords(frm)
+    to_coords = parse_coords(to)
+    if not from_coords or not to_coords:
+        return {"error": "Coordenadas de origen o destino no válidas", "coordinates": []}
+    return shortest_route(from_coords, to_coords)

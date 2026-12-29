@@ -42,6 +42,9 @@ export function AIStudioPage() {
   const [photoUrl, setPhotoUrl] = useState<string>('');
   const [photoUrls, setPhotoUrls] = useState<string[]>([]);
   const [spec, setSpec] = useState<FurnitureSpec3D | null>(null);
+  const [detectedItems, setDetectedItems] = useState<FurnitureSpec3D[]>([]);
+  const [selectedItemIdx, setSelectedItemIdx] = useState<number>(0);
+  const [savingAll, setSavingAll] = useState(false);
   const [sku, setSku] = useState('');
   const [priceCash, setPriceCash] = useState('');
   const [priceCredit, setPriceCredit] = useState('');
@@ -75,11 +78,22 @@ export function AIStudioPage() {
       const urls = await Promise.all(images.map(compressImage));
       if (!urls.length) return;
       setPhotoUrls((current) => [...current, ...urls].slice(0, 4));
-      setPhotoUrl((current) => current || urls[0] || '');
+      setPhotoUrl((current) => current || (urls[0] ?? ''));
       setSpec(null);
+      setDetectedItems([]);
+      setSelectedItemIdx(0);
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo leer la imagen');
     }
+  }, []);
+
+  const applySelectedSpec = useCallback((target: FurnitureSpec3D) => {
+    setSpec(target);
+    const estCash = Math.max(1200, Math.round((target.width_cm * target.depth_cm * 0.48) / 100) * 100);
+    const skuPrefix = target.shape_3d.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 5) || 'MUEBL';
+    setSku(`MOD-${skuPrefix}-${Math.floor(100 + Math.random() * 900)}`);
+    setPriceCash(String(estCash));
+    setPriceCredit(String(Math.round((estCash * 1.16) / 100) * 100));
   }, []);
 
   const handleAnalyze = async () => {
@@ -92,19 +106,18 @@ export function AIStudioPage() {
     try {
       result = await analyze.mutateAsync({ image_urls: photoUrls.slice(0, 4) });
     } catch {
-      // Analyze one real view for silhouette and proportions. A tiled collage changes
-      // the apparent aspect ratio and can make a sofa look like a cabinet.
       result = await analyzePhotoLocally(photoUrls[0]!);
       sourceLabel = 'Visión Local HD';
     }
-    setSpec(result);
-    const estCash = Math.max(1200, Math.round((result.width_cm * result.depth_cm * 0.48) / 100) * 100);
-    const skuPrefix = result.shape_3d.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 5) || 'MUEBL';
-    setSku(`MOD-${skuPrefix}-${Math.floor(100 + Math.random() * 900)}`);
-    setPriceCash(String(estCash));
-    setPriceCredit(String(Math.round((estCash * 1.16) / 100) * 100));
+    const items = result.detected_items && result.detected_items.length > 0 ? result.detected_items : [result];
+    // Keep main composite ensemble first if there are multiple items
+    const ensembleList: FurnitureSpec3D[] =
+      items.length > 1 && items[0]?.name !== result.name ? [result, ...items] : items;
+    setDetectedItems(ensembleList);
+    setSelectedItemIdx(0);
+    applySelectedSpec(result);
     toastHelpers.success(
-      `Modelo 3D reconstruido (${sourceLabel}): ${result.parts.length} piezas · ${result.width_cm}×${result.height_cm}×${result.depth_cm} cm`
+      `Modelo 3D reconstruido (${sourceLabel}): ${result.parts.length} piezas · ${ensembleList.length} mueble(s) detectado(s)`
     );
   };
 
@@ -151,6 +164,44 @@ export function AIStudioPage() {
       toastHelpers.success('Mueble 3D guardado en el catálogo');
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo guardar el producto');
+    }
+  };
+
+  const handleSaveAllDetected = async () => {
+    if (detectedItems.length <= 1 || savingAll) return;
+    setSavingAll(true);
+    let saved = 0;
+    try {
+      // Save individual pieces (skip duplicate ensemble if already first or save all uniquely)
+      for (let i = 0; i < detectedItems.length; i++) {
+        const item = detectedItems[i]!;
+        const prefix = item.shape_3d.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 5) || 'MUEBL';
+        const itemSku = `IA-${prefix}-${Math.floor(100 + Math.random() * 900)}-${i + 1}`;
+        const estCash = Math.max(1200, Math.round((item.width_cm * item.depth_cm * 0.48) / 100) * 100);
+        await createProduct.mutateAsync({
+          sku: itemSku,
+          name: item.name,
+          category: item.category,
+          shape_3d: item.shape_3d,
+          width_cm: item.width_cm,
+          height_cm: item.height_cm,
+          depth_cm: item.depth_cm,
+          color_hex: item.color_hex,
+          material: item.material,
+          image_url: photoUrl || undefined,
+          spec_3d: item,
+          price_cash: estCash,
+          price_credit: Math.round((estCash * 1.16) / 100) * 100,
+          min_stock: 1,
+          cost: 0,
+        });
+        saved++;
+      }
+      toastHelpers.success(`${saved} muebles guardados en el catálogo 3D`);
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : `Se guardaron ${saved} muebles antes del error`);
+    } finally {
+      setSavingAll(false);
     }
   };
 
@@ -267,7 +318,7 @@ export function AIStudioPage() {
                           aria-label={`Quitar vista ${index + 1}`}
                           onClick={() => {
                             setPhotoUrls((current) => current.filter((_, photoIndex) => photoIndex !== index));
-                            setPhotoUrl((current) => current === url ? (photoUrls.filter((_, photoIndex) => photoIndex !== index)[0] ?? '') : current);
+                            setPhotoUrl((current) => current === url ? (photoUrls.find((_, photoIndex) => photoIndex !== index) ?? '') : current);
                             setSpec(null);
                           }}
                           className="absolute right-2 top-2 rounded-full bg-neutral-900/75 p-1 text-white hover:bg-neutral-900"
@@ -346,6 +397,17 @@ export function AIStudioPage() {
                   <Button type="button" className="w-full" loading={createProduct.isPending} onClick={() => void handleSaveProduct()}>
                     Guardar mueble 3D en el catálogo
                   </Button>
+                  {detectedItems.length > 1 && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full"
+                      loading={savingAll}
+                      onClick={() => void handleSaveAllDetected()}
+                    >
+                      Guardar los {detectedItems.length} muebles detectados en el catálogo
+                    </Button>
+                  )}
                 </div>
               )}
             </CardContent>
@@ -357,7 +419,33 @@ export function AIStudioPage() {
               description="Geometría reconstruida pieza por pieza a partir de la foto"
               action={<Box className="h-5 w-5 text-primary-700" />}
             />
-            <CardContent>
+            <CardContent className="space-y-4">
+              {detectedItems.length > 1 && (
+                <div className="space-y-2 rounded-xl border border-neutral-200 bg-neutral-50/80 p-3 dark:border-neutral-800 dark:bg-neutral-900/50">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+                    Muebles detectados en la escena ({detectedItems.length})
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {detectedItems.map((item, idx) => (
+                      <button
+                        key={`${item.name}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setSelectedItemIdx(idx);
+                          applySelectedSpec(item);
+                        }}
+                        className={`rounded-full px-3 py-1 text-xs font-semibold transition-all ${
+                          selectedItemIdx === idx
+                            ? 'bg-primary-700 text-white shadow-sm'
+                            : 'bg-white text-neutral-700 border border-neutral-300 hover:border-primary-400 dark:bg-neutral-800 dark:text-neutral-200 dark:border-neutral-700'
+                        }`}
+                      >
+                        {idx === 0 && detectedItems.length > 1 ? `Conjunto: ${item.name}` : item.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {spec ? (
                 <Furniture3DViewerEnhanced
                   product={previewProduct}

@@ -27,10 +27,14 @@ class Session {
   static String name = '';
   static int? userId;
   static bool tutorialPending = false;
+  static String? tutorialSessionId;
+  static int? tutorialCustomerId;
+  static String? tutorialCustomerName;
 
   static final ValueNotifier<String?> tokenNotifier = ValueNotifier<String?>(null);
   static final ValueNotifier<ThemeMode> themeNotifier =
       ValueNotifier<ThemeMode>(ThemeMode.system);
+  static final ValueNotifier<String?> tutorialSessionNotifier = ValueNotifier<String?>(null);
 
   static bool get isLoggedIn => token != null && token!.isNotEmpty;
 
@@ -55,9 +59,7 @@ class Session {
     name = (user['name'] as String?) ?? '';
     userId = (user['id'] as num?)?.toInt();
     final tutorialFlag = user['tutorial_pending'];
-    tutorialPending = tutorialFlag is bool
-        ? tutorialFlag
-        : role == 'admin' || role == 'vendedor' || role == 'repartidor';
+    tutorialPending = tutorialFlag == true;
     await p.setString('token', token ?? '');
     await p.setString('role', role);
     await p.setString('name', name);
@@ -78,6 +80,20 @@ class Session {
     await p.setBool('tutorial_pending', false);
   }
 
+  static void setTutorialSession(Map<String, dynamic>? data) {
+    if (data == null) {
+      tutorialSessionId = null;
+      tutorialCustomerId = null;
+      tutorialCustomerName = null;
+      tutorialSessionNotifier.value = null;
+      return;
+    }
+    tutorialSessionId = '${data['id'] ?? ''}';
+    tutorialCustomerId = (data['customer_id'] as num?)?.toInt();
+    tutorialCustomerName = '${data['customer_name'] ?? 'Cliente de Prueba'}';
+    tutorialSessionNotifier.value = tutorialSessionId;
+  }
+
   static Future<void> clear() async {
     final p = await SharedPreferences.getInstance();
     await p.clear();
@@ -86,6 +102,7 @@ class Session {
     name = '';
     userId = null;
     tutorialPending = false;
+    setTutorialSession(null);
     tokenNotifier.value = null;
   }
 

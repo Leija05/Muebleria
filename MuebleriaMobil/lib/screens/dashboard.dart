@@ -54,11 +54,13 @@ class _DashboardPageState extends State<DashboardPage> {
             primary: false,
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
-              _Greeting(name: Session.name),
+              StaggeredReveal(index: 0, child: _Greeting(name: Session.name)),
               const SizedBox(height: 16),
               const SectionHeader(title: 'Accesos rápidos'),
               const SizedBox(height: 10),
-              LayoutBuilder(
+              StaggeredReveal(
+                index: 1,
+                child: LayoutBuilder(
                 builder: (context, constraints) {
                   final wide = constraints.maxWidth >= 620;
                   return GridView.count(
@@ -98,8 +100,11 @@ class _DashboardPageState extends State<DashboardPage> {
                   );
                 },
               ),
+              ),
               const SizedBox(height: 20),
-              LayoutBuilder(
+              StaggeredReveal(
+                index: 2,
+                child: LayoutBuilder(
                 builder: (context, constraints) {
                   final wide = constraints.maxWidth >= 520;
                   return GridView(
@@ -149,9 +154,16 @@ class _DashboardPageState extends State<DashboardPage> {
                         icon: Icons.inventory_2_outlined,
                         color: AppColors.brandDark,
                       ),
+                      StatTile(
+                        label: 'Por pagar (CPP)',
+                        value: compactMoney(d.payable),
+                        icon: Icons.account_balance_outlined,
+                        color: d.payable > 0 ? AppColors.error : AppColors.success,
+                      ),
                     ],
                   );
                 },
+              ),
               ),
               const SizedBox(height: 24),
               SectionHeader(

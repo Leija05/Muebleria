@@ -39,7 +39,7 @@ export function DashboardPage() {
   const { data, isLoading, isError, error, refetch } = useDashboardStats();
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 stagger-in">
       <PageHeader
         title="Dashboard"
         description="Panorama financiero, inventario y operación del día"

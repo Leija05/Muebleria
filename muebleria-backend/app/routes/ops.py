@@ -1,0 +1,844 @@
+from __future__ import annotations
+
+import base64
+import re
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request
+from pymongo.client_session import ClientSession
+
+from ..db import by_id, col, find, insert, lookup, out, tx
+from ..notifications import notify_admins
+from ..util import (
+    add_days,
+    cents,
+    fail,
+    get_current_user,
+    method,
+    money,
+    num,
+    one_of,
+    opt,
+    require_roles,
+    text,
+    today,
+    total,
+    valid_date,
+)
+from .catalog import move_stock
+from .geo import parse_coords
+from .sales import add_payment, summarize
+from .settings import branch_location
+
+router = APIRouter()
+
+OPEN = ["programada", "en_ruta"]
+PENDING = {"paid_reported": True, "payment_id": None, "captured_at": None, "dismiss_reason": None}
+_PNG_SIG = b"\x89PNG\r\n\x1a\n"
+
+
+# ---------- Entregas y rutas ----------
+@router.get("/deliveries")
+def list_deliveries(date: str | None = None, user: dict[str, Any] = Depends(require_roles("repartidor", "bodega", "vendedor"))):
+    flt: dict[str, Any] = (
+        {"scheduled_date": str(date)}
+        if date
+        else {"status": {"$in": [*OPEN, "fallida", "entregada"]}}
+    )
+    if user["role"] == "repartidor":
+        flt["driver_id"] = user["id"]
+
+    rows = find("deliveries", flt, sort=[("scheduled_date", 1), ("route", 1), ("stop_order", 1)])
+    branch = branch_location()
+    sales = lookup("sales", [d.get("sale_id") for d in rows])
+    customers = lookup("customers", [s.get("customer_id") for s in sales.values()])
+    users = lookup("users", [d.get("driver_id") for d in rows])
+
+    result = []
+    for raw in rows:
+        sig = raw.get("signature")
+        items = raw.get("items") or []
+        d = {k: v for k, v in raw.items() if k not in ("signature", "items")}
+        sale = sales.get(d.get("sale_id"), {})
+        c = customers.get(sale.get("customer_id"), {})
+        coords = parse_coords({"lat": d.get("lat"), "lng": d.get("lng")}) or parse_coords(
+            {"lat": c.get("lat"), "lng": c.get("lng")}
+        )
+        addr = ", ".join(x for x in [c.get("address"), c.get("neighborhood"), c.get("city")] if x)
+        result.append(
+            {
+                **d,
+                "has_signature": isinstance(sig, str) and sig.startswith("data:image/png;base64,"),
+                "driver": users.get(d.get("driver_id"), {}).get("name"),
+                "customer": c.get("name"),
+                "phone": c.get("phone"),
+                "address": addr,
+                "lat": coords["lat"] if coords else None,
+                "lng": coords["lng"] if coords else None,
+                "branch": branch,
+                "detail": ", ".join(f"{i['qty']} x {i['name']}" for i in items),
+            }
+        )
+    return result
+
+
+@router.get("/deliveries/{delivery_id}/evidence")
+def get_delivery_evidence(
+    delivery_id: int,
+    user: dict[str, Any] = Depends(require_roles("repartidor", "bodega", "vendedor")),
+):
+    delivery = by_id("deliveries", delivery_id)
+    if not delivery:
+        fail("Entrega no encontrada", 404)
+    if user["role"] == "repartidor" and delivery.get("driver_id") != user["id"]:
+        fail("Esta entrega no es tuya", 403)
+    if delivery.get("status") != "entregada":
+        fail("La entrega todavía no está confirmada", 409)
+    delivered_by = by_id("users", delivery.get("delivered_by")) if delivery.get("delivered_by") else None
+    return {
+        "id": delivery["id"],
+        "received_by": delivery.get("received_by"),
+        "signature": delivery.get("signature"),
+        "delivery_photo": delivery.get("delivery_photo"),
+        "delivered_at": delivery.get("delivered_at"),
+        "delivered_by": delivery.get("delivered_by"),
+        "delivered_by_name": delivered_by.get("name") if delivered_by else None,
+        "gps_coords": delivery.get("gps_coords"),
+        "notes": delivery.get("notes"),
+    }
+
+
+@router.post("/deliveries")
+async def create_delivery(request: Request, user: dict[str, Any] = Depends(require_roles("bodega", "vendedor"))):
+    b = await request.json()
+
+    def _run(session: ClientSession | None):
+        sale_doc = col("sales").find_one_and_update(
+            {"_id": int(b.get("sale_id") or 0), "status": {"$ne": "cancelada"}},
+            {"$inc": {"rev": 1}},
+            session=session,
+        )
+        sale = out(sale_doc)
+        if not sale:
+            fail("Venta no válida")
+        raw_items = b.get("items")
+        if not isinstance(raw_items, list) or not raw_items:
+            fail("Elige qué se va a entregar")
+
+        open_deliveries = find("deliveries", {"sale_id": sale["id"], "status": {"$in": OPEN}}, session=session)
+        scheduled: dict[int, int] = {}
+        for od in open_deliveries:
+            for item in od.get("items", []):
+                sid_item = int(item["sale_item_id"])
+                scheduled[sid_item] = scheduled.get(sid_item, 0) + int(item["qty"])
+
+        items = []
+        for x in raw_items:
+            qty = int(num(x.get("qty"), "cantidad", min_val=1, integer=True))
+            target_id = int(x.get("sale_item_id") or 0)
+            sale_item = next((si for si in sale.get("items", []) if int(si["id"]) == target_id), None)
+            already = scheduled.get(target_id, 0)
+            if not sale_item or qty > int(sale_item["qty"]) - int(sale_item.get("delivered_qty", 0)) - already:
+                fail("Se programa más de lo que falta por entregar")
+            scheduled[target_id] = already + qty
+            items.append(
+                {
+                    "sale_item_id": sale_item["id"],
+                    "product_id": sale_item["product_id"],
+                    "name": sale_item["name"],
+                    "qty": qty,
+                }
+            )
+
+        coords = parse_coords({"lat": b.get("lat"), "lng": b.get("lng")})
+        doc: dict[str, Any] = {
+            "sale_id": sale["id"],
+            "items": items,
+            "scheduled_date": valid_date(b.get("scheduled_date"), "fecha"),
+            "driver_id": int(num(b.get("driver_id"), "repartidor")) if b.get("driver_id") else None,
+            "route": opt(b.get("route")),
+            "stop_order": int(num(b.get("stop_order", 1), "parada")),
+            "notes": opt(b.get("notes")),
+            "status": "programada",
+            "paid_reported": False,
+            "payment_id": None,
+            "dismiss_reason": None,
+        }
+        if coords:
+            doc["lat"] = coords["lat"]
+            doc["lng"] = coords["lng"]
+        if sale.get("tutorial_session_id"):
+            doc["tutorial_session_id"] = sale["tutorial_session_id"]
+        d = insert("deliveries", doc, session=session)
+        return {"id": d["id"]}
+
+    return tx(_run)
+
+
+@router.put("/deliveries/{delivery_id}/location")
+async def update_delivery_location(
+    delivery_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("repartidor", "bodega", "vendedor")),
+):
+    b = await request.json()
+    point = parse_coords(b)
+    if not point:
+        fail("El punto del mapa no contiene coordenadas válidas")
+
+    def _run(session: ClientSession | None):
+        delivery = by_id("deliveries", delivery_id, session=session)
+        if not delivery or delivery.get("status") not in OPEN:
+            fail("La entrega no está abierta")
+        if user["role"] == "repartidor" and delivery.get("driver_id") != user["id"]:
+            fail("Esta entrega no es tuya", 403)
+        col("deliveries").update_one(
+            {"_id": delivery["id"]},
+            {
+                "$set": {
+                    "lat": point["lat"],
+                    "lng": point["lng"],
+                    "location_source": "mapa_confirmado",
+                    "location_updated_at": datetime.now(timezone.utc),
+                }
+            },
+            session=session,
+        )
+        sale = by_id("sales", delivery["sale_id"], session=session)
+        if sale and sale.get("customer_id"):
+            col("customers").update_one(
+                {"_id": sale["customer_id"]},
+                {"$set": {"lat": point["lat"], "lng": point["lng"]}},
+                session=session,
+            )
+        return {"id": delivery["id"], **point, "saved": True}
+
+    return tx(_run)
+
+
+@router.post("/deliveries/{delivery_id}/status")
+async def update_delivery_status(
+    delivery_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("repartidor", "bodega")),
+):
+    b = await request.json()
+    status = one_of(b.get("status"), ["en_ruta", "entregada", "fallida"], "estado")
+
+    def _run(session: ClientSession | None):
+        d = by_id("deliveries", delivery_id, session=session)
+        if not d or d.get("status") not in OPEN:
+            fail("La entrega ya está cerrada")
+        sale = by_id("sales", d["sale_id"], session=session)
+        if user["role"] == "repartidor" and d.get("driver_id") != user["id"]:
+            fail("Esta entrega no es tuya", 403)
+        if status == "fallida" and not opt(b.get("notes")):
+            fail("Escribe por qué no se entregó")
+
+        set_fields: dict[str, Any] = {"status": status}
+        if opt(b.get("notes")):
+            set_fields["notes"] = opt(b.get("notes"))
+        gps = parse_coords(b.get("gps_coords"))
+        if gps:
+            set_fields["gps_coords"] = gps
+        elif opt(b.get("gps_coords")):
+            set_fields["gps_coords"] = opt(b.get("gps_coords"))
+        if status == "en_ruta" and gps:
+            set_fields["start_gps_coords"] = gps
+
+        if status == "entregada":
+            set_fields["received_by"] = text(b.get("received_by"), "quién recibe")
+            signature = text(b.get("signature"), "firma de quien recibe")
+            encoded_sig = (
+                signature[len("data:image/png;base64,") :]
+                if signature.startswith("data:image/png;base64,")
+                else ""
+            )
+            if not encoded_sig or len(encoded_sig) > 500000 or not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", encoded_sig):
+                fail("La firma no es válida")
+            try:
+                png_bytes = base64.b64decode(encoded_sig, validate=True)
+            except Exception:
+                fail("La firma no es válida")
+            if len(png_bytes) < 8 or not png_bytes.startswith(_PNG_SIG):
+                fail("La firma no es válida")
+
+            set_fields["signature"] = signature
+            set_fields["delivered_by"] = user["id"]
+            set_fields["delivery_photo"] = opt(b.get("delivery_photo"))
+            set_fields["delivered_at"] = datetime.now(timezone.utc)
+            paid_flag = b.get("paid") is True
+            set_fields["paid_reported"] = paid_flag
+            set_fields["reported_method"] = method(b.get("paid_method") or "efectivo") if paid_flag else None
+            set_fields["reported_amount"] = (
+                num(b.get("paid_amount"), "monto", min_val=0.01)
+                if paid_flag and b.get("paid_amount")
+                else None
+            )
+            meta = {"tutorial_session_id": sale["tutorial_session_id"]} if sale and sale.get("tutorial_session_id") else {}
+            for x in d.get("items", []):
+                move_stock(
+                    x["product_id"],
+                    -int(x["qty"]),
+                    "entrega",
+                    f"Folio {d['sale_id']}",
+                    user["id"],
+                    session,
+                    {},
+                    meta,
+                )
+                col("sales").update_one(
+                    {"_id": d["sale_id"], "items.id": x["sale_item_id"]},
+                    {"$inc": {"items.$.delivered_qty": int(x["qty"])}},
+                    session=session,
+                )
+
+        col("deliveries").update_one({"_id": d["id"]}, {"$set": set_fields}, session=session)
+
+        if status == "entregada":
+            customer = by_id("customers", sale["customer_id"], session=session) if sale else None
+            cust_name = customer.get("name") if customer else "Cliente"
+            sale_type = sale.get("type") if sale else "venta"
+            href = f"/ventas/{sale['id']}" if sale else "/entregas"
+            base_data: dict[str, Any] = {
+                "sale_id": d["sale_id"],
+                "sale_type": sale_type,
+                "delivery_id": d["id"],
+                "received_by": set_fields["received_by"],
+                "delivered_by": user["name"],
+            }
+            if sale and sale.get("tutorial_session_id"):
+                base_data["tutorial_session_id"] = sale["tutorial_session_id"]
+            notify_admins(
+                session,
+                {
+                    "type": "delivery_completed",
+                    "title": "Pedido entregado",
+                    "message": f"{cust_name} · Venta #{d['sale_id']} a {sale_type} · Recibió {set_fields['received_by']} · {user['name']}",
+                    "href": href,
+                    "data": base_data,
+                },
+            )
+            if b.get("paid") is True:
+                pay_data = {
+                    "sale_id": d["sale_id"],
+                    "sale_type": sale_type,
+                    "delivery_id": d["id"],
+                    "amount": set_fields["reported_amount"],
+                    "method": set_fields["reported_method"],
+                    "status": "pendiente_de_captura",
+                }
+                if sale and sale.get("tutorial_session_id"):
+                    pay_data["tutorial_session_id"] = sale["tutorial_session_id"]
+                amt_prefix = f"{set_fields['reported_amount']} " if set_fields["reported_amount"] else ""
+                notify_admins(
+                    session,
+                    {
+                        "type": "payment_reported",
+                        "title": "Pago recibido en domicilio",
+                        "message": f"{cust_name} · Venta #{d['sale_id']} a {sale_type} · {amt_prefix}por {set_fields['reported_method']} · Reportó {user['name']}",
+                        "href": href,
+                        "data": pay_data,
+                    },
+                )
+        return {"ok": True}
+
+    return tx(_run)
+
+
+# ---------- Pagos reportados ----------
+@router.get("/pending-payments")
+def list_pending_payments(user: dict[str, Any] = Depends(require_roles("cobrador"))):
+    rows = find("deliveries", PENDING, sort=[("delivered_at", 1)])
+    sales = lookup("sales", [d.get("sale_id") for d in rows])
+    customers = lookup("customers", [s.get("customer_id") for s in sales.values()])
+    users = lookup("users", [d.get("driver_id") for d in rows])
+    return [
+        {
+            "id": d["id"],
+            "sale_id": d["sale_id"],
+            "delivered_at": d.get("delivered_at"),
+            "reported_amount": d.get("reported_amount"),
+            "reported_method": d.get("reported_method") or "efectivo",
+            "driver": users.get(d.get("driver_id"), {}).get("name"),
+            "customer": customers.get(sales.get(d.get("sale_id"), {}).get("customer_id"), {}).get("name"),
+        }
+        for d in rows
+    ]
+
+
+def _attend(delivery_id: int, set_fields: dict[str, Any], session: ClientSession | None) -> dict[str, Any]:
+    doc = col("deliveries").find_one_and_update(
+        {"_id": int(delivery_id), **PENDING},
+        {"$set": set_fields},
+        session=session,
+    )
+    if not doc:
+        fail("Ese aviso de pago ya fue atendido")
+    return out(doc)  # type: ignore[return-value]
+
+
+@router.post("/pending-payments/{delivery_id}/capture")
+async def capture_pending_payment(
+    delivery_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("cobrador")),
+):
+    b = await request.json()
+
+    def _run(session: ClientSession | None):
+        now = datetime.now(timezone.utc)
+        d = _attend(delivery_id, {"capture_started_at": now}, session)
+        sale = by_id("sales", d["sale_id"], session=session)
+        if not sale or sale.get("status") == "cancelada":
+            fail("No se puede conciliar el pago de una venta cancelada")
+
+        if sale.get("status") == "liquidada":
+            amount = money(cents(num(b.get("amount"), "monto", min_val=0.01)))
+            pay_method = method(b.get("method"))
+            col("deliveries").update_one(
+                {"_id": d["id"]},
+                {
+                    "$set": {
+                        "captured_at": now,
+                        "captured_amount": amount,
+                        "captured_method": pay_method,
+                        "captured_by": user["id"],
+                        "capture_status": "conciliado_sin_cargo",
+                    }
+                },
+                session=session,
+            )
+            notify_admins(
+                session,
+                {
+                    "type": "payment_reported",
+                    "title": "Pago de entrega conciliado",
+                    "message": f"Venta #{sale['id']} ya estaba liquidada · {amount} por {pay_method} · Confirmó {user['name']}; no se agregó otro cargo.",
+                    "href": f"/ventas/{sale['id']}",
+                    "data": {
+                        "sale_id": sale["id"],
+                        "delivery_id": d["id"],
+                        "amount": amount,
+                        "method": pay_method,
+                        "status": "conciliado_sin_cargo",
+                    },
+                },
+            )
+            return {"id": None, "balance": 0, "reconciled": True}
+
+        payment = add_payment(session, d["sale_id"], b.get("amount"), b.get("method"), user["id"])
+        col("deliveries").update_one(
+            {"_id": d["id"]},
+            {
+                "$set": {
+                    "captured_at": now,
+                    "captured_amount": payment["amount"],
+                    "captured_method": payment["method"],
+                    "captured_by": user["id"],
+                    "capture_status": "aplicado",
+                    "payment_id": payment["id"],
+                }
+            },
+            session=session,
+        )
+        return {**payment, "reconciled": False}
+
+    return tx(_run)
+
+
+@router.post("/pending-payments/{delivery_id}/dismiss")
+async def dismiss_pending_payment(
+    delivery_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles()),
+):
+    b = await request.json()
+    reason = text(b.get("reason"), "motivo")
+    return tx(lambda s: (_attend(delivery_id, {"dismiss_reason": reason}, s), {"ok": True})[1])
+
+
+# ---------- Notificaciones ----------
+@router.get("/notifications")
+def list_notifications(user: dict[str, Any] = Depends(require_roles("admin"))):
+    items = find("notifications", {"user_id": user["id"]}, sort=[("created_at", -1), ("_id", -1)], limit=40)
+    unread_count = col("notifications").count_documents({"user_id": user["id"], "read_at": None})
+    return {"items": items, "unread_count": unread_count}
+
+
+@router.put("/notifications/read-all")
+def mark_all_notifications_read(user: dict[str, Any] = Depends(require_roles("admin"))):
+    col("notifications").update_many(
+        {"user_id": user["id"], "read_at": None},
+        {"$set": {"read_at": datetime.now(timezone.utc)}},
+    )
+    return {"ok": True}
+
+
+@router.put("/notifications/{notification_id}/read")
+def mark_notification_read(notification_id: int, user: dict[str, Any] = Depends(require_roles("admin"))):
+    res = col("notifications").update_one(
+        {"_id": int(notification_id), "user_id": user["id"], "read_at": None},
+        {"$set": {"read_at": datetime.now(timezone.utc)}},
+    )
+    if res.matched_count == 0:
+        exists = col("notifications").find_one({"_id": int(notification_id), "user_id": user["id"]}, {"_id": 1})
+        if not exists:
+            fail("Notificación no encontrada", 404)
+    return {"ok": True}
+
+
+# ---------- Caja ----------
+def _cash_day(day_str: str | None = None) -> dict[str, Any]:
+    target_day = day_str or today()
+    payments = find("payments", {"day": target_day, "voided": False})
+    users = lookup("users", [p.get("user_id") for p in payments])
+    income = [
+        {
+            "id": p["id"],
+            "folio": p["sale_id"],
+            "concept": p["concept"],
+            "method": p["method"],
+            "amount": p["amount"],
+            "user_name": users.get(p.get("user_id"), {}).get("name"),
+        }
+        for p in payments
+    ]
+    expenses = find("expenses", {"day": target_day})
+
+    def sum_m(rows: list[dict[str, Any]], m: str) -> int:
+        return cents(total([x for x in rows if x.get("method") == m], "amount"))
+
+    totals_by_method = {}
+    for m in ("efectivo", "tarjeta", "transferencia"):
+        inc_c = sum_m(income, m)
+        exp_c = sum_m(expenses, m)
+        totals_by_method[m] = {
+            "income": money(inc_c),
+            "expense": money(exp_c),
+            "net": money(inc_c - exp_c),
+        }
+
+    closings = find("closings", {"day": target_day})
+    closing = closings[0] if closings else None
+    return {
+        "day": target_day,
+        "income": income,
+        "expenses": expenses,
+        "totals_by_method": totals_by_method,
+        "expected": money(sum_m(income, "efectivo") - sum_m(expenses, "efectivo")),
+        "closing": closing,
+    }
+
+
+@router.get("/cash")
+def get_cash(date: str | None = None, user: dict[str, Any] = Depends(require_roles())):
+    return _cash_day(date if date else None)
+
+
+@router.post("/expenses")
+async def create_expense(request: Request, user: dict[str, Any] = Depends(require_roles())):
+    b = await request.json()
+    insert(
+        "expenses",
+        {
+            "concept": text(b.get("concept"), "concepto"),
+            "category": opt(b.get("category")) or "General",
+            "amount": num(b.get("amount"), "monto", min_val=0.01),
+            "method": method(b.get("method")),
+            "user_id": user["id"],
+            "day": today(),
+            "created_at": datetime.now(timezone.utc),
+        },
+    )
+    return {"ok": True}
+
+
+@router.post("/cash/close")
+async def close_cash(request: Request, user: dict[str, Any] = Depends(require_roles())):
+    b = await request.json()
+    counted = num(b.get("counted"), "efectivo contado")
+    current = _cash_day()
+    if current.get("closing"):
+        fail("El corte de hoy ya se hizo")
+    insert(
+        "closings",
+        {
+            "day": current["day"],
+            "expected": current["expected"],
+            "counted": counted,
+            "user_id": user["id"],
+            "created_at": datetime.now(timezone.utc),
+        },
+    )
+    return {
+        "expected": current["expected"],
+        "difference": money(cents(counted) - cents(current["expected"])),
+    }
+
+
+# ---------- Garantías ----------
+@router.get("/warranties")
+def list_warranties(user: dict[str, Any] = Depends(require_roles("vendedor", "bodega"))):
+    rows = find("warranties", {}, sort=[("_id", -1)])
+    sales = lookup("sales", [w.get("folio") for w in rows])
+    customers = lookup("customers", [s.get("customer_id") for s in sales.values()])
+    return [
+        {
+            **w,
+            "customer": customers.get(sales.get(w.get("folio"), {}).get("customer_id"), {}).get("name"),
+            "phone": customers.get(sales.get(w.get("folio"), {}).get("customer_id"), {}).get("phone"),
+        }
+        for w in rows
+    ]
+
+
+@router.post("/warranties")
+async def create_warranty(request: Request, user: dict[str, Any] = Depends(require_roles("vendedor", "bodega"))):
+    b = await request.json()
+    item_id = int(b.get("sale_item_id") or 0)
+    sales = find("sales", {"items": {"$elemMatch": {"id": item_id, "delivered_qty": {"$gt": 0}}}})
+    if not sales:
+        fail("Solo se registra garantía de algo ya entregado")
+    sale = sales[0]
+    product_name = next((i["name"] for i in sale["items"] if i["id"] == item_id), "Mueble")
+    doc: dict[str, Any] = {
+        "sale_item_id": item_id,
+        "folio": sale["id"],
+        "product": product_name,
+        "issue": text(b.get("issue"), "problema"),
+        "status": "abierta",
+        "resolution": None,
+        "created_at": datetime.now(timezone.utc),
+    }
+    if sale.get("tutorial_session_id"):
+        doc["tutorial_session_id"] = sale["tutorial_session_id"]
+    insert("warranties", doc)
+    return {"ok": True}
+
+
+@router.put("/warranties/{warranty_id}")
+async def update_warranty(
+    warranty_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("bodega")),
+):
+    b = await request.json()
+    col("warranties").update_one(
+        {"_id": int(warranty_id)},
+        {
+            "$set": {
+                "status": one_of(b.get("status"), ["abierta", "en_proveedor", "resuelta", "rechazada"], "estado"),
+                "resolution": opt(b.get("resolution")),
+            }
+        },
+    )
+    return {"ok": True}
+
+
+# ---------- Cobranza, dashboard y reportes ----------
+def _active_sales() -> list[dict[str, Any]]:
+    return summarize(find("sales", {"status": "activa"}))
+
+
+@router.get("/collections")
+def list_collections(user: dict[str, Any] = Depends(require_roles("cobrador"))):
+    overdue = [s for s in _active_sales() if s.get("overdue", 0) > 0]
+    overdue.sort(key=lambda s: s["overdue"], reverse=True)
+    return overdue
+
+
+@router.get("/dashboard")
+def get_dashboard(user: dict[str, Any] = Depends(require_roles())):
+    day_str = today()
+    month = find("sales", {"day": {"$gte": f"{day_str[:7]}-01"}, "status": {"$ne": "cancelada"}})
+    active = _active_sales()
+    products = find("products", {}, sort=[("name", 1)])
+    purchases = find("purchases", {"status": {"$ne": "cancelada"}})
+    users = lookup("users", [s.get("seller_id") for s in month])
+
+    by_seller = []
+    for u in users.values():
+        mine = [s for s in month if s.get("seller_id") == u["id"]]
+        by_seller.append(
+            {
+                "seller": u["name"],
+                "sales": len(mine),
+                "total": total(mine, "total"),
+                "commission": total(mine, "commission"),
+            }
+        )
+    by_seller.sort(key=lambda r: r["total"], reverse=True)
+
+    payable = money(sum(cents(c.get("total", 0)) - cents(c.get("paid", 0)) for c in purchases))
+    receivable = total(active, "balance")
+    return {
+        "sales_today": total([s for s in month if s.get("day") == day_str], "total"),
+        "collected_today": total(find("payments", {"day": day_str, "voided": False}), "amount"),
+        "pending_deliveries": col("deliveries").count_documents({"status": {"$in": [*OPEN, "fallida"]}}),
+        "receivable": receivable,
+        "overdue": total(active, "overdue"),
+        "payable": payable,
+        "net_flow_cpp_cps": money(cents(receivable) - cents(payable)),
+        "inventory_value": money(sum(cents(p.get("cost", 0)) * int(p.get("stock", 0)) for p in products)),
+        "low_stock": [p for p in products if p.get("active") and int(p.get("stock", 0)) < int(p.get("min_stock", 0))],
+        "by_seller": by_seller,
+    }
+
+
+@router.get("/alerts")
+def get_alerts(user: dict[str, Any] = Depends(get_current_user)):
+    role = user["role"]
+    is_admin = role == "admin"
+    low_stock = (
+        col("products").count_documents({"active": True, "$expr": {"$lt": ["$stock", "$min_stock"]}})
+        if (is_admin or role in ("bodega", "vendedor"))
+        else 0
+    )
+    pending_payments = (
+        col("deliveries").count_documents(PENDING)
+        if (is_admin or role == "cobrador")
+        else 0
+    )
+    overdue_sales = (
+        len([s for s in _active_sales() if s.get("overdue", 0) > 0])
+        if (is_admin or role == "cobrador")
+        else 0
+    )
+    if is_admin or role in ("bodega", "repartidor", "vendedor"):
+        flt = (
+            {"status": {"$in": OPEN}, "driver_id": user["id"]}
+            if role == "repartidor"
+            else {"status": {"$in": [*OPEN, "fallida"]}}
+        )
+        pending_deliveries = col("deliveries").count_documents(flt)
+    else:
+        pending_deliveries = 0
+
+    return {
+        "low_stock_count": low_stock,
+        "pending_payments_count": pending_payments,
+        "overdue_count": overdue_sales,
+        "pending_deliveries_count": pending_deliveries,
+    }
+
+
+@router.get("/customers/{customer_id}/summary")
+def get_customer_summary(customer_id: int, user: dict[str, Any] = Depends(require_roles("vendedor", "cobrador"))):
+    customer = by_id("customers", customer_id)
+    if not customer:
+        fail("Cliente no encontrado", 404)
+    sales = summarize(find("sales", {"customer_id": customer["id"]}, sort=[("_id", -1)]))
+    active = [s for s in sales if s.get("status") == "activa"]
+    used_credit = total(active, "balance")
+    overdue_total = total(active, "overdue")
+    total_spent = total([s for s in sales if s.get("status") != "cancelada"], "total")
+    limit = float(customer.get("credit_limit") or 0)
+    utilization_pct = min(100, round((used_credit / limit) * 100)) if limit > 0 else 0
+    score = 85 if customer.get("credit_approved") else 55
+    if overdue_total > 0:
+        score -= min(45, round((overdue_total / max(1.0, used_credit or overdue_total)) * 45))
+    if utilization_pct > 85:
+        score -= 10
+    if any(s.get("status") == "liquidada" for s in sales):
+        score += 10
+    credit_score = max(10, min(100, score))
+    return {
+        "customer": customer,
+        "used_credit": used_credit,
+        "available_credit": max(0.0, money(cents(limit) - cents(used_credit))),
+        "overdue_total": overdue_total,
+        "total_spent": total_spent,
+        "credit_score": credit_score,
+        "utilization_pct": utilization_pct,
+        "sales": sales,
+    }
+
+
+@router.get("/reports")
+def get_reports(user: dict[str, Any] = Depends(require_roles())):
+    now_day = today()
+    start14 = add_days(now_day, -13)
+    sales = find("sales", {"status": {"$ne": "cancelada"}}, sort=[("_id", -1)])
+    payments = find("payments", {"day": {"$gte": start14}, "voided": False})
+    products = find("products", {"active": True})
+    product_map = {p["id"]: p for p in products}
+
+    daily_sales = []
+    for i in range(14):
+        d = add_days(start14, i)
+        ds = [s for s in sales if s.get("day") == d]
+        dp = [p for p in payments if p.get("day") == d]
+        daily_sales.append(
+            {
+                "day": d,
+                "sales_count": len(ds),
+                "sales_total": total(ds, "total"),
+                "collected_total": total(dp, "amount"),
+            }
+        )
+
+    product_stats: dict[int, dict[str, Any]] = {}
+    total_revenue = 0.0
+    total_est_cost = 0.0
+    for s in sales:
+        total_revenue = money(cents(total_revenue) + cents(s.get("total", 0)))
+        for item in s.get("items", []):
+            pid = int(item["product_id"])
+            prod = product_map.get(pid)
+            item_cost = float(prod.get("cost") or 0) * int(item["qty"]) if prod else 0.0
+            total_est_cost = money(cents(total_est_cost) + cents(item_cost))
+            cur = product_stats.setdefault(
+                pid,
+                {
+                    "product_id": pid,
+                    "sku": item.get("sku"),
+                    "name": item.get("name"),
+                    "qty": 0,
+                    "revenue": 0.0,
+                },
+            )
+            cur["qty"] += int(item["qty"])
+            cur["revenue"] = money(cents(cur["revenue"]) + cents(item["unit_price"]) * int(item["qty"]))
+
+    top_products = sorted(product_stats.values(), key=lambda x: x["revenue"], reverse=True)[:8]
+
+    active = _active_sales()
+    aging = {"bucket_1_15": 0.0, "bucket_16_30": 0.0, "bucket_31_plus": 0.0}
+    now_dt = datetime.strptime(now_day, "%Y-%m-%d")
+    for s in active:
+        if s.get("overdue", 0) <= 0:
+            continue
+        oldest = next((inst for inst in s.get("installments", []) if inst["due_date"] < now_day), None)
+        days_late = (
+            max(1, (now_dt - datetime.strptime(oldest["due_date"], "%Y-%m-%d")).days)
+            if oldest
+            else 1
+        )
+        if days_late <= 15:
+            aging["bucket_1_15"] = money(cents(aging["bucket_1_15"]) + cents(s["overdue"]))
+        elif days_late <= 30:
+            aging["bucket_16_30"] = money(cents(aging["bucket_16_30"]) + cents(s["overdue"]))
+        else:
+            aging["bucket_31_plus"] = money(cents(aging["bucket_31_plus"]) + cents(s["overdue"]))
+
+    gross_profit = money(cents(total_revenue) - cents(total_est_cost))
+    margin_pct = round((gross_profit / total_revenue) * 100, 1) if total_revenue > 0 else 0.0
+    return {
+        "daily_sales": daily_sales,
+        "top_products": top_products,
+        "aging": aging,
+        "margin": {
+            "revenue": total_revenue,
+            "estimated_cost": total_est_cost,
+            "gross_profit": gross_profit,
+            "margin_pct": margin_pct,
+        },
+        "stock_summary": {
+            "total_skus": len(products),
+            "total_units": sum(int(p.get("stock") or 0) for p in products),
+            "low_stock_count": len([p for p in products if int(p.get("stock") or 0) < int(p.get("min_stock") or 0)]),
+            "out_of_stock_count": len([p for p in products if int(p.get("stock") or 0) <= 0]),
+        },
+    }

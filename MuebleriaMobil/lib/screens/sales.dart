@@ -820,6 +820,7 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
       'discount': _discountValue,
       'down_payment': _downValue,
       'method': _method,
+      if (Session.tutorialSessionId != null) 'tutorial_session_id': Session.tutorialSessionId,
     };
     if (_type == 'credito') {
       body['num_payments'] = int.tryParse(_numPayments.text) ?? 1;
@@ -867,6 +868,14 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                   future: _customersFuture,
                   builder: (context, snap) {
                     final customers = snap.data ?? [];
+                    if (_customer == null && Session.tutorialCustomerId != null) {
+                      for (final c in customers) {
+                        if (c.id == Session.tutorialCustomerId) {
+                          _customer = c;
+                          break;
+                        }
+                      }
+                    }
                     return DropdownButtonFormField<Customer>(
                       initialValue: _customer,
                       decoration: fieldDecoration('Cliente'),

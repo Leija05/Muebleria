@@ -81,13 +81,14 @@ export function SignatureCapture({ value, onChange }: SignatureCaptureProps) {
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <label className="text-sm font-semibold text-neutral-800 dark:text-neutral-100">Firma de quien recibe *</label>
+        <span id="signature-canvas-label" className="text-sm font-semibold text-neutral-800 dark:text-neutral-100">Firma de quien recibe *</span>
         <Button type="button" size="xs" variant="ghost" leftIcon={<RotateCcw className="h-3.5 w-3.5" />} onClick={clear} disabled={!hasInk}>
           Borrar
         </Button>
       </div>
       <canvas
         ref={canvasRef}
+        aria-labelledby="signature-canvas-label"
         aria-label="Área para firmar la recepción"
         onPointerDown={start}
         onPointerMove={move}

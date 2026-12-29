@@ -1,3 +1,6 @@
+import { useEffect, useState } from 'react';
+import { useAuth } from '@lib/auth';
+
 export interface TutorialSession {
   id: string;
   customer_id: number;
@@ -7,9 +10,10 @@ export interface TutorialSession {
   expires_at: string;
 }
 
-const keyFor = (userId: number) => `muebleria:tutorial-session:${userId}`;
+const EVENT_NAME = 'nova:tutorial-session-changed';
+const keyFor = (userId: number | string) => `muebleria:tutorial-session:${userId}`;
 
-export function getTutorialSession(userId: number | undefined): TutorialSession | null {
+export function getTutorialSession(userId: number | string | undefined): TutorialSession | null {
   if (!userId) return null;
   try {
     const raw = sessionStorage.getItem(keyFor(userId));
@@ -21,11 +25,27 @@ export function getTutorialSession(userId: number | undefined): TutorialSession 
   }
 }
 
-export function storeTutorialSession(userId: number, session: TutorialSession): void {
+export function storeTutorialSession(userId: number | string, session: TutorialSession): void {
   sessionStorage.setItem(keyFor(userId), JSON.stringify(session));
+  window.dispatchEvent(new CustomEvent(EVENT_NAME));
 }
 
-export function clearTutorialSession(userId: number | undefined): void {
+export function clearTutorialSession(userId: number | string | undefined): void {
   if (!userId) return;
   sessionStorage.removeItem(keyFor(userId));
+  window.dispatchEvent(new CustomEvent(EVENT_NAME));
+}
+
+export function useTutorialSession(): TutorialSession | null {
+  const { user } = useAuth();
+  const [session, setSession] = useState<TutorialSession | null>(() => getTutorialSession(user?.id));
+
+  useEffect(() => {
+    const sync = () => setSession(getTutorialSession(user?.id));
+    sync();
+    window.addEventListener(EVENT_NAME, sync);
+    return () => window.removeEventListener(EVENT_NAME, sync);
+  }, [user?.id]);
+
+  return session;
 }

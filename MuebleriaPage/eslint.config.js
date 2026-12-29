@@ -6,7 +6,7 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import prettierConfig from 'eslint-config-prettier';
 
 export default tseslint.config(
-  { ignores: ['dist', 'node_modules', '*.config.*', '*.d.ts', 'coverage', 'storybook-static', 'src/*.js', 'src/**/*.js', 'src/api.js', 'src/business.js', 'src/ui.jsx', 'src/pages/**/*.jsx'] },
+  { ignores: ['dist', 'dist-electron', 'node_modules', 'electron', '*.config.*', '*.d.ts', '*.mjs', 'coverage', 'storybook-static'] },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   ...tseslint.configs.stylisticTypeChecked,

@@ -1,7 +1,8 @@
 import type { z } from 'zod';
 import type { AuthUser } from './types';
 
-const API_BASE = import.meta.env.VITE_API_URL || '';
+const isFileDesktop = typeof window !== 'undefined' && window.location.protocol === 'file:';
+const API_BASE = import.meta.env.VITE_API_URL || (isFileDesktop ? 'http://127.0.0.1:8000' : '');
 
 export type User = AuthUser;
 
@@ -47,7 +48,8 @@ class ApiError extends Error {
 async function request<T>(path: string, options: ApiOptions = {}): Promise<T> {
   const { params, headers, ...init } = options;
 
-  const url = new URL(`${API_BASE}/api${path}`, window.location.origin);
+  const baseOrigin = isFileDesktop ? 'http://127.0.0.1:8000' : window.location.origin;
+  const url = new URL(`${API_BASE}/api${path}`, baseOrigin);
   if (params) {
     Object.entries(params).forEach(([key, value]) => {
       if (value !== undefined && value !== null && value !== '') {
@@ -81,7 +83,8 @@ async function request<T>(path: string, options: ApiOptions = {}): Promise<T> {
 
   if (response.status === 401 && path !== '/login') {
     clearAuth();
-    window.location.href = '/login';
+    if (isFileDesktop) window.location.hash = '#/login';
+    else window.location.href = '/login';
     throw new ApiError('Sesión expirada', 401, data);
   }
 

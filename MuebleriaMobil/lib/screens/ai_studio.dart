@@ -18,9 +18,12 @@ class AIStudioPage extends StatefulWidget {
 class _AIStudioPageState extends State<AIStudioPage>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
-  String? _photoData;
+  final List<String> _photos = [];
   FurnitureSpec3D? _spec;
+  List<FurnitureSpec3D> _detectedItems = [];
+  int _selectedIdx = 0;
   bool _analyzing = false;
+  bool _savingAll = false;
   final _sku = TextEditingController();
   final _priceCash = TextEditingController();
   final _priceCredit = TextEditingController();
@@ -47,20 +50,40 @@ class _AIStudioPageState extends State<AIStudioPage>
     super.dispose();
   }
 
+  void _applySpec(FurnitureSpec3D target) {
+    final prefix = target.shape3d.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toUpperCase();
+    final shortPrefix = prefix.isEmpty ? 'MUEBL' : prefix.substring(0, prefix.length > 5 ? 5 : prefix.length);
+    final estCash = ((target.widthCm * target.depthCm * 0.48) / 100).round() * 100;
+    final cashFinal = estCash < 1200 ? 1200 : estCash;
+    setState(() {
+      _spec = target;
+      _sku.text = 'MOD-$shortPrefix-${100 + DateTime.now().millisecond % 900}';
+      _priceCash.text = '$cashFinal';
+      _priceCredit.text = '${((cashFinal * 1.16) / 100).round() * 100}';
+    });
+  }
+
   Future<void> _pick(ImageSource source) async {
     try {
-      final x = await ImagePicker().pickImage(
-        source: source,
-        imageQuality: 85,
-        maxWidth: 1200,
-      );
-      if (x == null) return;
-      final bytes = await x.readAsBytes();
-      final data = await compressToDataUrl(bytes);
+      if (source == ImageSource.gallery) {
+        final files = await ImagePicker().pickMultiImage(imageQuality: 85, maxWidth: 1200);
+        if (files.isEmpty) return;
+        for (final x in files.take(4 - _photos.length)) {
+          final bytes = await x.readAsBytes();
+          final data = await compressToDataUrl(bytes);
+          _photos.add(data);
+        }
+      } else {
+        final x = await ImagePicker().pickImage(source: source, imageQuality: 85, maxWidth: 1200);
+        if (x == null) return;
+        final bytes = await x.readAsBytes();
+        final data = await compressToDataUrl(bytes);
+        if (_photos.length < 4) _photos.add(data);
+      }
       if (!mounted) return;
       setState(() {
-        _photoData = data;
         _spec = null;
+        _detectedItems = [];
       });
     } catch (e) {
       if (mounted) toast(context, 'No se pudo abrir la imagen: ${cleanError(e)}', error: true);
@@ -68,21 +91,23 @@ class _AIStudioPageState extends State<AIStudioPage>
   }
 
   Future<void> _analyze() async {
-    if (_photoData == null) {
-      toast(context, 'Primero toma o elige una foto del mueble', error: true);
+    if (_photos.isEmpty) {
+      toast(context, 'Primero toma o elige al menos una foto del mueble', error: true);
       return;
     }
     setState(() => _analyzing = true);
     try {
-      final spec = await AIService.analyzePhoto(_photoData!);
+      final spec = await AIService.analyzePhotos(_photos);
       if (!mounted) return;
-      setState(() {
-        _spec = spec;
-        _sku.text = 'IA-${spec.shape3d.toUpperCase().substring(0, spec.shape3d.length > 6 ? 6 : spec.shape3d.length)}-${100 + DateTime.now().millisecond % 900}';
-        _priceCash.text = '${((spec.widthCm * spec.depthCm * 0.45) / 100).round() * 100}';
-        _priceCredit.text = '${(((num.tryParse(_priceCash.text) ?? 0) * 1.15) / 100).round() * 100}';
-      });
-      toast(context, 'Modelo 3D listo: ${spec.parts.length} piezas detectadas');
+      final list = spec.detectedItems.isNotEmpty
+          ? (spec.detectedItems.length > 1 && spec.detectedItems.first.name != spec.name
+              ? [spec, ...spec.detectedItems]
+              : spec.detectedItems)
+          : [spec];
+      _detectedItems = list;
+      _selectedIdx = 0;
+      _applySpec(spec);
+      toast(context, 'Modelo 3D listo: ${spec.parts.length} piezas · ${list.length} mueble(s) detectado(s)');
     } catch (e) {
       if (mounted) toast(context, e, error: true);
     } finally {
@@ -108,15 +133,53 @@ class _AIStudioPageState extends State<AIStudioPage>
         'depth_cm': spec.depthCm,
         'color_hex': spec.colorHex,
         'material': spec.material,
-        'image_url': _photoData,
+        'image_url': _photos.isNotEmpty ? _photos.first : null,
+        'spec_3d': spec.toJson(),
         'price_cash': num.tryParse(_priceCash.text) ?? 0,
         'price_credit': num.tryParse(_priceCredit.text) ?? 0,
         'cost': 0,
         'min_stock': 1,
       });
-      if (mounted) toast(context, 'Mueble guardado en el catálogo');
+      if (mounted) toast(context, 'Mueble 3D guardado en el catálogo');
     } catch (e) {
       if (mounted) toast(context, e, error: true);
+    }
+  }
+
+  Future<void> _saveAllDetected() async {
+    if (_detectedItems.length <= 1 || _savingAll) return;
+    setState(() => _savingAll = true);
+    var saved = 0;
+    try {
+      for (var i = 0; i < _detectedItems.length; i++) {
+        final item = _detectedItems[i];
+        final pfx = item.shape3d.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toUpperCase();
+        final sp = pfx.isEmpty ? 'MUEBL' : pfx.substring(0, pfx.length > 5 ? 5 : pfx.length);
+        final est = (((item.widthCm * item.depthCm * 0.48) / 100).round() * 100).clamp(1200, 999999);
+        await Api.post('/products', {
+          'sku': 'IA-$sp-${100 + DateTime.now().millisecond % 900}-${i + 1}',
+          'name': item.name,
+          'category': item.category,
+          'shape_3d': item.shape3d,
+          'width_cm': item.widthCm,
+          'height_cm': item.heightCm,
+          'depth_cm': item.depthCm,
+          'color_hex': item.colorHex,
+          'material': item.material,
+          'image_url': _photos.isNotEmpty ? _photos.first : null,
+          'spec_3d': item.toJson(),
+          'price_cash': est,
+          'price_credit': ((est * 1.16) / 100).round() * 100,
+          'cost': 0,
+          'min_stock': 1,
+        });
+        saved++;
+      }
+      if (mounted) toast(context, '$saved muebles 3D guardados en el catálogo');
+    } catch (e) {
+      if (mounted) toast(context, e, error: true);
+    } finally {
+      if (mounted) setState(() => _savingAll = false);
     }
   }
 
@@ -232,7 +295,7 @@ class _AIStudioPageState extends State<AIStudioPage>
                                 color: Colors.white,
                                 fontSize: 18,
                                 fontWeight: FontWeight.w800)),
-                        Text('Foto → Modelo 3D · Asistente',
+                        Text('Multi-vista → Todos los muebles en 3D',
                             style: TextStyle(
                                 color: Colors.white70, fontSize: 12)),
                       ],
@@ -270,28 +333,65 @@ class _AIStudioPageState extends State<AIStudioPage>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('1. Toma o sube la foto',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                Text('1. Toma o sube hasta 4 fotos (${_photos.length}/4)',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 10),
-                if (_photoData != null)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: Image.memory(
-                      base64Decode(_photoData!.split(',').last),
-                      height: 180,
-                      width: double.infinity,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const SizedBox(
-                          height: 120, child: Icon(Icons.broken_image_outlined)),
+                if (_photos.isNotEmpty)
+                  SizedBox(
+                    height: 140,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _photos.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 10),
+                      itemBuilder: (_, idx) => Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: Image.memory(
+                              base64Decode(_photos[idx].split(',').last),
+                              width: 132,
+                              height: 140,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                          Positioned(
+                            top: 6,
+                            right: 6,
+                            child: InkWell(
+                              onTap: () => setState(() {
+                                _photos.removeAt(idx);
+                                _spec = null;
+                                _detectedItems = [];
+                              }),
+                              child: const CircleAvatar(
+                                radius: 13,
+                                backgroundColor: Colors.black87,
+                                child: Icon(Icons.close, size: 15, color: Colors.white),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            bottom: 6,
+                            left: 6,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.black87,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text('Vista ${idx + 1}', style: const TextStyle(color: Colors.white, fontSize: 10)),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   )
                 else
                   Container(
-                    height: 130,
+                    height: 120,
                     width: double.infinity,
                     decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerHighest
-                          .withValues(alpha: .5),
+                      color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: .5),
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: const Column(
@@ -299,8 +399,8 @@ class _AIStudioPageState extends State<AIStudioPage>
                       children: [
                         Icon(Icons.add_a_photo_outlined, size: 34),
                         SizedBox(height: 6),
-                        Text('Selecciona una foto del mueble',
-                            style: TextStyle(fontSize: 13)),
+                        Text('Sube ángulos del mueble o habitación completa',
+                            style: TextStyle(fontSize: 12)),
                       ],
                     ),
                   ),
@@ -309,7 +409,7 @@ class _AIStudioPageState extends State<AIStudioPage>
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: () => _pick(ImageSource.camera),
+                        onPressed: _photos.length >= 4 ? null : () => _pick(ImageSource.camera),
                         icon: const Icon(Icons.photo_camera_outlined, size: 18),
                         label: const Text('Cámara'),
                       ),
@@ -317,7 +417,7 @@ class _AIStudioPageState extends State<AIStudioPage>
                     const SizedBox(width: 8),
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: () => _pick(ImageSource.gallery),
+                        onPressed: _photos.length >= 4 ? null : () => _pick(ImageSource.gallery),
                         icon: const Icon(Icons.photo_library_outlined, size: 18),
                         label: const Text('Galería'),
                       ),
@@ -335,7 +435,7 @@ class _AIStudioPageState extends State<AIStudioPage>
                               strokeWidth: 2, color: Colors.white))
                       : const Icon(Icons.auto_awesome),
                   label: Text(_analyzing
-                      ? 'Construyendo modelo 3D...'
+                      ? 'Analizando todos los muebles...'
                       : 'Analizar y crear modelo 3D'),
                   style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(46)),
@@ -344,6 +444,33 @@ class _AIStudioPageState extends State<AIStudioPage>
             ),
           ),
           const SizedBox(height: 16),
+          if (_detectedItems.length > 1) ...[
+            SectionHeader(title: 'Muebles detectados (${_detectedItems.length})'),
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var i = 0; i < _detectedItems.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(
+                          i == 0 ? 'Conjunto: ${_detectedItems[i].name}' : _detectedItems[i].name,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        selected: _selectedIdx == i,
+                        onSelected: (_) {
+                          _selectedIdx = i;
+                          _applySpec(_detectedItems[i]);
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           const SectionHeader(title: '2. Modelo 3D detallado'),
           const SizedBox(height: 10),
           AI3DViewer(spec: _spec),
@@ -425,7 +552,7 @@ class _AIStudioPageState extends State<AIStudioPage>
                         child: OutlinedButton.icon(
                           onPressed: _generateContent,
                           icon: const Icon(Icons.description_outlined, size: 18),
-                          label: const Text('Texto / WhatsApp'),
+                          label: const Text('WhatsApp'),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -438,6 +565,19 @@ class _AIStudioPageState extends State<AIStudioPage>
                       ),
                     ],
                   ),
+                  if (_detectedItems.length > 1) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _savingAll ? null : _saveAllDetected,
+                        icon: const Icon(Icons.library_add_outlined, size: 18),
+                        label: Text(_savingAll
+                            ? 'Guardando todos...'
+                            : 'Guardar los ${_detectedItems.length} muebles detectados'),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

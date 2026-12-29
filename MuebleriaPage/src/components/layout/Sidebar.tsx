@@ -17,7 +17,6 @@ import {
   Receipt,
   ClipboardList,
   Wallet,
-  Armchair,
   X,
   LogOut,
   Box,
@@ -25,6 +24,7 @@ import {
   Sliders,
   Sparkles,
 } from 'lucide-react';
+import { BrandLogo } from '@components/ui/BrandLogo';
 import { useAuth } from '@lib/auth';
 import { canAccessPage, getRoleLabel } from '@lib/auth/permissions';
 import { useSettings } from '@hooks/useApi';
@@ -129,13 +129,11 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
             className="flex items-center gap-2.5 min-w-0 group"
             aria-label={`${BUSINESS.name} - Inicio`}
           >
-            <div className="h-10 w-10 rounded-[14px] bg-gradient-to-br from-[#e4784e] to-[#a74725] flex items-center justify-center shadow-md shadow-black/20 flex-shrink-0 group-hover:brightness-110 transition-all">
-              <Armchair className="h-5 w-5 text-white" aria-hidden="true" />
-            </div>
+            <BrandLogo size="md" className="group-hover:scale-105 transition-transform duration-200" />
             {(!collapsed || mobileOpen) && (
               <div className={cn('min-w-0', collapsed && 'lg:hidden')}>
                 <p className="font-bold text-sm text-white tracking-tight truncate">{settings?.name ?? BUSINESS.name}</p>
-                <p className="text-[11px] text-neutral-400 truncate">Gestión mueblera</p>
+                <p className="text-[11px] text-neutral-400 truncate">Gestión mueblera · Suite 3D</p>
               </div>
             )}
           </NavLink>

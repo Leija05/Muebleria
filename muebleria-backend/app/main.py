@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+import asyncio
+import os
+import time
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pymongo.errors import DuplicateKeyError
+
+from .db import col, create_indexes, out
+from .routes import ai, catalog, geo, ops, sales, settings
+from .tutorial_sessions import cleanup_expired_tutorial_sessions
+from .util import HttpError, fail, sign_token, verify_password
+
+# Freno sencillo contra intentos repetidos de contraseña
+_attempts: dict[str, dict[str, Any]] = {}
+
+
+async def _tutorial_cleanup_loop() -> None:
+    while True:
+        await asyncio.sleep(15 * 60)
+        try:
+            cleanup_expired_tutorial_sessions()
+        except Exception as exc:
+            print(f"[tutorial] Error en limpieza automática: {exc}")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if not os.getenv("JWT_SECRET"):
+        raise RuntimeError("Falta JWT_SECRET en el archivo .env")
+    try:
+        create_indexes()
+        cleanup_expired_tutorial_sessions()
+    except Exception as exc:
+        print(f"[startup] Advertencia inicializando MongoDB: {exc}")
+    task = asyncio.create_task(_tutorial_cleanup_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
+def create_app() -> FastAPI:
+    application = FastAPI(title="Nova Furniture API", version="2.0.0", lifespan=lifespan)
+
+    raw_origins = os.getenv("CORS_ORIGINS", "*")
+    origins = ["*"] if raw_origins == "*" else [o.strip() for o in raw_origins.split(",") if o.strip()]
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @application.exception_handler(HttpError)
+    async def http_error_handler(_req: Request, exc: HttpError):
+        return JSONResponse(status_code=exc.status, content={"error": exc.message})
+
+    @application.exception_handler(DuplicateKeyError)
+    async def duplicate_key_handler(_req: Request, _exc: DuplicateKeyError):
+        return JSONResponse(status_code=400, content={"error": "Ese registro ya existe"})
+
+    @application.exception_handler(Exception)
+    async def unhandled_handler(_req: Request, exc: Exception):
+        print(f"[error] {exc}")
+        return JSONResponse(status_code=500, content={"error": "Error interno"})
+
+    @application.get("/api/health")
+    def health():
+        return {"ok": True, "engine": "python-fastapi"}
+
+    @application.post("/api/login")
+    async def login(request: Request):
+        b = await request.json()
+        raw_user = b.get("username")
+        username = raw_user if isinstance(raw_user, str) else ""
+        client_ip = request.client.host if request.client else "unknown"
+        key = f"{client_ip}|{username}"
+        now_ms = time.time() * 1000.0
+        a = _attempts.get(key)
+        if a and a["count"] >= 8 and now_ms - a["first"] < 15 * 60_000:
+            fail("Demasiados intentos, espera 15 minutos", 429)
+
+        u = out(col("users").find_one({"username": username, "active": True})) if username else None
+        if not u or not verify_password(str(b.get("password") or ""), str(u.get("password_hash") or "")):
+            fresh = not a or (now_ms - a["first"] >= 15 * 60_000)
+            _attempts[key] = {"count": 1, "first": now_ms} if fresh else {"count": a["count"] + 1, "first": a["first"]}
+            fail("Usuario o contraseña incorrectos", 401)
+
+        _attempts.pop(key, None)
+        return {
+            "token": sign_token(int(u["id"])),
+            "user": {
+                "id": u["id"],
+                "name": u["name"],
+                "role": u["role"],
+                "tutorial_pending": bool(u.get("tutorial_pending", False)),
+            },
+        }
+
+    for r in (catalog.router, sales.router, ops.router, settings.router, ai.router, geo.router):
+        application.include_router(r, prefix="/api")
+
+    return application
+
+
+app = create_app()

@@ -334,6 +334,19 @@ export interface DashboardResponse {
   by_seller: DashboardSellerStat[];
 }
 
+export interface AIProviderStatus {
+  id: 'gemini' | 'openai' | 'groq' | 'cohere';
+  label: string;
+  default_model: string;
+  configured: boolean;
+  has_db_key: boolean;
+  has_env_key: boolean;
+  source: 'database' | 'env' | 'both' | 'none';
+  masked_key: string;
+  db_masked_key: string;
+  env_masked_key: string;
+}
+
 export interface BusinessSettings {
   id?: number;
   name: string;
@@ -349,12 +362,15 @@ export interface BusinessSettings {
   privacy: string;
   seller_max_discount_pct: number;
   quote_valid_days: number;
-  brand_color: string;
   whatsapp_prefix: string;
   ai_provider?: string;
   ai_model?: string;
   ai_api_key?: string;
   has_ai_api_key?: boolean;
+  ai_providers_available?: string[];
+  ai_providers_status?: Record<'gemini' | 'openai' | 'groq' | 'cohere', AIProviderStatus>;
+  ai_keys_update?: Record<string, string>;
+  ai_keys_clear?: string[];
 }
 
 export interface AIPart3D {
@@ -388,6 +404,7 @@ export interface FurnitureSpec3D {
   description: string;
   notes: string[];
   parts: AIPart3D[];
+  detected_items?: FurnitureSpec3D[];
 }
 
 export interface AlertsSummary {
@@ -399,7 +416,7 @@ export interface AlertsSummary {
 
 export interface AdminNotification {
   id: number;
-  type: 'delivery_completed' | 'payment_received' | 'payment_reported' | string;
+  type: string;
   title: string;
   message: string;
   href: string;

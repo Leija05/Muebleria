@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { BrowserRouter, HashRouter } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from './components/ui';
 import { ThemeProvider } from './components/theme';
@@ -22,12 +22,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
   );
 }
 
+const isFileProtocol = typeof window !== 'undefined' && window.location.protocol === 'file:';
+const RouterImpl = isFileProtocol ? HashRouter : BrowserRouter;
+
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <BrowserRouter>
+    <RouterImpl>
       <Providers>
         <App />
       </Providers>
-    </BrowserRouter>
+    </RouterImpl>
   </React.StrictMode>
 );

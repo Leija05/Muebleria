@@ -6,6 +6,8 @@ import '../api.dart';
 import '../design_system.dart';
 import '../models.dart';
 import '../widgets/first_run_tutorial.dart';
+import '../widgets/nova_logo.dart';
+import '../widgets/update_sheet.dart';
 import 'ai_studio.dart';
 import 'collections.dart';
 import 'dashboard.dart';
@@ -223,9 +225,20 @@ class _HomeState extends State<Home> {
   Future<void> _showFirstRunTutorial() async {
     if (!mounted || _tutorialShown || !Session.tutorialPending) return;
     _tutorialShown = true;
+    await _openTutorialFlow();
+  }
+
+  Future<void> _openTutorialFlow() async {
     final choice = await showFirstRunTutorial(context, role: Session.role);
     if (!mounted || choice == null) return;
     if (choice == FirstRunTutorialChoice.fullGuide) {
+      try {
+        final session = await Api.post('/tutorial/session/start', {});
+        if (session is Map) {
+          Session.setTutorialSession(Map<String, dynamic>.from(session));
+        }
+      } catch (_) {}
+      if (!mounted) return;
       setState(() {
         _interactiveGuide = true;
         _guideStep = 0;
@@ -237,11 +250,19 @@ class _HomeState extends State<Home> {
 
   Future<void> _completeTutorial() async {
     if (mounted) setState(() => _interactiveGuide = false);
+    final sid = Session.tutorialSessionId;
     try {
-      await Api.post('/tutorial/complete', {});
-      await Session.completeTutorialLocally();
+      if (sid != null && sid.isNotEmpty) {
+        await Api.post('/tutorial/session/cleanup', {'session_id': sid});
+      }
+      if (Session.tutorialPending) {
+        await Api.post('/tutorial/complete', {});
+        await Session.completeTutorialLocally();
+      }
     } catch (error) {
       if (mounted) toast(context, error, error: true);
+    } finally {
+      Session.setTutorialSession(null);
     }
   }
 
@@ -355,18 +376,7 @@ class _HomeState extends State<Home> {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: scheme.primaryContainer,
-                borderRadius: BorderRadius.circular(13),
-              ),
-              child: Icon(
-                Icons.bed_outlined,
-                size: 20,
-                color: scheme.onPrimaryContainer,
-              ),
-            ),
+            const NovaLogo(size: 38),
             const SizedBox(width: 10),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -440,7 +450,11 @@ class _HomeState extends State<Home> {
           PopupMenuButton<String>(
             tooltip: 'Opciones',
             onSelected: (value) async {
-              if (value == 'password') {
+              if (value == 'guide') {
+                await _openTutorialFlow();
+              } else if (value == 'updates') {
+                await showUpdateCenterSheet(context);
+              } else if (value == 'password') {
                 _changePassword();
               } else if (value == 'logout') {
                 final ok = await confirmDialog(
@@ -454,6 +468,26 @@ class _HomeState extends State<Home> {
               }
             },
             itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'guide',
+                child: Row(
+                  children: [
+                    Icon(Icons.menu_book_outlined, size: 20),
+                    SizedBox(width: 10),
+                    Text('Guía rápida y completa'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'updates',
+                child: Row(
+                  children: [
+                    Icon(Icons.rocket_launch_outlined, size: 20),
+                    SizedBox(width: 10),
+                    Text('Actualizaciones'),
+                  ],
+                ),
+              ),
               PopupMenuItem(
                 value: 'password',
                 child: Row(
@@ -486,6 +520,23 @@ class _HomeState extends State<Home> {
               index: _guideStep,
               total: _guideSteps.length,
               onExit: _completeTutorial,
+              onNext: () {
+                final expected = _guideSteps[_guideStep];
+                final idx = tabs.indexWhere((t) => t.label == expected.label);
+                if (idx >= 0) {
+                  setState(() {
+                    _index = idx;
+                    if (_guideStep + 1 >= _guideSteps.length) {
+                      _interactiveGuide = false;
+                      unawaited(_completeTutorial());
+                    } else {
+                      _guideStep++;
+                    }
+                  });
+                } else {
+                  unawaited(_completeTutorial());
+                }
+              },
             ),
           Expanded(
             child: _TabTransition(
@@ -558,17 +609,20 @@ class _InteractiveGuideCard extends StatelessWidget {
   final int index;
   final int total;
   final Future<void> Function() onExit;
+  final VoidCallback onNext;
 
   const _InteractiveGuideCard({
     required this.step,
     required this.index,
     required this.total,
     required this.onExit,
+    required this.onNext,
   });
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final customer = Session.tutorialCustomerName;
     return Card(
       margin: const EdgeInsets.fromLTRB(12, 10, 12, 8),
       color: scheme.primaryContainer.withValues(alpha: .72),
@@ -590,9 +644,19 @@ class _InteractiveGuideCard extends StatelessWidget {
                         ),
                   ),
                 ),
-                TextButton(onPressed: onExit, child: const Text('Salir')),
+                TextButton(onPressed: onExit, child: const Text('Salir y limpiar')),
               ],
             ),
+            if (customer != null && customer.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: StatusChip(
+                  label: 'Práctica: $customer (se borrará al salir)',
+                  color: AppColors.success,
+                  icon: Icons.science_outlined,
+                  compact: true,
+                ),
+              ),
             Text(step.label, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
             const SizedBox(height: 3),
             Text(step.description, style: Theme.of(context).textTheme.bodySmall),
@@ -603,9 +667,13 @@ class _InteractiveGuideCard extends StatelessWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'Toca “${step.label}” en la barra inferior para continuar.',
+                    'Toca “${step.label}” abajo o pulsa Avanzar.',
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
                   ),
+                ),
+                FilledButton.tonal(
+                  onPressed: onNext,
+                  child: Text(index + 1 >= total ? 'Finalizar' : 'Avanzar'),
                 ),
               ],
             ),

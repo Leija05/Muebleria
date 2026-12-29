@@ -5,6 +5,7 @@ import path from 'path';
 const src = path.resolve(__dirname, './src');
 
 export default defineConfig({
+  base: './',
   plugins: [react()],
   resolve: {
     alias: {

@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '@lib/auth';
 import { getDefaultRouteForRole } from '@lib/auth/permissions';
-import { Card, Button, Input } from '@components/ui';
+import { Card, Button, Input, BrandLogo } from '@components/ui';
 import { ThemeToggleSimple } from '@components/theme';
-import { Armchair, Eye, EyeOff, Lock, ShieldCheck, Truck, Wallet } from 'lucide-react';
+import { Eye, EyeOff, Lock, ShieldCheck, Truck, Wallet } from 'lucide-react';
 import { BUSINESS } from '../../business';
 import type { Role } from '@lib/utils/constants';
 
@@ -46,9 +46,7 @@ export function LoginPage() {
           }}
         />
         <div className="relative z-10 flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-primary-700 flex items-center justify-center shadow-lg">
-            <Armchair className="h-6 w-6 text-white" />
-          </div>
+          <BrandLogo size="lg" animated />
           <div>
             <p className="font-bold text-lg tracking-tight">{BUSINESS.name}</p>
             <p className="text-xs text-neutral-400">Plataforma integral de mueblería</p>
@@ -88,9 +86,7 @@ export function LoginPage() {
       <div className="flex flex-col justify-between p-6 sm:p-10">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 lg:hidden">
-            <div className="h-9 w-9 rounded-xl bg-primary-700 flex items-center justify-center">
-              <Armchair className="h-5 w-5 text-white" />
-            </div>
+            <BrandLogo size="sm" />
             <span className="font-bold text-neutral-900 dark:text-neutral-100">{BUSINESS.name}</span>
           </div>
           <div className="ml-auto">

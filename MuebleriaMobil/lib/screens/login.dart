@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../design_system.dart';
+import '../widgets/nova_logo.dart';
 
 class Login extends StatefulWidget {
   const Login({super.key});
@@ -60,27 +61,9 @@ class _LoginState extends State<Login> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const SizedBox(height: 24),
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [scheme.primary, AppColors.brandDark],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: scheme.primary.withValues(alpha: .25),
-                          blurRadius: 24,
-                          offset: const Offset(0, 10),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(Icons.bed_outlined, size: 48, color: Colors.white),
-                  ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 20),
+                  const Center(child: NovaLogo(size: 82, animated: true)),
+                  const SizedBox(height: 20),
                   Text(
                     'Nova Furniture',
                     textAlign: TextAlign.center,

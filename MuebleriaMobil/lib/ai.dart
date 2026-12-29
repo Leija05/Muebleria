@@ -25,6 +25,16 @@ class AIPart3D {
         colorHex = '${j['color_hex'] ?? '#c8b8a2'}',
         material = '${j['material'] ?? 'fabric'}';
 
+  Map<String, dynamic> toJson() => {
+        'kind': kind,
+        'label': label,
+        'position': position,
+        'size': size,
+        'rotation': rotation,
+        'color_hex': colorHex,
+        'material': material,
+      };
+
   static List<double> _vec(dynamic v, int len, double fallback) =>
       List<double>.generate(
         len,
@@ -47,6 +57,8 @@ class FurnitureSpec3D {
   final String description;
   final List<String> notes;
   final List<AIPart3D> parts;
+  final Map<String, dynamic>? style;
+  final List<FurnitureSpec3D> detectedItems;
 
   FurnitureSpec3D.fromJson(Map<String, dynamic> j)
       : shape3d = '${j['shape_3d'] ?? 'sofa'}',
@@ -57,7 +69,7 @@ class FurnitureSpec3D {
         depthCm = (j['depth_cm'] as num?)?.toInt() ?? 90,
         colorHex = '${j['color_hex'] ?? '#c8b8a2'}',
         material = '${j['material'] ?? 'tela'}',
-        confidence = (j['confidence'] as num?)?.toDouble() ?? 0.8,
+        confidence = (j['confidence'] as num?)?.toDouble() ?? 0.85,
         description = '${j['description'] ?? ''}',
         notes = (j['notes'] as List? ?? [])
             .map((e) => '$e')
@@ -66,7 +78,28 @@ class FurnitureSpec3D {
         parts = (j['parts'] as List? ?? [])
             .whereType<Map>()
             .map((e) => AIPart3D.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+        style = j['style'] is Map ? Map<String, dynamic>.from(j['style'] as Map) : null,
+        detectedItems = (j['detected_items'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => FurnitureSpec3D.fromJson(Map<String, dynamic>.from(e)))
             .toList();
+
+  Map<String, dynamic> toJson() => {
+        'shape_3d': shape3d,
+        'category': category,
+        'name': name,
+        'width_cm': widthCm,
+        'height_cm': heightCm,
+        'depth_cm': depthCm,
+        'color_hex': colorHex,
+        'material': material,
+        if (style != null) 'style': style,
+        'confidence': confidence,
+        'description': description,
+        'notes': notes,
+        'parts': parts.map((p) => p.toJson()).toList(),
+      };
 }
 
 class AIContent {
@@ -85,17 +118,20 @@ class AIContent {
 }
 
 class AIService {
-  static Future<FurnitureSpec3D> analyzePhoto(String dataUrl, {String? hint}) async {
+  static Future<FurnitureSpec3D> analyzePhotos(List<String> dataUrls, {String? hint}) async {
     try {
       final res = await Api.post('/ai/analyze-photo', {
-        'image_url': dataUrl,
+        'image_urls': dataUrls.take(4).toList(),
         if (hint != null && hint.trim().isNotEmpty) 'name': hint.trim(),
       });
       return FurnitureSpec3D.fromJson(asMap(res));
     } catch (_) {
-      return analyzePhotoLocally(dataUrl, hint: hint);
+      return analyzePhotoLocally(dataUrls.first, hint: hint);
     }
   }
+
+  static Future<FurnitureSpec3D> analyzePhoto(String dataUrl, {String? hint}) =>
+      analyzePhotos([dataUrl], hint: hint);
 
   /// Extracts foreground proportions & dominant color locally when AI Vision key is unavailable.
   static Future<FurnitureSpec3D> analyzePhotoLocally(String dataUrl, {String? hint}) async {

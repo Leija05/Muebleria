@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import {
   Card,
@@ -25,6 +25,7 @@ import {
   useSuppliers,
 } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
+import { useTutorialSession } from '@lib/tutorialSession';
 import { day, mxn } from '@lib/utils/format';
 import { PAYMENT_METHODS, type Role } from '@lib/utils/constants';
 import type { PurchaseRecord } from '@lib/types';
@@ -46,6 +47,7 @@ interface DraftOrderItem {
 
 export function PurchasesPage() {
   const { user } = useAuth();
+  const tutorialSession = useTutorialSession();
   const userRole = (user?.role as Role) ?? 'bodega';
   const isAdmin = userRole === 'admin';
   const canManagePurchases = isAdmin || userRole === 'bodega';
@@ -76,6 +78,28 @@ export function PurchasesPage() {
 
   const supplierForm = useForm<{ name: string; phone: string; contact: string; rfc: string; credit_days: number; category: string; bank_info: string }>();
   const payForm = useForm<{ amount: number; method: string; reference: string }>({ defaultValues: { method: 'transferencia', reference: '' } });
+
+  useEffect(() => {
+    if (showSupplierModal && tutorialSession) {
+      supplierForm.reset({
+        name: `Proveedor de Prueba (${tutorialSession.id.slice(0, 4).toUpperCase()})`,
+        phone: '',
+        contact: '',
+        rfc: '',
+        credit_days: 0,
+        category: '',
+        bank_info: '',
+      });
+    }
+  }, [showSupplierModal, tutorialSession, supplierForm]);
+
+  useEffect(() => {
+    if (showOrderModal && tutorialSession && products.length > 0 && orderItems.length === 0) {
+      const p = products[0]!;
+      const unitCost = p.cost && p.cost > 0 ? Number(p.cost) : Number(p.price_cash ?? 1000);
+      setOrderItems([{ product_id: p.id, name: p.name, qty: 1, cost: unitCost }]);
+    }
+  }, [showOrderModal, tutorialSession, products, orderItems.length]);
 
   const today = new Date();
   const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
@@ -114,11 +138,13 @@ export function PurchasesPage() {
       const created = await createSupplier.mutateAsync({
         ...values,
         credit_days: values.credit_days ? Number(values.credit_days) : 0,
+        ...(tutorialSession ? { tutorial_session_id: tutorialSession.id } : {}),
       });
-      toastHelpers.success('Proveedor registrado');
+      toastHelpers.success(tutorialSession ? 'Proveedor temporal guardado (se limpiará al salir)' : 'Proveedor registrado');
       supplierForm.reset();
       setSupplierId(String(created.id));
       setShowSupplierModal(false);
+      window.dispatchEvent(new CustomEvent('nova:tour-advance'));
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo registrar el proveedor');
     }
@@ -135,14 +161,16 @@ export function PurchasesPage() {
         supplier_id: Number(supplierId),
         expected_date: expectedDate || undefined,
         due_date: dueDate || undefined,
+        ...(tutorialSession ? { tutorial_session_id: tutorialSession.id } : {}),
         items: orderItems.map(({ product_id, qty, cost }) => ({ product_id, qty, cost })),
       });
-      toastHelpers.success('Pedido a proveedor registrado en CPP');
+      toastHelpers.success(tutorialSession ? 'Pedido de práctica guardado (se limpiará al salir)' : 'Pedido a proveedor registrado en CPP');
       setOrderItems([]);
       setSupplierId('');
       setExpectedDate('');
       setDueDate('');
       setShowOrderModal(false);
+      window.dispatchEvent(new CustomEvent('nova:tour-advance'));
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo guardar el pedido');
     }

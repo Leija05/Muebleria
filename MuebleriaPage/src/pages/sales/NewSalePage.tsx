@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import {
@@ -23,6 +23,7 @@ import {
   useProducts,
 } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
+import { useTutorialSession } from '@lib/tutorialSession';
 import { day, mxn } from '@lib/utils/format';
 import { FREQUENCIES, PAYMENT_METHODS, type Frequency, type PaymentMethod } from '@lib/utils/constants';
 import type { ProductRecord, QuoteRecord } from '@lib/types';
@@ -74,6 +75,7 @@ export function NewSalePage() {
   const prefillSeed = stateData?.prefillItems;
 
   const { user } = useAuth();
+  const tutorialSession = useTutorialSession();
   const { data: products = [], isLoading: loadingProducts } = useProducts();
   const { data: customers = [], isLoading: loadingCustomers } = useCustomers();
   const createSale = useCreateSale();
@@ -116,6 +118,23 @@ export function NewSalePage() {
   const [showSchedulePreview, setShowSchedulePreview] = useState(false);
 
   const customerForm = useForm<QuickCustomerForm>();
+
+  useEffect(() => {
+    if (!tutorialSession) return;
+    if (!customerId) setCustomerId(String(tutorialSession.customer_id));
+  }, [tutorialSession, customerId]);
+
+  useEffect(() => {
+    if (showNewCustomer && tutorialSession) {
+      customerForm.reset({
+        name: `Cliente Prueba (${tutorialSession.id.slice(0, 4).toUpperCase()})`,
+        phone: '8670009999',
+        address: '',
+        neighborhood: '',
+        city: '',
+      });
+    }
+  }, [showNewCustomer, tutorialSession, customerForm]);
 
   const filteredProducts = useMemo(() => {
     const q = productQuery.trim().toLowerCase();
@@ -239,11 +258,13 @@ export function NewSalePage() {
         num_payments: isCredit ? numPayments : undefined,
         frequency: isCredit ? frequency : undefined,
         notes: notes.trim() || undefined,
+        ...(tutorialSession ? { tutorial_session_id: tutorialSession.id } : {}),
         items: cart.map((item) => ({ product_id: item.product.id, qty: item.qty })),
       });
       toastHelpers.success('Venta registrada correctamente');
       setShowConfirm(false);
-      navigate(`/ventas/${res.id}`);
+      if (!tutorialSession) navigate(`/ventas/${res.id}`);
+      else window.dispatchEvent(new CustomEvent('nova:tour-advance'));
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo registrar la venta');
     }
@@ -261,10 +282,19 @@ export function NewSalePage() {
     try {
       await createQuote.mutateAsync({
         customer_id: Number(customerId),
+        ...(tutorialSession ? { tutorial_session_id: tutorialSession.id } : {}),
         items: cart.map((item) => ({ product_id: item.product.id, qty: item.qty })),
       });
-      toastHelpers.success('Cotización guardada con vigencia de 15 días');
-      navigate('/cotizaciones');
+      toastHelpers.success(
+        tutorialSession
+          ? 'Cotización de práctica guardada (se limpiará al salir de la guía)'
+          : 'Cotización guardada con vigencia de 15 días'
+      );
+      if (tutorialSession) {
+        window.dispatchEvent(new CustomEvent('nova:tour-advance'));
+      } else {
+        navigate('/cotizaciones');
+      }
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo guardar la cotización');
     }
@@ -272,7 +302,10 @@ export function NewSalePage() {
 
   const handleCreateQuickCustomer = customerForm.handleSubmit(async (values) => {
     try {
-      const created = await createCustomer.mutateAsync(values);
+      const created = await createCustomer.mutateAsync({
+        ...values,
+        ...(tutorialSession ? { tutorial_session_id: tutorialSession.id } : {}),
+      });
       toastHelpers.success(`Cliente "${created.name}" registrado`);
       setCustomerId(String(created.id));
       customerForm.reset();

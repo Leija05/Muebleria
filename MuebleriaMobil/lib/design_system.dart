@@ -842,3 +842,50 @@ InputDecoration fieldDecoration(String label, {String? hint, Widget? prefix}) =>
       prefixIcon: prefix,
       border: const OutlineInputBorder(),
     );
+
+class StaggeredReveal extends StatefulWidget {
+  final Widget child;
+  final int index;
+
+  const StaggeredReveal({super.key, required this.child, this.index = 0});
+
+  @override
+  State<StaggeredReveal> createState() => _StaggeredRevealState();
+}
+
+class _StaggeredRevealState extends State<StaggeredReveal> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _opacity;
+  late final Animation<Offset> _slide;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 340),
+    );
+    final curve = CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic);
+    _opacity = curve;
+    _slide = Tween<Offset>(begin: const Offset(0, 0.06), end: Offset.zero).animate(curve);
+    final delayMs = (widget.index * 45).clamp(0, 260);
+    Future<void>.delayed(Duration(milliseconds: delayMs), () {
+      if (mounted) _ctrl.forward();
+    });
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.of(context).disableAnimations) return widget.child;
+    return FadeTransition(
+      opacity: _opacity,
+      child: SlideTransition(position: _slide, child: widget.child),
+    );
+  }
+}

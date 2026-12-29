@@ -25,6 +25,7 @@ import {
 } from '@hooks/useApi';
 import { useDebounce } from '@hooks/useDebounce';
 import { useAuth } from '@lib/auth';
+import { useTutorialSession } from '@lib/tutorialSession';
 import { day, formatFolio, mxn } from '@lib/utils/format';
 import { buildWhatsAppUrl } from '@lib/utils/whatsapp';
 import type { CustomerRecord } from '@lib/types';
@@ -48,6 +49,7 @@ interface CreditFormValues {
 
 export function CustomersPage() {
   const { user } = useAuth();
+  const tutorialSession = useTutorialSession();
   const userRole = (user?.role as Role) ?? 'vendedor';
   const isAdmin = userRole === 'admin';
   const canEdit = isAdmin || userRole === 'vendedor';
@@ -81,9 +83,25 @@ export function CustomersPage() {
 
   const openNewModal = () => {
     setEditingCustomer(null);
-    customerForm.reset({
-      name: '', phone: '', address: '', neighborhood: '', city: '', references_text: '',
-    });
+    customerForm.reset(
+      tutorialSession
+        ? {
+            name: `Cliente Prueba Extra (${tutorialSession.id.slice(0, 4).toUpperCase()})`,
+            phone: '8670009999',
+            address: '',
+            neighborhood: '',
+            city: '',
+            references_text: '',
+          }
+        : {
+            name: '',
+            phone: '',
+            address: '',
+            neighborhood: '',
+            city: '',
+            references_text: '',
+          }
+    );
     setShowModal(true);
   };
 
@@ -111,10 +129,14 @@ export function CustomersPage() {
         await updateCustomer.mutateAsync({ id: editingCustomer.id, ...values });
         toastHelpers.success('Cliente actualizado');
       } else {
-        await createCustomer.mutateAsync(values);
-        toastHelpers.success('Cliente registrado');
+        await createCustomer.mutateAsync({
+          ...values,
+          ...(tutorialSession ? { tutorial_session_id: tutorialSession.id } : {}),
+        });
+        toastHelpers.success(tutorialSession ? 'Cliente temporal guardado (se limpiará al salir)' : 'Cliente registrado');
       }
       setShowModal(false);
+      window.dispatchEvent(new CustomEvent('nova:tour-advance'));
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo guardar el cliente');
     }
@@ -201,7 +223,7 @@ export function CustomersPage() {
         description="Directorio de clientes, domicilios, historial 360° y líneas de crédito"
         actions={
           canEdit && (
-            <Button type="button" leftIcon={<Plus className="h-4 w-4" />} onClick={openNewModal}>
+            <Button type="button" data-tour="customer-new" leftIcon={<Plus className="h-4 w-4" />} onClick={openNewModal}>
               Nuevo cliente
             </Button>
           )
@@ -265,7 +287,7 @@ export function CustomersPage() {
               <Button type="button" variant="secondary" onClick={() => setShowModal(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" loading={createCustomer.isPending || updateCustomer.isPending}>
+              <Button type="submit" data-tour="customer-save" loading={createCustomer.isPending || updateCustomer.isPending}>
                 Guardar datos
               </Button>
             </div>

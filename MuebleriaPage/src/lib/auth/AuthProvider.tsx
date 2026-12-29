@@ -40,7 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { token, user: userData } = await authApi.login(username, password);
     const normalizedUser = {
       ...userData,
-      tutorial_pending: userData.tutorial_pending ?? ['admin', 'vendedor', 'repartidor'].includes(userData.role),
+      tutorial_pending: userData.tutorial_pending === true,
     };
     setToken(token);
     setUser(normalizedUser);

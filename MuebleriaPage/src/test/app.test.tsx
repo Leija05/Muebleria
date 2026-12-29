@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { ThemeProvider, ThemeToggle } from '@components/theme';
+import { BrandLogo } from '@components/ui/BrandLogo';
 import { Dropdown } from '@components/ui/Dropdown';
+import { UpdateModal } from '@components/updates/UpdateModal';
 import { canAccessPage, getDefaultRouteForRole } from '@lib/auth/permissions';
 import { generateBreadcrumbs } from '@components/layout/breadcrumbUtils';
 import { inferShape3D, resolveDimensionsCm } from '@components/three/furnitureBuilder';
+import { aiPartsToZMeshes } from '@components/three/zbuffer3DRenderer';
+import { clearTutorialSession, getTutorialSession, storeTutorialSession } from '@lib/tutorialSession';
 import { buildWhatsAppUrl, formatProductWhatsApp } from '@lib/utils/whatsapp';
 
 describe('ThemeProvider y ThemeToggle', () => {
@@ -134,5 +138,39 @@ describe('Motor 3D y utilidades comerciales', () => {
     expect(canAccessPage('vendedor', '/configuracion')).toBe(false);
     expect(canAccessPage('admin', '/reportes')).toBe(true);
     expect(canAccessPage('admin', '/configuracion')).toBe(true);
+  });
+
+  it('mantiene sesión aislada de tutorial y conserva caída lateral de colcha en 3D', () => {
+    storeTutorialSession(99, {
+      id: 'sess-123',
+      customer_id: 50,
+      customer_name: 'Cliente de Prueba',
+      product_id: 1,
+      product_name: 'Sofá',
+      expires_at: '2027-01-01T00:00:00Z',
+    });
+    expect(getTutorialSession(99)?.customer_id).toBe(50);
+    clearTutorialSession(99);
+    expect(getTutorialSession(99)).toBeNull();
+
+    const meshes = aiPartsToZMeshes([
+      { kind: 'box', label: 'Base cama', position: [0, 0.2, 0], size: [1.6, 0.2, 2.0], color_hex: '#6b4730', material: 'wood' },
+      { kind: 'box', label: 'Colchón', position: [0, 0.42, 0], size: [1.54, 0.24, 1.9], color_hex: '#f6f4f0', material: 'fabric' },
+      { kind: 'box', label: 'Caída colcha izq', position: [-0.8, 0.39, 0], size: [0.032, 0.36, 1.9], color_hex: '#2d4d34', material: 'fabric' },
+    ]);
+    const mattress = meshes.find((m) => m.w === 1.54);
+    const drape = meshes.find((m) => m.color === '#2d4d34');
+    expect(mattress).toBeDefined();
+    expect(drape).toBeDefined();
+    expect(drape!.y).toBeLessThanOrEqual(mattress!.y);
+  });
+
+  it('renderiza BrandLogo y la vista previa animada de UpdateModal', () => {
+    render(<BrandLogo showText subtitle="Edición Escritorio" />);
+    expect(screen.getByText('Nova Furniture')).toBeInTheDocument();
+
+    render(<UpdateModal isOpen onClose={vi.fn()} demoTrigger />);
+    expect(screen.getByText(/Nueva versión disponible/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Descargar e instalar/i })).toBeInTheDocument();
   });
 });

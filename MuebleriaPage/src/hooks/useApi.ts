@@ -41,6 +41,7 @@ function useInvalidateAll() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all });
     void queryClient.invalidateQueries({ queryKey: queryKeys.reports.all });
     void queryClient.invalidateQueries({ queryKey: queryKeys.alerts.all });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all });
     void queryClient.invalidateQueries({ queryKey: queryKeys.settings.all });
   };
 }
@@ -92,14 +93,21 @@ export function useMarkNotificationRead() {
 
 // ---------- Business Settings & Auth ----------
 export function useSettings(enabled = true) {
-  return useApiQuery<BusinessSettings>(queryKeys.settings.all, '/settings', undefined, { enabled });
+  return useApiQuery<BusinessSettings>(queryKeys.settings.all, '/settings', undefined, {
+    enabled,
+    refetchInterval: false,
+  });
 }
 
 export function useUpdateSettings() {
+  const queryClient = useQueryClient();
   const invalidate = useInvalidateAll();
   return useMutation<BusinessSettings, ApiError, Partial<BusinessSettings>>({
-    mutationFn: (payload) => api.put('/settings', payload),
-    onSuccess: invalidate,
+    mutationFn: (payload) => api.put<BusinessSettings>('/settings', payload),
+    onSuccess: (updated) => {
+      queryClient.setQueriesData({ queryKey: queryKeys.settings.all }, updated);
+      invalidate();
+    },
   });
 }
 
@@ -169,7 +177,7 @@ export function useQuotes() {
 
 export function useCreateQuote() {
   const invalidate = useInvalidateAll();
-  return useMutation<QuoteRecord, ApiError, { customer_id: number; items: { product_id: number; qty: number }[] }>({
+  return useMutation<QuoteRecord, ApiError, { customer_id: number; tutorial_session_id?: string; items: { product_id: number; qty: number }[] }>({
     mutationFn: (payload) => api.post('/quotes', payload),
     onSuccess: invalidate,
   });
@@ -199,7 +207,7 @@ export function useCustomerSummary(id: number | null) {
 
 export function useCreateCustomer() {
   const invalidate = useInvalidateAll();
-  return useMutation<CustomerRecord, ApiError, Partial<CustomerRecord>>({
+  return useMutation<CustomerRecord, ApiError, Partial<CustomerRecord> & { tutorial_session_id?: string }>({
     mutationFn: (payload) => api.post('/customers', payload),
     onSuccess: invalidate,
   });
@@ -369,7 +377,7 @@ export function useCreateSupplier() {
   return useMutation<
     SupplierRecord,
     ApiError,
-    { name: string; phone?: string; contact?: string; rfc?: string; credit_days?: number; category?: string; bank_info?: string }
+    { name: string; phone?: string; contact?: string; rfc?: string; credit_days?: number; category?: string; bank_info?: string; tutorial_session_id?: string }
   >({
     mutationFn: (payload) => api.post('/suppliers', payload),
     onSuccess: invalidate,
@@ -386,6 +394,7 @@ export function useCreatePurchase() {
       expected_date?: string;
       due_date?: string;
       notes?: string;
+      tutorial_session_id?: string;
       items: { product_id: number; qty: number; cost: number }[];
     }
   >({
@@ -433,8 +442,8 @@ export function useToggleUserActive() {
 
 // ---------- Inteligencia Artificial ----------
 export function useTestAI() {
-  return useMutation<{ ok: boolean; provider: string; model: string; response: string }, ApiError, void>({
-    mutationFn: () => api.post('/ai/test', {}),
+  return useMutation<{ ok: boolean; provider: string; model: string; response: string }, ApiError, { provider?: string } | undefined>({
+    mutationFn: (payload) => api.post('/ai/test', payload ?? {}),
   });
 }
 

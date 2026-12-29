@@ -229,7 +229,14 @@ export function DeliveriesPage() {
               size="xs"
               className="text-success-dark dark:text-success-light"
               leftIcon={<Check className="h-3.5 w-3.5" />}
-              onClick={() => { setSignatureData(null); setReceivedBy(''); setDeliverTarget(r); }}
+              onClick={() => {
+                setSignatureData(null);
+                setReceivedBy('');
+                setPaidReported(false);
+                setPaidAmount('');
+                setPaidMethod('efectivo');
+                setDeliverTarget(r);
+              }}
             >
               Entregada
             </Button>
@@ -407,9 +414,9 @@ export function DeliveriesPage() {
         ) : (
           <div className="space-y-3 text-sm">
             <p><strong>Confirmación:</strong> Entrega registrada</p>
-            <p><strong>Recibió:</strong> {String(evidence.received_by ?? '—')}</p>
-            <p><strong>Fecha:</strong> {evidence.delivered_at ? day(String(evidence.delivered_at)) : '—'}</p>
-            <p><strong>Repartidor:</strong> {String(evidence.delivered_by_name ?? '—')}</p>
+            <p><strong>Recibió:</strong> {typeof evidence.received_by === 'string' && evidence.received_by ? evidence.received_by : '—'}</p>
+            <p><strong>Fecha:</strong> {typeof evidence.delivered_at === 'string' && evidence.delivered_at ? day(evidence.delivered_at) : '—'}</p>
+            <p><strong>Repartidor:</strong> {typeof evidence.delivered_by_name === 'string' && evidence.delivered_by_name ? evidence.delivered_by_name : '—'}</p>
             <p><strong>Firma:</strong> {typeof evidence.signature === 'string' ? 'Registrada' : 'No capturada'}</p>
             {typeof evidence.signature === 'string' && <img src={evidence.signature} alt="Firma de quien recibió" className="max-h-56 w-full rounded-lg border border-neutral-200 bg-white object-contain" />}
             {evidence.gps_coords && typeof evidence.gps_coords === 'object' ? <p><strong>GPS:</strong> {String((evidence.gps_coords as Record<string, unknown>).lat)}, {String((evidence.gps_coords as Record<string, unknown>).lng)}</p> : null}
@@ -469,9 +476,9 @@ export function DeliveriesPage() {
           <section className="space-y-1 rounded-lg border border-neutral-300 p-4">
             <h2 className="mb-2 font-bold">Entrega confirmada</h2>
             <p><strong>Estado:</strong> Entregada</p>
-            <p><strong>Recibió:</strong> {String(evidence.received_by ?? '—')}</p>
-            <p><strong>Repartidor:</strong> {String(evidence.delivered_by_name ?? '—')}</p>
-            <p><strong>Fecha y hora:</strong> {evidence.delivered_at ? new Date(String(evidence.delivered_at)).toLocaleString('es-MX') : '—'}</p>
+            <p><strong>Recibió:</strong> {typeof evidence.received_by === 'string' && evidence.received_by ? evidence.received_by : '—'}</p>
+            <p><strong>Repartidor:</strong> {typeof evidence.delivered_by_name === 'string' && evidence.delivered_by_name ? evidence.delivered_by_name : '—'}</p>
+            <p><strong>Fecha y hora:</strong> {typeof evidence.delivered_at === 'string' && evidence.delivered_at ? new Date(evidence.delivered_at).toLocaleString('es-MX') : '—'}</p>
           </section>
           <section className="space-y-1 rounded-lg border border-neutral-300 p-4">
             <h2 className="mb-2 font-bold">Destino y artículos</h2>
