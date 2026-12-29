@@ -756,6 +756,7 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
   final _discount = TextEditingController(text: '0');
   final _downPayment = TextEditingController(text: '0');
   final _notes = TextEditingController();
+  final _productSearch = TextEditingController();
   final List<_SaleLine> _lines = [];
   bool _saving = false;
 
@@ -783,7 +784,24 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
     _discount.dispose();
     _downPayment.dispose();
     _notes.dispose();
+    _productSearch.dispose();
     super.dispose();
+  }
+
+  void _addOrIncrementProduct(Product p) {
+    final idx = _lines.indexWhere((l) => l.product.id == p.id);
+    setState(() {
+      if (idx >= 0) {
+        final next = _lines[idx].quantity + 1;
+        if (next <= p.available) {
+          _lines[idx].qty.text = '$next';
+        } else {
+          toast(context, 'Stock máximo disponible: ${p.available}', error: true);
+        }
+      } else {
+        _lines.add(_SaleLine(p));
+      }
+    });
   }
 
   double get _subtotal => _lines.fold<double>(
@@ -851,13 +869,42 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
       minChildSize: .6,
       builder: (context, scrollCtrl) => ListView(
         controller: scrollCtrl,
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+        padding: EdgeInsets.fromLTRB(20, 4, 20, MediaQuery.viewInsetsOf(context).bottom + 28),
         children: [
-          Text('Nueva venta',
-              style: Theme.of(context)
-                  .textTheme
-                  .headlineSmall
-                  ?.copyWith(fontWeight: FontWeight.w800)),
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: AppColors.brand.withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.point_of_sale_rounded, color: AppColors.brand),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Nueva venta',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      'Arma el carrito y define contado o plan a crédito.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Cerrar',
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
           const SizedBox(height: 16),
           Form(
             key: _form,
@@ -877,14 +924,19 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                       }
                     }
                     return DropdownButtonFormField<Customer>(
+                      isExpanded: true,
                       initialValue: _customer,
-                      decoration: fieldDecoration('Cliente'),
+                      decoration: fieldDecoration(
+                        'Cliente *',
+                        prefix: const Icon(Icons.person_outline),
+                      ),
                       items: customers
                           .map(
                             (c) => DropdownMenuItem(
                               value: c,
                               child: Text(
-                                '${c.name}${c.creditApproved ? '' : ' (sin crédito)'}',
+                                '${c.name}${c.creditApproved ? ' · Crédito activo' : ' (sin crédito)'}',
+                                maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -898,93 +950,244 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                 const SizedBox(height: 14),
                 SegmentedButton<String>(
                   segments: const [
-                    ButtonSegment(value: 'contado', label: Text('Contado')),
-                    ButtonSegment(value: 'credito', label: Text('Crédito')),
+                    ButtonSegment(value: 'contado', icon: Icon(Icons.payments_outlined, size: 18), label: Text('Contado')),
+                    ButtonSegment(value: 'credito', icon: Icon(Icons.credit_score_outlined, size: 18), label: Text('Crédito')),
                   ],
                   selected: {_type},
                   onSelectionChanged: (s) => setState(() => _type = s.first),
                 ),
-                const SizedBox(height: 14),
-                const SectionHeader(title: 'Productos'),
+                const SizedBox(height: 16),
+                const SectionHeader(
+                  title: 'Catálogo disponible',
+                  subtitle: 'Toca un mueble para agregarlo al pedido',
+                ),
                 const SizedBox(height: 8),
+                TextField(
+                  controller: _productSearch,
+                  decoration: fieldDecoration(
+                    'Filtrar mueble o SKU',
+                    prefix: const Icon(Icons.search, size: 18),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 10),
                 FutureBuilder<List<Product>>(
                   future: _productsFuture,
                   builder: (context, snap) {
                     if (snap.connectionState != ConnectionState.done) {
                       return const LinearProgressIndicator();
                     }
-                    final products = snap.data ?? [];
+                    final q = _productSearch.text.trim().toLowerCase();
+                    final products = (snap.data ?? [])
+                        .where((p) => p.available > 0)
+                        .where((p) => q.isEmpty || p.name.toLowerCase().contains(q) || p.sku.toLowerCase().contains(q))
+                        .toList();
                     if (products.isEmpty) {
-                      return const Text('No hay productos disponibles.');
+                      return AppCard(
+                        child: Text(
+                          q.isEmpty ? 'No hay productos disponibles en stock.' : 'Sin coincidencias para "$q".',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      );
                     }
-                    return Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: products
-                          .where((p) => p.available > 0)
-                          .map(
-                            (p) => ActionChip(
-                              label: Text('+ ${p.name}'),
-                              onPressed: () => setState(() => _lines.add(_SaleLine(p))),
-                            ),
-                          )
-                          .toList(),
+                    return LayoutBuilder(
+                      builder: (context, box) {
+                        final cols = box.maxWidth >= 460 ? 2 : 2;
+                        final cardW = (box.maxWidth - 10 * (cols - 1)) / cols;
+                        return Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: products.map((p) {
+                            final price = _type == 'credito' ? p.priceCredit : p.priceCash;
+                            final inCart = _lines
+                                .where((l) => l.product.id == p.id)
+                                .fold<int>(0, (sum, l) => sum + l.quantity);
+                            final selected = inCart > 0;
+                            return SizedBox(
+                              width: cardW,
+                              child: Material(
+                                color: selected
+                                    ? AppColors.brand.withValues(alpha: .08)
+                                    : Theme.of(context).colorScheme.surfaceContainerLowest,
+                                borderRadius: BorderRadius.circular(14),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: () => _addOrIncrementProduct(p),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(11),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: selected
+                                            ? AppColors.brand
+                                            : Theme.of(context).colorScheme.outlineVariant,
+                                        width: selected ? 1.5 : 1,
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                p.name,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 12.5,
+                                                  height: 1.2,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                              decoration: BoxDecoration(
+                                                color: selected
+                                                    ? AppColors.brand
+                                                    : AppColors.brand.withValues(alpha: .12),
+                                                borderRadius: BorderRadius.circular(999),
+                                              ),
+                                              child: Text(
+                                                selected ? '×$inCart' : '+',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: selected ? Colors.white : AppColors.brand,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                money(price),
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 13,
+                                                  color: AppColors.brand,
+                                                ),
+                                              ),
+                                            ),
+                                            Text(
+                                              '${p.available} disp',
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        );
+                      },
                     );
                   },
                 ),
-                const SizedBox(height: 12),
+                if (_lines.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  SectionHeader(
+                    title: 'Artículos seleccionados',
+                    subtitle: '${_lines.length} mueble(s)',
+                  ),
+                ],
+                const SizedBox(height: 8),
                 ..._lines.asMap().entries.map((entry) {
                   final i = entry.key;
                   final line = entry.value;
                   final price = _type == 'credito'
                       ? line.product.priceCredit
                       : line.product.priceCash;
-                  return AppCard(
-                    padding: const EdgeInsets.all(10),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(line.product.name,
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: AppCard(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  line.product.name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w700, fontSize: 13)),
-                              Text('${money(price)} · Disp: ${line.product.available}',
+                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                ),
+                                Text(
+                                  '${money(price)} c/u · Subtotal ${money(price * line.quantity)}',
                                   style: TextStyle(
-                                      fontSize: 11,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant)),
-                            ],
+                                    fontSize: 11.5,
+                                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        SizedBox(
-                          width: 64,
-                          child: TextFormField(
-                            controller: line.qty,
-                            keyboardType: TextInputType.number,
-                            textAlign: TextAlign.center,
-                            decoration: const InputDecoration(
-                                contentPadding: EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 8)),
-                            onChanged: (_) => setState(() {}),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.remove_circle_outline, size: 20),
+                            onPressed: () {
+                              if (line.quantity > 1) {
+                                setState(() => line.qty.text = '${line.quantity - 1}');
+                              } else {
+                                line.dispose();
+                                setState(() => _lines.removeAt(i));
+                              }
+                            },
                           ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          onPressed: () {
-                            line.dispose();
-                            setState(() => _lines.removeAt(i));
-                          },
-                        ),
-                      ],
+                          SizedBox(
+                            width: 42,
+                            child: TextFormField(
+                              controller: line.qty,
+                              keyboardType: TextInputType.number,
+                              textAlign: TextAlign.center,
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                              ),
+                              onChanged: (_) => setState(() {}),
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.add_circle_outline, size: 20),
+                            onPressed: () {
+                              if (line.quantity < line.product.available) {
+                                setState(() => line.qty.text = '${line.quantity + 1}');
+                              } else {
+                                toast(context, 'Stock máximo: ${line.product.available}', error: true);
+                              }
+                            },
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.delete_outline, size: 19),
+                            onPressed: () {
+                              line.dispose();
+                              setState(() => _lines.removeAt(i));
+                            },
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 }),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
@@ -992,7 +1195,7 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                         controller: _discount,
                         keyboardType:
                             const TextInputType.numberWithOptions(decimal: true),
-                        decoration: fieldDecoration('Descuento'),
+                        decoration: fieldDecoration('Descuento', prefix: const Icon(Icons.local_offer_outlined, size: 18)),
                         onChanged: (_) => setState(() {}),
                       ),
                     ),
@@ -1002,16 +1205,17 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                         controller: _downPayment,
                         keyboardType:
                             const TextInputType.numberWithOptions(decimal: true),
-                        decoration: fieldDecoration('Enganche'),
+                        decoration: fieldDecoration('Enganche', prefix: const Icon(Icons.savings_outlined, size: 18)),
                         onChanged: (_) => setState(() {}),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: _method,
-                  decoration: fieldDecoration('Método de pago'),
+                  decoration: fieldDecoration('Método de pago', prefix: const Icon(Icons.account_balance_wallet_outlined, size: 18)),
                   items: const [
                     DropdownMenuItem(value: 'efectivo', child: Text('Efectivo')),
                     DropdownMenuItem(value: 'tarjeta', child: Text('Tarjeta')),
@@ -1021,7 +1225,7 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                   onChanged: (v) => setState(() => _method = v ?? 'efectivo'),
                 ),
                 if (_type == 'credito') ...[
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
@@ -1029,11 +1233,13 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                           controller: _numPayments,
                           keyboardType: TextInputType.number,
                           decoration: fieldDecoration('N° de pagos'),
+                          onChanged: (_) => setState(() {}),
                         ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: DropdownButtonFormField<String>(
+                          isExpanded: true,
                           initialValue: _frequency,
                           decoration: fieldDecoration('Frecuencia'),
                           items: const [
@@ -1050,7 +1256,7 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                     ],
                   ),
                 ],
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 TextFormField(
                   controller: _notes,
                   decoration: fieldDecoration('Notas (opcional)'),
@@ -1059,16 +1265,31 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                 const SizedBox(height: 16),
                 AppCard(
                   backgroundColor:
-                      Theme.of(context).colorScheme.primaryContainer.withValues(alpha: .45),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      Theme.of(context).colorScheme.primaryContainer.withValues(alpha: .42),
+                  child: Column(
                     children: [
-                      const Text('Total estimado',
-                          style: TextStyle(fontWeight: FontWeight.w700)),
-                      Text(
-                        money(_total),
-                        style: const TextStyle(
-                            fontSize: 20, fontWeight: FontWeight.w800),
+                      if (_discountValue > 0) ...[
+                        DetailRow(label: 'Subtotal', value: money(_subtotal)),
+                        DetailRow(label: 'Descuento', value: '- ${money(_discountValue)}'),
+                      ],
+                      if (_type == 'credito' && _total > 0) ...[
+                        DetailRow(label: 'Enganche hoy', value: money(_downValue)),
+                        DetailRow(
+                          label: 'Saldo (${int.tryParse(_numPayments.text) ?? 1} pagos ${_frequency}es)',
+                          value: money((_total - _downValue).clamp(0, double.infinity)),
+                        ),
+                      ],
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Total estimado',
+                              style: TextStyle(fontWeight: FontWeight.w800)),
+                          Text(
+                            money(_total),
+                            style: const TextStyle(
+                                fontSize: 21, fontWeight: FontWeight.w900, color: AppColors.brand),
+                          ),
+                        ],
                       ),
                     ],
                   ),

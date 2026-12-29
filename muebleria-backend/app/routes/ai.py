@@ -164,7 +164,7 @@ def _call_single_provider(
         elif prov == "cohere":
             content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
             for img in image_data_urls:
-                content.append({"type": "image_url", "image_url": img})
+                content.append({"type": "image_url", "image_url": {"url": img}})
             res = client.post(
                 "https://api.cohere.com/v2/chat",
                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
@@ -942,7 +942,7 @@ async def analyze_photo(
         fail("Envía al menos una foto del mueble")
     if any(not item.startswith("data:image/") for item in images):
         fail("Cada imagen debe enviarse como data URL (base64)")
-    if sum(len(item) for item in images) > 4_800_000:
+    if sum(len(item) for item in images) > 12_000_000:
         fail("Las imágenes son demasiado grandes")
     hint_raw = b.get("name")
     hint = f'\nContexto adicional del usuario: "{hint_raw.strip()[:80]}".' if isinstance(hint_raw, str) and hint_raw.strip() else ""

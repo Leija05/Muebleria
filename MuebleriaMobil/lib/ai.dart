@@ -59,8 +59,9 @@ class FurnitureSpec3D {
   final List<AIPart3D> parts;
   final Map<String, dynamic>? style;
   final List<FurnitureSpec3D> detectedItems;
+  final String? fallbackNote;
 
-  FurnitureSpec3D.fromJson(Map<String, dynamic> j)
+  FurnitureSpec3D.fromJson(Map<String, dynamic> j, {this.fallbackNote})
       : shape3d = '${j['shape_3d'] ?? 'sofa'}',
         category = '${j['category'] ?? 'sala'}',
         name = '${j['name'] ?? 'Mueble analizado'}',
@@ -125,8 +126,9 @@ class AIService {
         if (hint != null && hint.trim().isNotEmpty) 'name': hint.trim(),
       });
       return FurnitureSpec3D.fromJson(asMap(res));
-    } catch (_) {
-      return analyzePhotoLocally(dataUrls.first, hint: hint);
+    } catch (e) {
+      final local = await analyzePhotoLocally(dataUrls.first, hint: hint);
+      return FurnitureSpec3D.fromJson(local.toJson(), fallbackNote: '$e');
     }
   }
 
@@ -229,7 +231,25 @@ class AIService {
   }
 }
 
-Future<String> compressToDataUrl(Uint8List bytes, {int maxSide = 900}) async {
+Future<String> compressToDataUrl(Uint8List bytes, {int maxSide = 680}) async {
+  // Keep compact JPEG/WebP images directly instead of inflating to multi-MB PNGs.
+  if (bytes.length <= 1100000) {
+    if (bytes.length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) {
+      return 'data:image/jpeg;base64,${base64Encode(bytes)}';
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'data:image/webp;base64,${base64Encode(bytes)}';
+    }
+  }
+
   final codec = await ui.instantiateImageCodec(bytes);
   final first = await codec.getNextFrame();
   final src = first.image;
@@ -251,8 +271,8 @@ Future<String> compressToDataUrl(Uint8List bytes, {int maxSide = 900}) async {
   resizedCodec.dispose();
   if (data == null) throw Exception('No se pudo procesar la imagen');
   final outBytes = data.buffer.asUint8List();
-  if (outBytes.length > 3000000 && maxSide > 560) {
-    return compressToDataUrl(bytes, maxSide: 560);
+  if (outBytes.length > 1400000 && maxSide > 440) {
+    return compressToDataUrl(bytes, maxSide: 440);
   }
   return 'data:image/png;base64,${base64Encode(outBytes)}';
 }

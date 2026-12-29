@@ -314,11 +314,12 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                     return;
                   }
                   final signature = await signatureKey.currentState?.exportDataUrl();
+                  if (!ctx.mounted) return;
                   if (signature == null) {
                     toast(ctx, 'El cliente debe firmar para confirmar la entrega', error: true);
                     return;
                   }
-                  if (ctx.mounted) Navigator.pop(ctx, signature);
+                  Navigator.pop(ctx, signature);
                 },
                 child: const Text('Confirmar entrega'),
               ),

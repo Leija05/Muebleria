@@ -107,7 +107,15 @@ class _AIStudioPageState extends State<AIStudioPage>
       _detectedItems = list;
       _selectedIdx = 0;
       _applySpec(spec);
-      toast(context, 'Modelo 3D listo: ${spec.parts.length} piezas · ${list.length} mueble(s) detectado(s)');
+      if (spec.fallbackNote != null && spec.fallbackNote!.isNotEmpty) {
+        toast(
+          context,
+          'IA en la nube no respondió (${cleanError(spec.fallbackNote!)}); se usó estimación local.',
+          error: true,
+        );
+      } else {
+        toast(context, 'Modelo 3D listo: ${spec.parts.length} piezas · ${list.length} mueble(s) detectado(s)');
+      }
     } catch (e) {
       if (mounted) toast(context, e, error: true);
     } finally {

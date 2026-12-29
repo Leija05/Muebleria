@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../ai.dart';
 import '../api.dart';
 import '../design_system.dart';
+import '../models.dart';
 import '../widgets/nova_logo.dart';
 import '../widgets/update_sheet.dart';
 
@@ -364,7 +365,7 @@ class _AIKeysManagerSheetState extends State<_AIKeysManagerSheet> {
                   if (v == null) return;
                   setState(() => _preferred = v);
                   await Api.put('/settings', {'ai_provider': v});
-                  if (mounted) toast(context, 'Prioridad actualizada');
+                  if (context.mounted) toast(context, 'Prioridad actualizada');
                 },
               ),
               const SizedBox(height: 14),

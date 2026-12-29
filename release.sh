@@ -23,6 +23,7 @@ WITH_PORTABLE=false
 WITH_APK=false
 SKIP_TESTS=false
 DRAFT=false
+COMMIT_ALL=false
 AUTO_YES=false
 NOTES_FILE=""
 
@@ -56,6 +57,7 @@ Argumentos:
 
 Opciones:
   --bump <tipo>     Incrementa versión automáticamente: patch | minor | major
+  --commit-all      Hace git add/commit de cambios pendientes antes de etiquetar
   --with-portable   Compila también el ejecutable portátil (.exe portable)
   --with-apk        Compila e incluye el APK release de Flutter (MuebleriaMobil)
   --skip-tests      Omite pytest, typecheck, lint y vitest (compila directo)
@@ -96,6 +98,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --draft)
       DRAFT=true
+      shift
+      ;;
+    --commit-all)
+      COMMIT_ALL=true
       shift
       ;;
     --notes)
@@ -234,35 +240,38 @@ log "Empaquetando aplicación de escritorio Windows con Electron Builder (${TARG
 npx electron-builder --win "${TARGETS[@]}" --publish never
 ok "Instalador Windows generado"
 
-SETUP_EXE="$WEB_DIR/dist-electron/NovaFurniture-Setup-${TARGET_VERSION}-x64.exe"
-BLOCKMAP_FILE="${SETUP_EXE}.blockmap"
-LATEST_YML="$WEB_DIR/dist-electron/latest.yml"
-PORTABLE_EXE="$WEB_DIR/dist-electron/NovaFurniture-Portable-${TARGET_VERSION}-x64.exe"
+SETUP_NAME="NovaFurniture-Setup-${TARGET_VERSION}-x64.exe"
+BLOCKMAP_NAME="${SETUP_NAME}.blockmap"
+LATEST_NAME="latest.yml"
+PORTABLE_NAME="NovaFurniture-Portable-${TARGET_VERSION}-x64.exe"
 
-[[ -f "$SETUP_EXE" ]] || err "No se encontró el instalador esperado: $SETUP_EXE"
-[[ -f "$LATEST_YML" ]] || err "No se encontró latest.yml (necesario para auto-actualización)"
+DIST_ELECTRON="$WEB_DIR/dist-electron"
+[[ -f "$DIST_ELECTRON/$SETUP_NAME" ]] || err "No se encontró el instalador esperado: $DIST_ELECTRON/$SETUP_NAME"
+[[ -f "$DIST_ELECTRON/$LATEST_NAME" ]] || err "No se encontró latest.yml (necesario para auto-actualización)"
 
-ASSETS=("$SETUP_EXE" "$LATEST_YML")
-if [[ -f "$BLOCKMAP_FILE" ]]; then
-  ASSETS+=("$BLOCKMAP_FILE")
+ASSETS=("$SETUP_NAME" "$LATEST_NAME")
+if [[ -f "$DIST_ELECTRON/$BLOCKMAP_NAME" ]]; then
+  ASSETS+=("$BLOCKMAP_NAME")
 fi
-if [[ "$WITH_PORTABLE" == true && -f "$PORTABLE_EXE" ]]; then
-  ASSETS+=("$PORTABLE_EXE")
+if [[ "$WITH_PORTABLE" == true && -f "$DIST_ELECTRON/$PORTABLE_NAME" ]]; then
+  ASSETS+=("$PORTABLE_NAME")
 fi
 
 # 4. Opcional: compilar APK móvil Flutter
+APK_NAME=""
 if [[ "$WITH_APK" == true ]]; then
   if command -v flutter >/dev/null 2>&1; then
     log "Compilando APK release de Flutter en MuebleriaMobil..."
     cd "$MOBILE_DIR"
     flutter build apk --release
     RAW_APK="$MOBILE_DIR/build/app/outputs/flutter-apk/app-release.apk"
-    NAMED_APK="$WEB_DIR/dist-electron/NovaFurniture-Mobile-v${TARGET_VERSION}.apk"
+    APK_NAME="NovaFurniture-Mobile-v${TARGET_VERSION}.apk"
     if [[ -f "$RAW_APK" ]]; then
-      cp -f "$RAW_APK" "$NAMED_APK"
-      ASSETS+=("$NAMED_APK")
-      ok "APK generado: NovaFurniture-Mobile-v${TARGET_VERSION}.apk"
+      cp -f "$RAW_APK" "$DIST_ELECTRON/$APK_NAME"
+      ASSETS+=("$APK_NAME")
+      ok "APK generado: $APK_NAME"
     else
+      APK_NAME=""
       warn "Flutter terminó pero no se encontró $RAW_APK"
     fi
   else
@@ -270,15 +279,27 @@ if [[ "$WITH_APK" == true ]]; then
   fi
 fi
 
-# 5. Commit de bump de versión (si aplica), push de rama y tag Git
+# 5. Commit de versión / cambios (si aplica), push de rama y tag Git
 cd "$ROOT_DIR"
-if [[ "$TARGET_VERSION" != "$CURRENT_VERSION" ]]; then
+if [[ "$COMMIT_ALL" == true ]]; then
+  if [[ -n "$(git status --porcelain)" ]]; then
+    log "Guardando todos los cambios pendientes en Git antes de etiquetar..."
+    git add -A
+    if ! git diff --cached --quiet; then
+      git commit -m "chore(release): prepare $TAG_NAME"
+    fi
+  fi
+elif [[ "$TARGET_VERSION" != "$CURRENT_VERSION" ]]; then
   if ! git diff --quiet -- MuebleriaPage/package.json MuebleriaPage/package-lock.json 2>/dev/null; then
     log "Guardando commit de versión $TAG_NAME..."
     git add MuebleriaPage/package.json
     [[ -f MuebleriaPage/package-lock.json ]] && git add MuebleriaPage/package-lock.json
     git commit -m "chore(release): bump version to $TAG_NAME"
   fi
+fi
+
+if [[ -n "$(git status --porcelain)" ]]; then
+  warn "Hay cambios locales sin commit en el repositorio; el tag $TAG_NAME apuntará al último commit ($BRANCH_NAME). Usa --commit-all si deseas incluirlos."
 fi
 
 log "Subiendo rama '$BRANCH_NAME' y etiqueta '$TAG_NAME' a origin..."
@@ -294,21 +315,31 @@ git push -f origin "$TAG_NAME"
 ok "Código y tag $TAG_NAME sincronizados en GitHub"
 
 # 6. Crear o actualizar Release en GitHub con artefactos para electron-updater
-TMP_NOTES=""
-if [[ -z "$NOTES_FILE" ]]; then
-  TMP_NOTES="$(mktemp)"
-  cat > "$TMP_NOTES" <<EOF
-## Nova Furniture $TAG_NAME
+cd "$DIST_ELECTRON"
+
+USE_GENERATE_NOTES=true
+if [[ -n "$NOTES_FILE" ]]; then
+  [[ -f "$ROOT_DIR/$NOTES_FILE" ]] && NOTES_FILE="$ROOT_DIR/$NOTES_FILE"
+  [[ -f "$NOTES_FILE" ]] || err "No existe el archivo de notas: $NOTES_FILE"
+  RELEASE_BODY="$(cat "$NOTES_FILE")"
+  USE_GENERATE_NOTES=false
+else
+  RELEASE_BODY="## Nova Furniture $TAG_NAME
 
 ### Instaladores incluidos
-- **Windows Escritorio (Instalador NSIS)**: \`NovaFurniture-Setup-${TARGET_VERSION}-x64.exe\` (compatible con actualización automática integrada via \`latest.yml\`)
-$(if [[ "$WITH_PORTABLE" == true ]]; then echo "- **Windows Portable**: \`NovaFurniture-Portable-${TARGET_VERSION}-x64.exe\`"; fi)
-$(if [[ "$WITH_APK" == true && -f "$WEB_DIR/dist-electron/NovaFurniture-Mobile-v${TARGET_VERSION}.apk" ]]; then echo "- **Android APK**: \`NovaFurniture-Mobile-v${TARGET_VERSION}.apk\`"; fi)
+- **Windows Escritorio (Instalador NSIS)**: \`$SETUP_NAME\` (compatible con actualización automática integrada via \`latest.yml\`)"
+  if [[ "$WITH_PORTABLE" == true && -f "$DIST_ELECTRON/$PORTABLE_NAME" ]]; then
+    RELEASE_BODY="$RELEASE_BODY
+- **Windows Portable**: \`$PORTABLE_NAME\`"
+  fi
+  if [[ -n "$APK_NAME" && -f "$DIST_ELECTRON/$APK_NAME" ]]; then
+    RELEASE_BODY="$RELEASE_BODY
+- **Android APK**: \`$APK_NAME\`"
+  fi
+  RELEASE_BODY="$RELEASE_BODY
 
 ### Cómo actualizar
-Desde la app de escritorio o web ve a **Configuración → Escritorio & GitHub** o pulsa el indicador **Sistema** en la barra superior para descargar e instalar esta versión.
-EOF
-  NOTES_FILE="$TMP_NOTES"
+Desde la app de escritorio o web ve a **Configuración → Escritorio & GitHub** o pulsa el indicador **Sistema** en la barra superior para descargar e instalar esta versión."
 fi
 
 DRAFT_FLAG=()
@@ -317,18 +348,18 @@ DRAFT_FLAG=()
 if gh release view "$TAG_NAME" --repo "$REPO_SLUG" >/dev/null 2>&1; then
   log "El release $TAG_NAME ya existe en GitHub; actualizando artefactos (--clobber) y notas..."
   gh release upload "$TAG_NAME" "${ASSETS[@]}" --repo "$REPO_SLUG" --clobber
-  gh release edit "$TAG_NAME" --repo "$REPO_SLUG" --title "Nova Furniture $TAG_NAME" --notes-file "$NOTES_FILE" "${DRAFT_FLAG[@]}"
+  gh release edit "$TAG_NAME" --repo "$REPO_SLUG" --title "Nova Furniture $TAG_NAME" --notes "$RELEASE_BODY" "${DRAFT_FLAG[@]}"
 else
   log "Creando GitHub Release $TAG_NAME en $REPO_SLUG..."
+  GEN_FLAG=()
+  [[ "$USE_GENERATE_NOTES" == true ]] && GEN_FLAG+=("--generate-notes")
   gh release create "$TAG_NAME" "${ASSETS[@]}" \
     --repo "$REPO_SLUG" \
     --title "Nova Furniture $TAG_NAME" \
-    --notes-file "$NOTES_FILE" \
-    --generate-notes \
+    --notes "$RELEASE_BODY" \
+    "${GEN_FLAG[@]}" \
     "${DRAFT_FLAG[@]}"
 fi
-
-[[ -n "$TMP_NOTES" && -f "$TMP_NOTES" ]] && rm -f "$TMP_NOTES"
 
 RELEASE_URL="$(gh release view "$TAG_NAME" --repo "$REPO_SLUG" --json url -q .url 2>/dev/null || echo "https://github.com/$REPO_SLUG/releases/tag/$TAG_NAME")"
 printf "\n"
@@ -336,5 +367,5 @@ ok "Release publicado exitosamente:"
 printf "  ${C_BOLD}%s${C_RESET}\n" "$RELEASE_URL"
 printf "\nArtefactos subidos:\n"
 for f in "${ASSETS[@]}"; do
-  printf "  - %s\n" "$(basename "$f")"
+  printf "  - %s\n" "$f"
 done
