@@ -92,7 +92,7 @@ class ProfilePage extends StatelessWidget {
           child: HeroBanner(
             title: Session.roleLabel,
             subtitle: Session.name.isEmpty ? 'Usuario' : Session.name,
-            trailing: const NovaLogo(size: 52, animated: true),
+            trailing: const NovaLogo(size: 150, animated: true),
           ),
         ),
         const SizedBox(height: 20),

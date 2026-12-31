@@ -16,8 +16,10 @@ import { useAuth } from '@lib/auth';
 import { day, formatFolio, mxn } from '@lib/utils/format';
 import type { DeliveryRecord } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
-import { MapPin, Printer, Truck, Check, XCircle, Phone, Eye } from 'lucide-react';
+import { MapPin, Printer, Truck, Check, XCircle, Phone, Eye, ClipboardCheck, PackageCheck, Route, List, Lock } from 'lucide-react';
 import { SignatureCapture } from '@components/deliveries/SignatureCapture';
+import { DeliveryChecklistModal } from '@components/deliveries/DeliveryChecklistModal';
+import { DeliveryRoutesPanel } from './DeliveryRoutesPanel';
 import { SuccessCelebration } from '@components/ui/SuccessCelebration';
 import { api } from '@lib/api';
 
@@ -36,6 +38,8 @@ export function DeliveriesPage() {
 
   const [date, setDate] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [activeTab, setActiveTab] = useState<'list' | 'routes'>('list');
+  const [checklistTarget, setChecklistTarget] = useState<DeliveryRecord | null>(null);
 
   const { data: deliveries = [], isLoading } = useDeliveries(date || undefined);
   const updateStatus = useUpdateDeliveryStatus();
@@ -201,6 +205,27 @@ export function DeliveriesPage() {
       },
     },
     {
+      key: 'prep',
+      header: 'Lista / Checklist',
+      cell: (r) => (
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-1">
+            {r.ready ? (
+              <Badge variant="success" size="sm" dot><PackageCheck className="h-3 w-3" /> Lista</Badge>
+            ) : (
+              <Badge variant="neutral" size="sm" dot>En preparación</Badge>
+            )}
+            {r.checklist_ok ? (
+              <Badge variant="success" size="sm" dot>Piezas OK</Badge>
+            ) : (
+              <Badge variant="warning" size="sm" dot><ClipboardCheck className="h-3 w-3" /> Sin checklist</Badge>
+            )}
+          </div>
+          {r.trip_no && <p className="text-[10px] text-neutral-500 font-medium">Vuelta {r.trip_no}</p>}
+        </div>
+      ),
+    },
+    {
       key: 'actions',
       header: '',
       align: 'right',
@@ -212,15 +237,40 @@ export function DeliveriesPage() {
         ) : canOperate && (r.status === 'programada' || r.status === 'en_ruta') && (
           <div className="flex justify-end gap-1 print-hidden">
             {r.status === 'programada' && (
+              r.ready && r.checklist_ok ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="text-warning-dark dark:text-warning-light"
+                  leftIcon={<Truck className="h-3.5 w-3.5" />}
+                  onClick={() => void handleEnRuta(r)}
+                >
+                  En ruta
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="text-warning-dark dark:text-warning-light"
+                  leftIcon={<Lock className="h-3.5 w-3.5" />}
+                  onClick={() => setChecklistTarget(r)}
+                  title="Confirma el checklist de piezas antes de salir a ruta"
+                >
+                  Checklist
+                </Button>
+              )
+            )}
+            {r.status === 'programada' && (
               <Button
                 type="button"
                 variant="ghost"
                 size="xs"
-                className="text-warning-dark dark:text-warning-light"
-                leftIcon={<Truck className="h-3.5 w-3.5" />}
-                onClick={() => void handleEnRuta(r)}
+                onClick={() => setChecklistTarget(r)}
+                leftIcon={<ClipboardCheck className="h-3.5 w-3.5" />}
               >
-                En ruta
+                Piezas
               </Button>
             )}
             <Button
@@ -268,52 +318,92 @@ export function DeliveriesPage() {
         }
       />
 
-      <Card>
-        <CardContent>
-          <div className="flex flex-wrap items-center gap-3 mb-4 print-hidden">
-            <div className="flex items-center gap-2">
-              <label htmlFor="delivery-date" className="text-xs font-medium text-neutral-500">
-                Fecha:
-              </label>
-              <input
-                id="delivery-date"
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 p-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('list')}
+            aria-pressed={activeTab === 'list'}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors ${
+              activeTab === 'list'
+                ? 'bg-white dark:bg-neutral-900 text-primary-800 dark:text-primary-300 shadow-sm'
+                : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100'
+            }`}
+          >
+            <List className="h-4 w-4" /> Entregas
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('routes')}
+            aria-pressed={activeTab === 'routes'}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors ${
+              activeTab === 'routes'
+                ? 'bg-white dark:bg-neutral-900 text-primary-800 dark:text-primary-300 shadow-sm'
+                : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100'
+            }`}
+          >
+            <Route className="h-4 w-4" /> Rutas optimizadas
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <label htmlFor="delivery-date" className="text-xs font-medium text-neutral-500">
+              Fecha:
+            </label>
+            <input
+              id="delivery-date"
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="px-3 py-1.5 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+            />
+            {date && (
+              <Button type="button" variant="ghost" size="xs" onClick={() => setDate('')}>
+                Ver pendientes
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {activeTab === 'list' ? (
+        <Card>
+          <CardContent>
+            <div className="flex flex-wrap items-center gap-3 mb-4 print-hidden">
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                aria-label="Filtrar por estado"
                 className="px-3 py-1.5 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
-              />
-              {date && (
-                <Button type="button" variant="ghost" size="xs" onClick={() => setDate('')}>
-                  Ver pendientes
-                </Button>
-              )}
+              >
+                <option value="">Todos los estados</option>
+                <option value="programada">Programada</option>
+                <option value="en_ruta">En ruta</option>
+                <option value="entregada">Entregada</option>
+                <option value="fallida">No se pudo</option>
+              </select>
             </div>
 
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              aria-label="Filtrar por estado"
-              className="px-3 py-1.5 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
-            >
-              <option value="">Todos los estados</option>
-              <option value="programada">Programada</option>
-              <option value="en_ruta">En ruta</option>
-              <option value="entregada">Entregada</option>
-              <option value="fallida">No se pudo</option>
-            </select>
-          </div>
-
-          <Table
-            columns={columns}
-            data={filtered}
-            keyExtractor={(r) => String(r.id)}
-            loading={isLoading}
-            sortable
-            emptyMessage="No hay entregas para mostrar"
-            emptyDescription="Programa una entrega desde el detalle de una venta activa."
-          />
-        </CardContent>
-      </Card>
+            <Table
+              columns={columns}
+              data={filtered}
+              keyExtractor={(r) => String(r.id)}
+              loading={isLoading}
+              sortable
+              emptyMessage="No hay entregas para mostrar"
+              emptyDescription="Programa una entrega desde el detalle de una venta activa."
+            />
+          </CardContent>
+        </Card>
+      ) : (
+        <DeliveryRoutesPanel
+          date={date || undefined}
+          canOperate={canOperate}
+          deliveries={deliveries}
+          onOpenChecklist={(d) => setChecklistTarget(d)}
+        />
+      )}
 
       {/* Modal confirmar entrega */}
       <Modal
@@ -467,10 +557,15 @@ export function DeliveriesPage() {
     </div>
     {evidenceTarget && evidence && (
       <div className="hidden print:block bg-white p-8 text-black">
-        <header className="mb-6 border-b-2 border-[#b4532a] pb-4">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#b4532a]">Nova Furniture</p>
-          <h1 className="mt-1 text-2xl font-bold">Comprobante de entrega firmada</h1>
-          <p className="mt-2 text-sm">Entrega #{evidenceTarget.id} · Venta #{formatFolio(evidenceTarget.sale_id)}</p>
+        <header className="mb-6 flex items-center justify-between gap-4 border-b-2 border-[#b4532a] pb-4">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#b4532a]">Nova Furniture</p>
+            <h1 className="mt-1 text-2xl font-bold">Comprobante de entrega firmada</h1>
+            <p className="mt-2 text-sm">Entrega #{evidenceTarget.id} · Venta #{formatFolio(evidenceTarget.sale_id)}</p>
+          </div>
+          <div className="shrink-0 rounded-xl border-2 border-[#b4532a] bg-white px-3 py-1.5 shadow-sm">
+            <img src="/logo-nova.png" alt="Nova Furniture" className="h-24 w-auto object-contain" />
+          </div>
         </header>
         <div className="grid grid-cols-2 gap-4 text-sm">
           <section className="space-y-1 rounded-lg border border-neutral-300 p-4">
@@ -505,6 +600,7 @@ export function DeliveriesPage() {
         </footer>
       </div>
     )}
+    <DeliveryChecklistModal delivery={checklistTarget} onClose={() => setChecklistTarget(null)} />
     {celebration && <SuccessCelebration {...celebration} onDone={() => setCelebration(null)} />}
     </>
   );

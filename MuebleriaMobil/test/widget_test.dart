@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:muebleria_mobil/api.dart';
 import 'package:muebleria_mobil/geo.dart';
+import 'package:muebleria_mobil/license.dart';
 import 'package:muebleria_mobil/main.dart';
 import 'package:muebleria_mobil/models.dart';
 
@@ -68,9 +69,40 @@ void main() {
 
   testWidgets('Login se muestra cuando no hay sesión', (tester) async {
     Session.tokenNotifier.value = null;
-    await tester.pumpWidget(const MuebleriaApp());
+    await tester.pumpWidget(const MuebleriaApp(bypassLicense: true));
     await tester.pump();
     expect(find.text('Nova Furniture'), findsOneWidget);
     expect(find.text('Iniciar sesión'), findsOneWidget);
+  });
+
+  test('LicenseState calcula aviso de vencimiento y contacto', () {
+    final state = LicenseState.fromJson({
+      'activated': true,
+      'expired': false,
+      'warning': true,
+      'warning_message': 'Tu licencia vence en 5 día(s)',
+      'days_remaining': 5,
+      'expires_at': '2027-01-05',
+      'device_code': 'NF-AAAA-BBBB-CCCC-DDDD',
+      'contact': {'email': 'leijahector5@gmai.com', 'phone': '8674718298', 'whatsapp': '528674718298'},
+      'plans': [
+        {'id': 'anio', 'name': 'Primer año', 'months': 12, 'price': 53064, 'includes': 'Implementación y 12 rentas', 'detail': ''},
+      ],
+    });
+    expect(state.needsActivation, isFalse);
+    expect(state.showWarning, isTrue);
+    expect(state.deviceCode, 'NF-AAAA-BBBB-CCCC-DDDD');
+    expect(state.email, 'leijahector5@gmai.com');
+    expect(state.phone, '8674718298');
+    expect(state.plans.single.price, 53064);
+    expect(state.requestMessage('Primer año'), contains('NF-AAAA-BBBB-CCCC-DDDD'));
+
+    final expired = LicenseState.fromJson({
+      'activated': false,
+      'expired': true,
+      'device_code': 'NF-AAAA-BBBB-CCCC-DDDD',
+      'warning': false,
+    });
+    expect(expired.needsActivation, isTrue);
   });
 }

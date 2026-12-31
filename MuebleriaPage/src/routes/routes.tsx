@@ -20,6 +20,9 @@ const PurchasesPage = lazy(() => import('@pages/purchases/PurchasesPage').then((
 const UsersPage = lazy(() => import('@pages/users/UsersPage').then((m) => ({ default: m.UsersPage })));
 const SettingsPage = lazy(() => import('@pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const AIStudioPage = lazy(() => import('@pages/ai/AIStudioPage').then((m) => ({ default: m.AIStudioPage })));
+const PriceListPage = lazy(() => import('@pages/reports/PriceListPage').then((m) => ({ default: m.PriceListPage })));
+const BitacoraPage = lazy(() => import('@pages/reports/BitacoraPage').then((m) => ({ default: m.BitacoraPage })));
+const PriceUpdatePage = lazy(() => import('@pages/admin/PriceUpdatePage').then((m) => ({ default: m.PriceUpdatePage })));
 
 export const routes = [
   {
@@ -210,6 +213,36 @@ export const routes = [
           <ProtectedRoute allowedRoles={['admin']}>
             <PageWrapper>
               <SettingsPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'lista-precios',
+        element: (
+          <ProtectedRoute allowedRoles={['admin']}>
+            <PageWrapper>
+              <PriceListPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'bitacora',
+        element: (
+          <ProtectedRoute allowedRoles={['admin']}>
+            <PageWrapper>
+              <BitacoraPage />
+            </PageWrapper>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'actualizar-precios',
+        element: (
+          <ProtectedRoute allowedRoles={['admin']}>
+            <PageWrapper>
+              <PriceUpdatePage />
             </PageWrapper>
           </ProtectedRoute>
         ),

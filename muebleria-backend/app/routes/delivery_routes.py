@@ -1,0 +1,325 @@
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request
+
+from ..db import col, find, lookup, out
+from .geo import _haversine_meters, parse_coords
+from .settings import branch_location
+from ..util import fail, num, require_roles
+
+router = APIRouter()
+
+AVG_SPEED_KMH = 30.0
+ROAD_FACTOR = 1.35
+STOP_SERVICE_MIN = 10.0
+
+
+def distance_km(a: dict[str, float], b: dict[str, float]) -> float:
+    return round((_haversine_meters(a, b) / 1000.0) * ROAD_FACTOR, 2)
+
+
+def travel_minutes(a: dict[str, float], b: dict[str, float]) -> float:
+    return round((distance_km(a, b) / AVG_SPEED_KMH) * 60.0 + STOP_SERVICE_MIN, 1)
+
+
+def optimize_order(branch: dict[str, float], stops: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Nearest neighbour + 2-opt sobre distancias reales para minimizar el tiempo total."""
+    if not stops:
+        return []
+    pending = list(stops)
+    ordered: list[dict[str, Any]] = []
+    current = branch
+    while pending:
+        nearest = min(pending, key=lambda s: distance_km(current, {"lat": s["lat"], "lng": s["lng"]}))
+        ordered.append(nearest)
+        pending.remove(nearest)
+        current = {"lat": nearest["lat"], "lng": nearest["lng"]}
+
+    def _route_cost(seq: list[dict[str, Any]]) -> float:
+        prev = branch
+        total = 0.0
+        for s in seq:
+            total += distance_km(prev, {"lat": s["lat"], "lng": s["lng"]})
+            prev = {"lat": s["lat"], "lng": s["lng"]}
+        return total
+
+    improved = True
+    while improved:
+        improved = False
+        best_cost = _route_cost(ordered)
+        for i in range(len(ordered) - 1):
+            for j in range(i + 1, len(ordered)):
+                candidate = ordered[:i] + list(reversed(ordered[i : j + 1])) + ordered[j + 1 :]
+                cost = _route_cost(candidate)
+                if cost + 1e-6 < best_cost:
+                    ordered = candidate
+                    best_cost = cost
+                    improved = True
+    return ordered
+
+
+def annotate_route(branch: dict[str, float], ordered: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], float, float]:
+    prev = branch
+    total_km = 0.0
+    total_min = 0.0
+    result: list[dict[str, Any]] = []
+    for index, stop in enumerate(ordered, 1):
+        point = {"lat": stop["lat"], "lng": stop["lng"]}
+        leg_km = distance_km(prev, point)
+        leg_min = travel_minutes(prev, point)
+        total_km += leg_km
+        total_min += leg_min
+        result.append(
+            {
+                **stop,
+                "sequence": index,
+                "distance_from_prev_km": leg_km,
+                "distance_from_branch_km": distance_km(branch, point),
+                "travel_min": leg_min,
+                "cumulative_min": round(total_min, 1),
+            }
+        )
+        prev = point
+    return result, round(total_km, 2), round(total_min, 1)
+
+
+def split_into_trips(stops: list[dict[str, Any]], max_stops: int) -> list[list[dict[str, Any]]]:
+    return [stops[i : i + max_stops] for i in range(0, len(stops), max_stops)]
+
+
+@router.get("/delivery-routes")
+def get_delivery_routes(
+    date: str | None = None,
+    ready_only: bool = False,
+    max_stops: int = 5,
+    user: dict[str, Any] = Depends(require_roles("repartidor", "bodega", "vendedor")),
+):
+    max_stops = int(num(max_stops, "entregas por vuelta", min_val=1, integer=True))
+    if max_stops > 30:
+        fail("Máximo 30 entregas por vuelta")
+    flt: dict[str, Any] = {"status": {"$in": ["programada", "en_ruta"]}}
+    if date:
+        flt["scheduled_date"] = date
+    if user["role"] == "repartidor":
+        flt["driver_id"] = user["id"]
+    rows = find("deliveries", flt, sort=[("scheduled_date", 1), ("route", 1), ("stop_order", 1)])
+    sales = lookup("sales", [d.get("sale_id") for d in rows])
+    customers = lookup("customers", [s.get("customer_id") for s in sales.values()])
+
+    branch_raw = branch_location() or {}
+    branch = parse_coords(branch_raw) or {"lat": 27.4858, "lng": -99.5075}
+
+    located: list[dict[str, Any]] = []
+    unlocated: list[dict[str, Any]] = []
+    for d in rows:
+        sale = sales.get(d.get("sale_id"), {})
+        customer = customers.get(sale.get("customer_id"), {})
+        coords = parse_coords({"lat": d.get("lat"), "lng": d.get("lng")}) or parse_coords(
+            {"lat": customer.get("lat"), "lng": customer.get("lng")}
+        )
+        ready = bool(d.get("ready"))
+        checklist_ok = bool((d.get("checklist") or {}).get("all_ok"))
+        entry = {
+            "id": d["id"],
+            "sale_id": d["sale_id"],
+            "customer": customer.get("name"),
+            "address": ", ".join(x for x in [customer.get("address"), customer.get("neighborhood"), customer.get("city")] if x),
+            "phone": customer.get("phone"),
+            "scheduled_date": d.get("scheduled_date"),
+            "status": d.get("status"),
+            "driver_id": d.get("driver_id"),
+            "trip_no": d.get("trip_no"),
+            "ready": ready,
+            "checklist_ok": checklist_ok,
+            "detail": ", ".join(f"{i['qty']} x {i['name']}" for i in d.get("items", [])),
+            "lat": coords["lat"] if coords else None,
+            "lng": coords["lng"] if coords else None,
+        }
+        if coords:
+            located.append(entry)
+        else:
+            unlocated.append(entry)
+
+    if ready_only:
+        located = [s for s in located if s["ready"]]
+
+    for stop in located:
+        stop["distance_from_branch_km"] = distance_km(branch, {"lat": stop["lat"], "lng": stop["lng"]})
+        stop["estimated_minutes"] = travel_minutes(branch, {"lat": stop["lat"], "lng": stop["lng"]})
+
+    by_priority = sorted(located, key=lambda s: s["distance_from_branch_km"])
+    priority_map = {s["id"]: idx for idx, s in enumerate(by_priority, 1)}
+    for stop in located:
+        stop["priority"] = priority_map[stop["id"]]
+
+    ordered = optimize_order(branch, located)
+    ordered, total_km, total_min = annotate_route(branch, ordered)
+
+    trips = []
+    for trip_no, batch in enumerate(split_into_trips(ordered, max_stops), 1):
+        batch_stops, batch_km, batch_min = annotate_route(branch, [{**s, "sequence": 0} for s in batch])
+        for s in batch_stops:
+            s.pop("sequence", None)
+        trips.append(
+            {
+                "trip_no": trip_no,
+                "stops": batch_stops,
+                "total_distance_km": batch_km,
+                "total_minutes": batch_min,
+                "ready_count": sum(1 for s in batch_stops if s["ready"]),
+                "all_ready": all(s["ready"] for s in batch_stops),
+                "all_checklists_ok": all(s["checklist_ok"] for s in batch_stops),
+            }
+        )
+
+    return {
+        "branch": {**branch, "address": branch_raw.get("address")},
+        "max_stops": max_stops,
+        "total_stops": len(ordered),
+        "total_distance_km": total_km,
+        "total_minutes": total_min,
+        "priorities": by_priority,
+        "trips": trips,
+        "unlocated": unlocated,
+    }
+
+
+@router.post("/deliveries/assign-trip")
+async def assign_delivery_trip(request: Request, user: dict[str, Any] = Depends(require_roles("bodega", "vendedor", "repartidor"))):
+    b = await request.json()
+    ids = b.get("delivery_ids")
+    if not isinstance(ids, list) or not ids:
+        fail("Selecciona al menos una entrega")
+    trip_no = int(num(b.get("trip_no"), "vuelta", min_val=1, integer=True))
+    cleaned = [int(num(i, "entrega", min_val=1, integer=True)) for i in ids]
+    updated = 0
+    for did in cleaned:
+        res = col("deliveries").update_one(
+            {"_id": did},
+            {"$set": {"trip_no": trip_no, "route": f"Vuelta {trip_no}"}},
+        )
+        updated += res.matched_count
+    return {"ok": True, "trip_no": trip_no, "updated": updated}
+
+
+@router.post("/deliveries/{delivery_id}/ready")
+async def set_delivery_ready(
+    delivery_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("bodega", "vendedor", "repartidor")),
+):
+    b = await request.json()
+    ready = b.get("ready") is not False
+    doc = col("deliveries").find_one_and_update(
+        {"_id": int(delivery_id)},
+        {"$set": {"ready": ready, "ready_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc) if ready else None, "ready_by": user["id"] if ready else None}},
+    )
+    if not doc:
+        fail("Entrega no encontrada", 404)
+    return {"ok": True, "ready": ready}
+
+
+def expected_checklist(delivery: dict[str, Any], products: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for x in delivery.get("items", []):
+        product = products.get(int(x["product_id"]), {})
+        parts = product.get("parts") or [{"name": x["name"], "qty": 1}]
+        for part in parts:
+            qty = int(part.get("qty") or 1) * int(x["qty"])
+            items.append(
+                {
+                    "key": f"{x['sale_item_id']}:{part['name']}",
+                    "sale_item_id": int(x["sale_item_id"]),
+                    "product_id": int(x["product_id"]),
+                    "product": x["name"],
+                    "part_name": part["name"],
+                    "qty_expected": qty,
+                    "qty_checked": 0,
+                }
+            )
+    return items
+
+
+@router.get("/deliveries/{delivery_id}/checklist")
+def get_delivery_checklist(
+    delivery_id: int,
+    user: dict[str, Any] = Depends(require_roles("repartidor", "bodega", "vendedor")),
+):
+    delivery = out(col("deliveries").find_one({"_id": int(delivery_id)}))
+    if not delivery:
+        fail("Entrega no encontrada", 404)
+    products = lookup("products", [i["product_id"] for i in delivery.get("items", [])])
+    items = expected_checklist(delivery, products)
+    saved = delivery.get("checklist") or {}
+    checked_map = {i["key"]: int(i.get("qty_checked") or 0) for i in saved.get("items", [])}
+    for item in items:
+        item["qty_checked"] = checked_map.get(item["key"], 0)
+    return {
+        "delivery_id": delivery["id"],
+        "sale_id": delivery["sale_id"],
+        "items": items,
+        "ready": bool(delivery.get("ready")),
+        "confirmed": bool(saved.get("confirmed")),
+        "all_ok": bool(saved.get("all_ok")),
+        "confirmed_at": saved.get("confirmed_at"),
+        "confirmed_by": saved.get("confirmed_by"),
+        "notes": saved.get("notes"),
+        "can_start_route": bool(delivery.get("ready") and saved.get("confirmed") and saved.get("all_ok")),
+    }
+
+
+@router.post("/deliveries/{delivery_id}/checklist")
+async def save_delivery_checklist(
+    delivery_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("repartidor", "bodega", "vendedor")),
+):
+    b = await request.json()
+    from datetime import datetime, timezone
+
+    delivery = out(col("deliveries").find_one({"_id": int(delivery_id)}))
+    if not delivery:
+        fail("Entrega no encontrada", 404)
+    products = lookup("products", [i["product_id"] for i in delivery.get("items", [])])
+    expected = expected_checklist(delivery, products)
+    by_key = {item["key"]: item for item in expected}
+    raw_items = b.get("items")
+    if not isinstance(raw_items, list):
+        fail("Envía el conteo de piezas revisadas")
+
+    checked: list[dict[str, Any]] = []
+    for entry in raw_items:
+        key = str(entry.get("key") or "")
+        if key not in by_key:
+            fail("Una pieza no corresponde a esta entrega")
+        qty = int(num(entry.get("qty_checked", 0), "cantidad revisada", min_val=0, integer=True))
+        checked.append({**by_key[key], "qty_checked": qty})
+
+    for item in expected:
+        if item["key"] not in {c["key"] for c in checked}:
+            checked.append(item)
+
+    all_ok = all(c["qty_checked"] >= c["qty_expected"] for c in checked)
+    confirmed = b.get("confirmed") is True
+    if confirmed and not all_ok:
+        fail("Faltan muebles o piezas por confirmar; no se puede iniciar la ruta")
+
+    now = datetime.now(timezone.utc)
+    checklist = {
+        "items": checked,
+        "all_ok": all_ok,
+        "confirmed": confirmed,
+        "confirmed_at": now if confirmed else None,
+        "confirmed_by": user["id"] if confirmed else None,
+        "confirmed_by_name": user["name"] if confirmed else None,
+        "notes": b.get("notes") or None,
+    }
+    set_fields: dict[str, Any] = {"checklist": checklist}
+    if confirmed and all_ok:
+        set_fields["ready"] = True
+        set_fields["ready_by"] = user["id"]
+        set_fields["ready_at"] = now
+    col("deliveries").update_one({"_id": int(delivery_id)}, {"$set": set_fields})
+    return {"ok": True, "all_ok": all_ok, "confirmed": confirmed, "can_start_route": confirmed and all_ok, "items": checked}

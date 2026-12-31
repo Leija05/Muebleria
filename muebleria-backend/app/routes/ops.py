@@ -70,6 +70,9 @@ def list_deliveries(date: str | None = None, user: dict[str, Any] = Depends(requ
             {
                 **d,
                 "has_signature": isinstance(sig, str) and sig.startswith("data:image/png;base64,"),
+                "ready": bool(raw.get("ready")),
+                "trip_no": raw.get("trip_no"),
+                "checklist_ok": bool((raw.get("checklist") or {}).get("all_ok")),
                 "driver": users.get(d.get("driver_id"), {}).get("name"),
                 "customer": c.get("name"),
                 "phone": c.get("phone"),
@@ -235,6 +238,10 @@ async def update_delivery_status(
             fail("Esta entrega no es tuya", 403)
         if status == "fallida" and not opt(b.get("notes")):
             fail("Escribe por qué no se entregó")
+        if status == "en_ruta":
+            checklist = d.get("checklist") or {}
+            if not d.get("ready") or not checklist.get("confirmed") or not checklist.get("all_ok"):
+                fail("Confirma el checklist de muebles y piezas antes de iniciar la ruta")
 
         set_fields: dict[str, Any] = {"status": status}
         if opt(b.get("notes")):
@@ -537,6 +544,94 @@ def get_cash(date: str | None = None, user: dict[str, Any] = Depends(require_rol
     return _cash_day(date if date else None)
 
 
+@router.get("/bitacora")
+def list_bitacora(
+    start_date: str | None = None,
+    end_date: str | None = None,
+    initial_balance: float = 0,
+    user: dict[str, Any] = Depends(require_roles()),
+) -> dict[str, Any]:
+    """Bitácora de entrada y salida de dinero (CONTNOVA-01)."""
+    start_str = valid_date(start_date, "fecha inicial") if start_date else None
+    end_str = valid_date(end_date, "fecha final") if end_date else today()
+    if start_str and start_str > end_str:
+        fail("La fecha inicial no puede ser mayor que la final")
+
+    base_c = cents(num(initial_balance, "saldo inicial"))
+    entries: list[dict[str, Any]] = []
+    for p in find("payments", {"voided": False}):
+        concept = p.get("concept") or "Abono"
+        folio = p.get("sale_id")
+        entries.append(
+            {
+                "fecha": p.get("day") or today(),
+                "orden": str(p.get("created_at") or ""),
+                "id": int(p["id"]),
+                "source": 0,
+                "descripcion": f"{concept} · Folio {folio}" if folio else concept,
+                "ingreso_c": cents(p["amount"]),
+                "egreso_c": 0,
+                "metodo_pago": p.get("method") or "efectivo",
+                "tipo": "ingreso",
+                "folio": folio,
+            }
+        )
+    for e in find("expenses"):
+        entries.append(
+            {
+                "fecha": e.get("day") or today(),
+                "orden": str(e.get("created_at") or ""),
+                "id": int(e["id"]),
+                "source": 1,
+                "descripcion": e.get("concept") or "Gasto",
+                "ingreso_c": 0,
+                "egreso_c": cents(e["amount"]),
+                "metodo_pago": e.get("method") or "efectivo",
+                "tipo": "egreso",
+                "folio": e.get("sale_id"),
+            }
+        )
+
+    entries.sort(key=lambda x: (x["fecha"], x["orden"], x["id"], x["source"]))
+    prior_c = base_c
+    if start_str:
+        prior_c += sum(e["ingreso_c"] - e["egreso_c"] for e in entries if e["fecha"] < start_str)
+
+    rows: list[dict[str, Any]] = []
+    running_c = prior_c
+    for e in entries:
+        if start_str and e["fecha"] < start_str:
+            continue
+        if e["fecha"] > end_str:
+            continue
+        running_c += e["ingreso_c"] - e["egreso_c"]
+        rows.append(
+            {
+                "no": len(rows) + 1,
+                "fecha": e["fecha"],
+                "descripcion": e["descripcion"],
+                "ingreso": money(e["ingreso_c"]),
+                "egreso": money(e["egreso_c"]),
+                "metodo_pago": e["metodo_pago"],
+                "saldo": money(running_c),
+                "tipo": e["tipo"],
+                "folio": e["folio"],
+            }
+        )
+
+    return {
+        "code": "CONTNOVA-01",
+        "initial_balance": money(base_c),
+        "prior_balance": money(prior_c),
+        "start_date": start_str,
+        "end_date": end_str,
+        "final_balance": money(running_c),
+        "total_ingreso": money(sum(cents(r["ingreso"]) for r in rows)),
+        "total_egreso": money(sum(cents(r["egreso"]) for r in rows)),
+        "rows": rows,
+    }
+
+
 @router.post("/expenses")
 async def create_expense(request: Request, user: dict[str, Any] = Depends(require_roles())):
     b = await request.json()
@@ -556,25 +651,41 @@ async def create_expense(request: Request, user: dict[str, Any] = Depends(requir
 
 
 @router.post("/cash/close")
-async def close_cash(request: Request, user: dict[str, Any] = Depends(require_roles())):
+async def close_cash(request: Request, user: dict[str, Any] = Depends(require_roles("admin", "cobrador"))):
     b = await request.json()
-    counted = num(b.get("counted"), "efectivo contado")
+    counted = num(b.get("counted"), "efectivo contado", min_val=0)
     current = _cash_day()
     if current.get("closing"):
         fail("El corte de hoy ya se hizo")
+    expected = current["expected"]
+    expected_confirm = num(b.get("expected_confirm"), "confirmación del esperado", min_val=0)
+    if cents(expected_confirm) != cents(expected):
+        fail("El efectivo esperado cambió; recarga la pantalla antes de cerrar")
+    confirm_counted = num(b.get("confirm_counted"), "confirmación del contado", min_val=0)
+    if cents(confirm_counted) != cents(counted):
+        fail("La confirmación del efectivo contado no coincide")
+    difference = money(cents(counted) - cents(expected))
+    if difference != 0 and b.get("difference_ack") is not True:
+        fail("Confirma que revisaste la diferencia antes de cerrar la caja")
     insert(
         "closings",
         {
             "day": current["day"],
-            "expected": current["expected"],
+            "expected": expected,
             "counted": counted,
+            "difference": difference,
+            "notes": opt(b.get("notes")),
             "user_id": user["id"],
+            "user_name": user["name"],
             "created_at": datetime.now(timezone.utc),
         },
     )
     return {
-        "expected": current["expected"],
-        "difference": money(cents(counted) - cents(current["expected"])),
+        "expected": expected,
+        "counted": counted,
+        "difference": difference,
+        "day": current["day"],
+        "closed_by_name": user["name"],
     }
 
 

@@ -1,0 +1,217 @@
+from __future__ import annotations
+
+import base64
+import calendar
+import hashlib
+import hmac
+import json
+import os
+import platform
+import uuid
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .util import fail, today, valid_date
+
+LICENSE_PREFIX = "NF1"
+DEFAULT_MAX_USES = 2
+DEFAULT_SLOTS = ("web", "mobile")
+SLOTS = ("web", "mobile")
+WARNING_DAYS = 7
+
+CONTACT = {
+    "email": "leijahector5@gmai.com",
+    "phone": "8674718298",
+    "whatsapp": "528674718298",
+}
+
+IMPLEMENTATION_PRICE = 7500
+MONTHLY_RENT = 4297
+QUARTER_DISCOUNT = 2000
+YEAR_DISCOUNT = 3500
+
+LICENSE_PLANS: dict[str, dict[str, Any]] = {
+    "mes": {
+        "id": "mes",
+        "name": "Primer mes",
+        "months": 1,
+        "price": IMPLEMENTATION_PRICE + MONTHLY_RENT,
+        "includes": "Implementación y 1 renta",
+        "detail": "Arranque inmediato",
+    },
+    "trimestre": {
+        "id": "trimestre",
+        "name": "Primer trimestre",
+        "months": 3,
+        "price": IMPLEMENTATION_PRICE + MONTHLY_RENT * 3 - QUARTER_DISCOUNT,
+        "includes": "Implementación y 3 rentas",
+        "detail": "2 meses con $2,000 de descuento",
+    },
+    "anio": {
+        "id": "anio",
+        "name": "Primer año",
+        "months": 12,
+        "price": IMPLEMENTATION_PRICE + MONTHLY_RENT * 12 - YEAR_DISCOUNT,
+        "includes": "Implementación y 12 rentas",
+        "detail": "Precio fijo durante todo el año",
+    },
+    "personalizado": {
+        "id": "personalizado",
+        "name": "Personalizado",
+        "months": 1,
+        "price": 0,
+        "includes": "Plazo definido por el desarrollador",
+        "detail": "Pruebas, renovación o plazo a medida",
+    },
+}
+
+_DEVICE_FILE = Path(__file__).resolve().parent.parent / ".nova-device.json"
+
+
+def license_secret() -> str:
+    secret = os.getenv("LICENSE_SECRET") or os.getenv("JWT_SECRET") or ""
+    if not secret:
+        fail("Falta la clave de licencias en la configuración", 500)
+    return secret
+
+
+def normalize_device_code(value: Any) -> str:
+    code = str(value or "").strip().upper().replace(" ", "")
+    if not code.startswith("NF-"):
+        fail("El código de computadora no es válido")
+    body = code[3:].replace("-", "")
+    if len(body) != 16 or any(ch not in "0123456789ABCDEF" for ch in body):
+        fail("El código de computadora no es válido")
+    return "NF-" + "-".join(body[i : i + 4] for i in range(0, 16, 4))
+
+
+def device_identity() -> dict[str, str]:
+    """Identidad persistente y estable de esta computadora."""
+    if _DEVICE_FILE.exists():
+        try:
+            stored = json.loads(_DEVICE_FILE.read_text(encoding="utf-8"))
+            code = normalize_device_code(stored.get("device_code"))
+            return {"device_code": code, "device_label": platform.node() or "Computadora"}
+        except Exception:
+            pass
+
+    mac = f"{uuid.getnode():012x}"
+    machine_id = ""
+    for candidate in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+        try:
+            machine_id = Path(candidate).read_text(encoding="utf-8").strip()
+            if machine_id:
+                break
+        except Exception:
+            continue
+
+    seed = "|".join(
+        [
+            platform.node() or "",
+            platform.system() or "",
+            platform.machine() or "",
+            mac,
+            machine_id,
+            os.environ.get("COMPUTERNAME", ""),
+            os.environ.get("USERDOMAIN", ""),
+        ]
+    )
+    digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:16].upper()
+    code = "NF-" + "-".join(digest[i : i + 4] for i in range(0, 16, 4))
+    try:
+        _DEVICE_FILE.write_text(
+            json.dumps({"device_code": code, "created_at": datetime.now(timezone.utc).isoformat()}),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+    return {"device_code": code, "device_label": platform.node() or "Computadora"}
+
+
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
+
+
+def _unb64url(data: str) -> bytes:
+    padded = data + "=" * (-len(data) % 4)
+    return base64.urlsafe_b64decode(padded.encode("ascii"))
+
+
+def sign_payload(payload: dict[str, Any]) -> str:
+    body = _b64url(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+    sig = hmac.new(license_secret().encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest()
+    return f"{LICENSE_PREFIX}.{body}.{_b64url(sig)}"
+
+
+def verify_token(token: str) -> dict[str, Any]:
+    parts = str(token or "").strip().split(".")
+    if len(parts) != 3 or parts[0] != LICENSE_PREFIX:
+        fail("El token de licencia no es válido")
+    body, given_sig = parts[1], parts[2]
+    expected_sig = _b64url(
+        hmac.new(license_secret().encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest()
+    )
+    if not hmac.compare_digest(given_sig, expected_sig):
+        fail("El token de licencia no es válido o fue alterado")
+    try:
+        payload = json.loads(_unb64url(body).decode("utf-8"))
+    except Exception:
+        fail("El token de licencia no es válido")
+    if not isinstance(payload, dict):
+        fail("El token de licencia no es válido")
+    try:
+        payload["device_code"] = normalize_device_code(payload.get("device_code"))
+        valid_date(payload.get("expires_at"), "vencimiento")
+        int(payload["token_id"])
+        int(payload["max_uses"])
+    except Exception:
+        fail("El token de licencia no es válido")
+    slots = payload.get("allowed_slots")
+    if not isinstance(slots, list) or not slots or any(s not in SLOTS for s in slots):
+        fail("El token de licencia no es válido")
+    payload["allowed_slots"] = [s for s in SLOTS if s in slots]
+    return payload
+
+
+def add_months(day_str: str, months: int) -> str:
+    y, m, d = [int(p) for p in day_str.split("-")]
+    total = (m - 1) + int(months)
+    ty = y + total // 12
+    tm = (total % 12) + 1
+    return f"{ty:04d}-{tm:02d}-{min(d, calendar.monthrange(ty, tm)[1]):02d}"
+
+
+def days_until(expires_at: str) -> int:
+    expiry = datetime.strptime(valid_date(expires_at, "vencimiento"), "%Y-%m-%d").date()
+    return (expiry - date.fromisoformat(today())).days
+
+
+def license_status(
+    activated: bool,
+    expires_at: str | None,
+    *,
+    expired_token: bool = False,
+) -> dict[str, Any]:
+    days = days_until(expires_at) if expires_at else None
+    is_expired = bool(expired_token or (days is not None and days < 0))
+    warning = activated and not is_expired and days is not None and days <= WARNING_DAYS
+    message = None
+    if not activated:
+        message = "Activa tu licencia para usar el sistema."
+    elif is_expired:
+        message = "Tu licencia venció. Solicita una renovación al desarrollador."
+    elif warning:
+        message = (
+            f"Tu licencia vence en {days} día(s). "
+            f"Contacta al desarrollador para renovarla antes de que se bloquee el acceso."
+        )
+    return {
+        "activated": activated and not is_expired,
+        "expired": is_expired,
+        "days_remaining": days,
+        "warning": warning,
+        "warning_message": message,
+        "expires_at": expires_at,
+        "contact": CONTACT,
+    }

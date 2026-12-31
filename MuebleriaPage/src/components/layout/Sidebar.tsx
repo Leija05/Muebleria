@@ -21,6 +21,9 @@ import {
   LogOut,
   Box,
   BarChart3,
+  List,
+  BookOpen,
+  Tags,
   Sliders,
   Sparkles,
 } from 'lucide-react';
@@ -51,6 +54,9 @@ const NAV_ITEMS: NavItem[] = [
   { path: '/cobranza', label: 'Cobranza', icon: <DollarSign className="h-4 w-4" />, section: 'Finanzas' },
   { path: '/caja', label: 'Caja', icon: <Wallet className="h-4 w-4" />, section: 'Finanzas' },
   { path: '/reportes', label: 'Reportes', icon: <BarChart3 className="h-4 w-4" />, section: 'Finanzas' },
+  { path: '/bitacora', label: 'Bitácora de dinero', icon: <BookOpen className="h-4 w-4" />, section: 'Finanzas' },
+  { path: '/lista-precios', label: 'Lista de precios', icon: <List className="h-4 w-4" />, section: 'Administración' },
+  { path: '/actualizar-precios', label: 'Actualizar precios', icon: <Tags className="h-4 w-4" />, section: 'Administración' },
   { path: '/garantias', label: 'Garantías', icon: <Shield className="h-4 w-4" />, section: 'Postventa' },
   { path: '/estudio-ia', label: 'Estudio IA 3D', icon: <Sparkles className="h-4 w-4" />, section: 'Inteligencia' },
   { path: '/usuarios', label: 'Usuarios', icon: <Settings className="h-4 w-4" />, section: 'Administración' },
@@ -126,16 +132,14 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
         <div className={cn('flex items-center h-16 px-4 border-b border-white/10', collapsed ? 'lg:justify-center justify-between' : 'justify-between')}>
           <NavLink
             to={visibleItems[0]?.path ?? '/inicio'}
-            className="flex items-center gap-2.5 min-w-0 group"
-            aria-label={`${BUSINESS.name} - Inicio`}
+            className="flex items-center justify-center min-w-0 w-full group"
+            aria-label={`${settings?.name ?? BUSINESS.name} - Inicio`}
           >
-            <BrandLogo size="md" className="group-hover:scale-105 transition-transform duration-200" />
-            {(!collapsed || mobileOpen) && (
-              <div className={cn('min-w-0', collapsed && 'lg:hidden')}>
-                <p className="font-bold text-sm text-white tracking-tight truncate">{settings?.name ?? BUSINESS.name}</p>
-                <p className="text-[11px] text-neutral-400 truncate">Gestión mueblera · Suite 3D</p>
-              </div>
-            )}
+            <BrandLogo
+              size={collapsed && !mobileOpen ? 'xs' : 'lg'}
+              tone="light"
+              className="group-hover:scale-105 transition-transform duration-200"
+            />
           </NavLink>
 
           <button

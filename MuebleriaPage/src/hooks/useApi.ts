@@ -9,11 +9,16 @@ import type {
   BusinessSettings,
   FurnitureSpec3D,
   CashDayResponse,
+  LicenseStatusResponse,
   CustomerRecord,
+  BitacoraResponse,
   CustomerSummaryResponse,
   DashboardResponse,
+  DeliveryChecklistResponse,
   DeliveryRecord,
+  DeliveryRoutesResponse,
   PendingPaymentRecord,
+  PriceChangeRecord,
   ProductRecord,
   PurchaseRecord,
   QuoteRecord,
@@ -171,6 +176,42 @@ export function useCancelSale(saleId: string) {
   });
 }
 
+export function useBitacora(
+  startDate?: string | null,
+  endDate?: string | null,
+  initialBalance = 0
+) {
+  return useApiQuery<BitacoraResponse>(
+    ['bitacora', startDate ?? '', endDate ?? '', initialBalance],
+    '/bitacora',
+    {
+      start_date: startDate ?? undefined,
+      end_date: endDate ?? undefined,
+      initial_balance: initialBalance || undefined,
+    }
+  );
+}
+
+export function useReturnSaleItems(saleId: string) {
+  const invalidate = useInvalidateAll();
+  return useMutation<
+    { ok: boolean; returned_qty: number; condition: string; total: number; balance: number; refund: number; movement_id: number },
+    ApiError,
+    {
+      sale_item_id: number;
+      qty: number;
+      reason: string;
+      condition: 'vendible' | 'dañada';
+      proof_photo: string;
+      refund?: number;
+      method?: string;
+    }
+  >({
+    mutationFn: (payload) => api.post(`/sales/${saleId}/return`, payload),
+    onSuccess: invalidate,
+  });
+}
+
 export function useQuotes() {
   return useApiQuery<QuoteRecord[]>(queryKeys.sales.quotes(), '/quotes');
 }
@@ -254,6 +295,34 @@ export function useUpdateProduct() {
   });
 }
 
+export function useUpdateProductPrice() {
+  const invalidate = useInvalidateAll();
+  return useMutation<
+    { ok: boolean; previous_price_cash: number; previous_price_credit: number; new_price_cash: number; new_price_credit: number },
+    ApiError,
+    { product_id: number; price_cash?: number; price_credit?: number }
+  >({
+    mutationFn: ({ product_id, ...payload }) => api.patch(`/products/${product_id}/price`, payload),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateManyProductPrices() {
+  const invalidate = useInvalidateAll();
+  return useMutation<
+    { ok: boolean; updated: number },
+    ApiError,
+    { updates: { product_id: number; price_cash?: number; price_credit?: number }[] }
+  >({
+    mutationFn: (payload) => api.patch('/products/prices', payload),
+    onSuccess: invalidate,
+  });
+}
+
+export function usePriceHistory() {
+  return useApiQuery<PriceChangeRecord[]>(['price-history'], '/products/price-history');
+}
+
 export function useAdjustStock() {
   const invalidate = useInvalidateAll();
   return useMutation<{ stock: number }, ApiError, { id: number; qty: number; reason: string }>({
@@ -292,6 +361,52 @@ export function useUpdateDeliveryStatus() {
     }
   >({
     mutationFn: ({ id, ...payload }) => api.post(`/deliveries/${id}/status`, payload),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeliveryRoutes(date?: string, readyOnly = false, maxStops = 5, enabled = true) {
+  return useApiQuery<DeliveryRoutesResponse>(
+    queryKeys.deliveries.routes(date, readyOnly, maxStops),
+    '/delivery-routes',
+    { date, ready_only: readyOnly, max_stops: maxStops },
+    { enabled }
+  );
+}
+
+export function useSetDeliveryReady() {
+  const invalidate = useInvalidateAll();
+  return useMutation<{ ok: boolean; ready: boolean }, ApiError, { id: number; ready: boolean }>({
+    mutationFn: ({ id, ...payload }) => api.post(`/deliveries/${id}/ready`, payload),
+    onSuccess: invalidate,
+  });
+}
+
+export function useAssignDeliveryTrip() {
+  const invalidate = useInvalidateAll();
+  return useMutation<{ ok: boolean; trip_no: number; updated: number }, ApiError, { delivery_ids: number[]; trip_no: number }>({
+    mutationFn: (payload) => api.post('/deliveries/assign-trip', payload),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeliveryChecklist(deliveryId: number | null, enabled = true) {
+  return useApiQuery<DeliveryChecklistResponse>(
+    queryKeys.deliveries.checklist(deliveryId ?? 0),
+    deliveryId ? `/deliveries/${deliveryId}/checklist` : '/deliveries/0/checklist',
+    undefined,
+    { enabled: enabled && deliveryId !== null }
+  );
+}
+
+export function useSaveDeliveryChecklist() {
+  const invalidate = useInvalidateAll();
+  return useMutation<
+    DeliveryChecklistResponse,
+    ApiError,
+    { id: number; items: { key: string; qty_checked: number }[]; confirmed?: boolean; notes?: string }
+  >({
+    mutationFn: ({ id, ...payload }) => api.post(`/deliveries/${id}/checklist`, payload),
     onSuccess: invalidate,
   });
 }
@@ -336,7 +451,17 @@ export function useCreateExpense() {
 
 export function useCloseCash() {
   const invalidate = useInvalidateAll();
-  return useMutation<{ expected: number; difference: number }, ApiError, { counted: number }>({
+  return useMutation<
+    { expected: number; counted: number; difference: number; day: string; closed_by_name: string },
+    ApiError,
+    {
+      counted: number;
+      confirm_counted: number;
+      expected_confirm: number;
+      difference_ack?: boolean;
+      notes?: string;
+    }
+  >({
     mutationFn: (payload) => api.post('/cash/close', payload),
     onSuccess: invalidate,
   });
@@ -480,6 +605,20 @@ export function useAIRoomLayout() {
     { width_m: number; depth_m: number }
   >({
     mutationFn: (payload) => api.post('/ai/room-layout', payload),
+  });
+}
+
+// ---------- Licencias ----------
+export function useLicenseDevice(slot: 'web' | 'mobile' = 'web') {
+  return useApiQuery<LicenseStatusResponse>(['license', 'device', slot], '/license/device', { slot }, {
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function useActivateLicense() {
+  return useMutation<LicenseStatusResponse, ApiError, { token: string; slot: 'web' | 'mobile' }>({
+    mutationFn: (payload) => api.post('/license/activate', payload),
   });
 }
 

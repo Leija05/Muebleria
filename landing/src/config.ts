@@ -1,0 +1,183 @@
+export const contactEmail = 'leijahector5@gmai.com';
+export const contactPhone = '8674718298';
+export const contactWhatsApp = '528674718298';
+export const licenseUses = 2;
+export const licenseWarningDays = 7;
+export const proposalDate = '29 de diciembre de 2026';
+
+export const brand = {
+  name: 'Mobiko',
+  subtitle: 'Sistema para mueblerías',
+  logo: '/mobiko-mark.svg',
+} as const;
+
+export const images = {
+  hero: '/images/hero.jpg',
+  showroom: '/images/showroom.jpg',
+  detalle: '/images/detalle.jpg',
+} as const;
+
+export const implementation = 7500;
+export const monthlyRent = 4297;
+export const quarterDiscount = 2000;
+export const yearDiscount = 3500;
+
+export const formatMoney = (amount: number) => `$${amount.toLocaleString('es-MX')} MXN`;
+
+export const basePrices = [
+  { label: 'Implementación', value: implementation, detail: 'Pago único al iniciar' },
+  { label: 'Renta mensual', value: monthlyRent, detail: 'Uso continuo del sistema' },
+] as const;
+
+export const plans = [
+  {
+    id: 'mes',
+    name: 'Primer mes',
+    total: implementation + monthlyRent,
+    includes: 'Implementación y 1 renta',
+    detail: 'Arranque inmediato',
+    saving: 0,
+    featured: false,
+  },
+  {
+    id: 'trimestre',
+    name: 'Primer trimestre',
+    total: implementation + monthlyRent * 3 - quarterDiscount,
+    includes: 'Implementación y 3 rentas',
+    detail: '2 meses con $1,000 de descuento',
+    saving: quarterDiscount,
+    featured: false,
+  },
+  {
+    id: 'anio',
+    name: 'Primer año',
+    total: implementation + monthlyRent * 12 - yearDiscount,
+    includes: 'Implementación y 12 rentas',
+    detail: 'Precio fijo durante todo el año',
+    saving: yearDiscount,
+    featured: true,
+  },
+] as const;
+
+export const simProducts = [
+  { id: 1, name: 'Sala 3 plazas', price: 12400 },
+  { id: 2, name: 'Mesa de comedor', price: 8600 },
+  { id: 3, name: 'Ropero 4 puertas', price: 9800 },
+] as const;
+
+export const simPlans = [
+  { id: 'mensual', label: 'Mensual', payments: 12 },
+  { id: 'quincenal', label: 'Quincenal', payments: 24 },
+  { id: 'semanal', label: 'Semanal', payments: 48 },
+] as const;
+
+export const highlights = [
+  { value: '104', label: 'Abonos por venta a crédito' },
+  { value: '5', label: 'Puestos con permisos propios' },
+  { value: '3D', label: 'Muestra y vende cada espacio' },
+  { value: 'GPS', label: 'Entregas con firma y foto' },
+] as const;
+
+export const pillars = [
+  {
+    eyebrow: 'Crédito que se cuida solo',
+    title: 'Vende a crédito con la seguridad de saber quién paga y cuánto debe.',
+    text: 'Cotiza, aparta la existencia y ofrece plazos con límite y score de crédito. Cada abono y cada saldo quedan al día.',
+    image: images.showroom,
+    alt: 'Sala moderna con sofá curvo y acabados de madera',
+    chip: 'Score de crédito · Hasta 104 abonos',
+    className: 'pillar-photo-left',
+  },
+  {
+    eyebrow: 'Cobranza y caja al día',
+    title: 'Cobra con claridad y cierra tu caja al día.',
+    text: 'Cartera con antigüedad, pagos reportados desde la entrega y corte diario por efectivo, tarjeta y transferencia.',
+    image: images.detalle,
+    alt: 'Sala luminosa con sofá de tapicería clara y cojines',
+    chip: 'Firma · GPS · Foto de entrega',
+    className: 'pillar-photo-right',
+  },
+] as const;
+
+export const journey = [
+  { number: '01', title: 'Cotización', role: 'Vendedor', text: 'Muebles, enganche y forma de pago.' },
+  { number: '02', title: 'Apartado', role: 'Bodega', text: 'Existencia reservada al confirmar.' },
+  { number: '03', title: 'Entrega', role: 'Repartidor', text: 'Ruta confirmada desde la app.' },
+  { number: '04', title: 'Abono', role: 'Cobrador', text: 'Pago captado y saldo actualizado.' },
+] as const;
+
+export const screens = [
+  {
+    name: 'Web',
+    where: 'En la tienda y la oficina',
+    text: 'Ventas, cobranza, caja, reportes, documentos imprimibles y showroom 3D.',
+  },
+  {
+    name: 'App móvil',
+    where: 'En la calle y en la sala',
+    text: 'Rutas con GPS, firma del cliente, cobros a domicilio, saldos y foto a 3D.',
+  },
+  {
+    name: 'Escritorio Windows',
+    where: 'En tu negocio',
+    text: 'Aplicación de escritorio con backend local integrado y actualizaciones automáticas.',
+  },
+] as const;
+
+export const extras = [
+  {
+    title: 'Showroom 3D e IA',
+    text: 'Convierte una foto del mueble en modelo 3D, arma el espacio con el cliente y cotiza desde el simulador.',
+  },
+  {
+    title: 'Documentos listos',
+    text: 'Nota de venta, contrato de crédito, pagaré, recibo y garantía imprimibles con tu folio.',
+  },
+  {
+    title: 'Datos protegidos',
+    text: 'Acceso por rol, cifrado de contraseñas, bitácora de movimientos y respaldo de tu información.',
+  },
+] as const;
+
+export const startSteps = [
+  { title: 'Ajustamos Mobiko a tu negocio', text: 'Usuarios, catálogo, precios y formas de pago.' },
+  { title: 'Probamos tus flujos', text: 'Ventas, cobranza y entregas con datos de ejemplo.' },
+  { title: 'Arrancas con capacitación', text: 'Recorrido por puesto y acompañamiento inicial.' },
+] as const;
+
+export const faqs = [
+  {
+    q: '¿Cómo empiezo a usarlo?',
+    a: 'Ajustamos usuarios y catálogo contigo, probamos tus flujos con datos de ejemplo y arrancamos con capacitación por puesto.',
+  },
+  {
+    q: '¿Quiénes pueden usarlo?',
+    a: 'Vendedor, cobrador, bodega, repartidor y administrador, cada uno con sus herramientas en web, celular o escritorio.',
+  },
+  {
+    q: '¿Qué pasa con la información de mi mueblería?',
+    a: 'Tus datos son de tu negocio. Puedes pedir una copia cuando la necesites y usar el sistema mientras la renta esté vigente.',
+  },
+  {
+    q: '¿Cómo se paga?',
+    a: 'La implementación se paga antes de iniciar y el plazo elegido por adelantado. Precios en pesos mexicanos; el IVA se define en la cotización y el contrato.',
+  },
+  {
+    q: '¿Cómo funciona la licencia por computadora?',
+    a: 'Al abrir el sistema por primera vez se muestra un código único de esa computadora. Con él el desarrollador genera un token vinculado a la licencia comprada, que permite 2 usos: web/escritorio y app móvil. Recibirás un aviso al abrir el sistema cuando falte una semana o menos para el vencimiento.',
+  },
+] as const;
+
+export const conditions = [
+  'Tus datos son de tu mueblería. Puedes pedir una copia cuando la necesites.',
+  'Usas el sistema mientras la licencia esté vigente, con aviso una semana antes del vencimiento.',
+  'Cada licencia se vincula al código único de tu computadora y permite 2 activaciones: web/escritorio y app móvil.',
+  'Implementación y plazos se pagan por adelantado.',
+] as const;
+
+export const navLinks = [
+  { label: 'Por qué Mobiko', href: '#por-que' },
+  { label: 'Recorrido', href: '#recorrido' },
+  { label: 'Inversión', href: '#inversion' },
+  { label: 'Preguntas', href: '#preguntas' },
+] as const;

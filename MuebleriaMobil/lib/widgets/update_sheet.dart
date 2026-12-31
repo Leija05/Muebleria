@@ -138,7 +138,7 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet> with SingleTicke
         children: [
           Row(
             children: [
-              const NovaLogo(size: 38),
+              const NovaLogo(size: 120),
               const SizedBox(width: 10),
               const Expanded(
                 child: Column(

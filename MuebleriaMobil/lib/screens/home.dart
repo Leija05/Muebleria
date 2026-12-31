@@ -376,7 +376,7 @@ class _HomeState extends State<Home> {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const NovaLogo(size: 38),
+            const NovaLogo(size: 120),
             const SizedBox(width: 10),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,

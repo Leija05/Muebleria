@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from pymongo.errors import DuplicateKeyError
 
 from .db import col, create_indexes, out
-from .routes import ai, catalog, geo, ops, sales, settings
+from .routes import ai, catalog, delivery_routes, geo, license, ops, sales, settings
 from .tutorial_sessions import cleanup_expired_tutorial_sessions
 from .util import HttpError, fail, sign_token, verify_password
 
@@ -104,7 +104,7 @@ def create_app() -> FastAPI:
             },
         }
 
-    for r in (catalog.router, sales.router, ops.router, settings.router, ai.router, geo.router):
+    for r in (license.router, catalog.router, sales.router, ops.router, delivery_routes.router, settings.router, ai.router, geo.router):
         application.include_router(r, prefix="/api")
 
     return application

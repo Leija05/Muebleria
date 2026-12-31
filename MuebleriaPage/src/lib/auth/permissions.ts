@@ -59,6 +59,9 @@ const PAGE_PERMISSIONS: Record<string, string[]> = {
   '/usuarios': ['users:manage'],
   '/estudio-ia': ['showroom:read'],
   '/configuracion': ['settings:manage'],
+  '/lista-precios': ['reports:read'],
+  '/bitacora': ['cash:read'],
+  '/actualizar-precios': ['products:update'],
 };
 
 export function canAccessPage(role: Role, page: string): boolean {

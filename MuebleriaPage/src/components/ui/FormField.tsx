@@ -100,6 +100,7 @@ interface InputProps<T extends FieldValues = FieldValues> {
 export function Input<T extends FieldValues = FieldValues>({ control, name, type = 'text', placeholder, disabled, required, helperText, min, max, step }: InputProps<T>) {
   return (
     <input
+      id={name}
       {...control.register(name, {
         required: required ? 'Este campo es requerido' : undefined,
         min: min !== undefined ? { value: min, message: `Mínimo ${min}` } : undefined,
@@ -132,6 +133,7 @@ interface TextareaProps<T extends FieldValues = FieldValues> {
 export function Textarea<T extends FieldValues = FieldValues>({ control, name, placeholder, disabled, required, helperText }: TextareaProps<T>) {
   return (
     <textarea
+      id={name}
       {...control.register(name, { required: required ? 'Este campo es requerido' : undefined })}
       placeholder={placeholder}
       disabled={disabled}
@@ -154,6 +156,7 @@ interface SelectProps<T extends FieldValues = FieldValues> {
 export function Select<T extends FieldValues = FieldValues>({ control, name, options, placeholder, disabled, required }: SelectProps<T>) {
   return (
     <select
+      id={name}
       {...control.register(name, { required: required ? 'Este campo es requerido' : undefined })}
       disabled={disabled}
       required={required}
@@ -180,12 +183,13 @@ export function Checkbox<T extends FieldValues = FieldValues>({ control, name, l
   return (
     <div className="flex items-start gap-3">
       <input
+        id={name}
         {...control.register(name)}
         type="checkbox"
         disabled={disabled}
         className="mt-0.5 h-4 w-4 text-primary-700 border-neutral-300 rounded focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed dark:border-neutral-600 dark:focus:ring-primary-400"
       />
-      <label className="text-sm text-neutral-700 dark:text-neutral-300 cursor-pointer">{label}</label>
+      <label htmlFor={name} className="text-sm text-neutral-700 dark:text-neutral-300 cursor-pointer">{label}</label>
     </div>
   );
 }

@@ -46,7 +46,7 @@ export function LoginPage() {
           }}
         />
         <div className="relative z-10 flex items-center gap-3">
-          <BrandLogo size="lg" animated />
+          <BrandLogo size="xl" animated tone="light" />
           <div>
             <p className="font-bold text-lg tracking-tight">{BUSINESS.name}</p>
             <p className="text-xs text-neutral-400">Plataforma integral de mueblería</p>

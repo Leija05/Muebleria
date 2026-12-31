@@ -1,4 +1,4 @@
-import type { SaleDetail } from '@lib/types';
+import type { SaleDetail, SalePaymentRecord } from '@lib/types';
 import { BUSINESS } from '../../business';
 import { useSettings } from '@hooks/useApi';
 import { day, formatFolio, mxn } from '@lib/utils/format';
@@ -43,32 +43,39 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
   const c = s.customerData;
   const address = c ? [c.address, c.neighborhood, c.city].filter(Boolean).join(', ') : '';
   const folioStr = `#${formatFolio(s.id)}`;
+  const receipt: SalePaymentRecord | undefined = s.payments.find((p) => `recibo-${p.id}` === doc && !p.voided);
 
-  const header = (title: string, subtitle?: string) => (
+  const receiptIdx = receipt ? s.payments.findIndex((p) => p.id === receipt.id) : -1;
+  const paidBefore = receiptIdx > 0
+    ? s.payments.slice(0, receiptIdx).filter((p) => !p.voided).reduce((acc, p) => acc + p.amount, 0)
+    : 0;
+  const balanceBefore = receipt?.balance_before ?? Math.max(0, Math.round((s.total - paidBefore) * 100) / 100);
+  const newBalance = receipt?.balance_after ?? Math.max(0, Math.round((balanceBefore - (receipt?.amount ?? 0)) * 100) / 100);
+
+  const header = (title: string, subtitle?: string, balanceOverride?: number) => (
     <div className="mb-6">
-      <div className="flex flex-wrap justify-between items-start gap-4 pb-5 border-b-2 border-[#b4532a]">
-        <div className="flex items-start gap-3">
-          <div className="h-12 w-12 rounded-xl bg-[#231f1d] text-white flex items-center justify-center font-bold text-lg tracking-tight shrink-0 print:border print:border-neutral-800">
-            NF
+      <div className="flex flex-wrap justify-between items-start gap-4 pb-5 border-b-2 border-neutral-900">
+        <div className="flex items-start gap-4">
+          <div className="shrink-0 rounded-xl border-2 border-neutral-900 bg-white px-2.5 py-1.5 shadow-sm">
+            <img src="/logo-nova.png" alt="Nova Furniture" className="h-24 w-auto object-contain" />
           </div>
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#b4532a]">Nova Furniture · Sistema Comercial</p>
-            <h2 className="text-xl font-extrabold text-neutral-900 tracking-tight">{biz.name}</h2>
-            <p className="text-xs text-neutral-600">{biz.legalName}</p>
-            <p className="text-xs text-neutral-500">{biz.address}, {biz.city} · Tel. {biz.phone}</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500">Nova Furniture · Sistema Comercial</p>
+            <h2 className="text-lg font-extrabold text-neutral-900 tracking-tight">{biz.name}</h2>
+            <p className="text-xs text-neutral-600">{biz.address}, {biz.city} · Tel. {biz.phone}</p>
           </div>
         </div>
 
         <div className="flex items-start gap-3">
           <div className="text-right">
-            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#fdf3ee] text-[#b4532a] border border-[#f5d0bf] mb-1">
+            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-neutral-100 text-neutral-800 border border-neutral-300 mb-1">
               {subtitle ?? (s.type === 'credito' ? 'Operación a Crédito' : 'Operación de Contado')}
             </span>
             <h3 className="text-base font-extrabold text-neutral-900 uppercase tracking-tight">{title}</h3>
             <p className="text-xs text-neutral-600 font-mono mt-0.5">
               Folio {folioStr} · Fecha {day(s.created_at)}
             </p>
-            {s.seller && <p className="text-[11px] text-neutral-500">Asesor: {s.seller}</p>}
+            {s.seller && <p className="text-[11px] text-neutral-500">Vendedor: {s.seller}</p>}
           </div>
           <VerificationMark folio={folioStr} docType={doc} />
         </div>
@@ -82,18 +89,18 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
           <p className="text-neutral-600">Domicilio: {address || 'Domicilio en mostrador'}</p>
         </div>
         <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs space-y-1">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Resumen de Cuenta</p>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">{receipt ? 'Referencia de la Venta' : 'Resumen de Cuenta'}</p>
           <div className="flex justify-between">
             <span className="text-neutral-600">Total operación:</span>
             <span className="font-bold tabular-nums text-neutral-900">{mxn(s.total)}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-neutral-600">Abonado / Enganche:</span>
-            <span className="font-semibold tabular-nums text-emerald-700">{mxn(s.paid)}</span>
+            <span className="text-neutral-600">{receipt ? 'Saldo anterior al recibo:' : 'Abonado / Enganche:'}</span>
+            <span className="font-semibold tabular-nums text-neutral-900">{mxn(receipt ? balanceBefore : s.paid)}</span>
           </div>
           <div className="flex justify-between pt-1 border-t border-neutral-200">
-            <span className="font-semibold text-neutral-800">Saldo pendiente:</span>
-            <span className="font-extrabold tabular-nums text-[#b4532a]">{mxn(s.balance)}</span>
+            <span className="font-semibold text-neutral-800">{receipt ? 'Nuevo saldo:' : 'Saldo pendiente:'}</span>
+            <span className="font-extrabold tabular-nums text-neutral-900">{mxn(receipt ? newBalance : balanceOverride ?? s.balance)}</span>
           </div>
         </div>
       </div>
@@ -104,20 +111,24 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
     <div className="mb-5 overflow-hidden rounded-xl border border-neutral-200">
       <table className="w-full text-xs border-collapse">
         <thead>
-          <tr className="bg-[#231f1d] text-white">
-            <th className="px-3 py-2 text-left font-semibold">Clave</th>
-            <th className="px-3 py-2 text-center font-semibold">Cant.</th>
-            <th className="px-3 py-2 text-left font-semibold">Descripción del Mueble</th>
-            <th className="px-3 py-2 text-right font-semibold">Precio Unit.</th>
+          <tr className="bg-neutral-900 text-white">
+            <th className="px-3 py-2 text-center font-semibold">Cantidad</th>
+            <th className="px-3 py-2 text-left font-semibold">Descripción</th>
+            <th className="px-3 py-2 text-right font-semibold">Precio unitario</th>
             <th className="px-3 py-2 text-right font-semibold">Importe</th>
           </tr>
         </thead>
         <tbody>
           {s.items.map((item, idx) => (
             <tr key={item.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-neutral-50/80'}>
-              <td className="px-3 py-2 font-mono text-[11px] text-neutral-500 border-t border-neutral-200">{item.sku}</td>
               <td className="px-3 py-2 text-center font-semibold tabular-nums border-t border-neutral-200">{item.qty}</td>
-              <td className="px-3 py-2 font-medium text-neutral-900 border-t border-neutral-200">{item.name}</td>
+              <td className="px-3 py-2 font-medium text-neutral-900 border-t border-neutral-200">
+                {item.name}
+                <span className="block text-[10px] font-mono text-neutral-500">{item.sku}</span>
+                {item.return_reason && (
+                  <span className="block text-[10px] text-red-700 font-semibold">Devuelta: {item.return_reason}</span>
+                )}
+              </td>
               <td className="px-3 py-2 text-right tabular-nums border-t border-neutral-200">{mxn(item.unit_price)}</td>
               <td className="px-3 py-2 text-right font-semibold tabular-nums border-t border-neutral-200">{mxn(item.qty * item.unit_price)}</td>
             </tr>
@@ -135,11 +146,15 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
           <span className="tabular-nums font-medium">{mxn(s.subtotal)}</span>
         </div>
         {s.discount > 0 && (
-          <div className="flex justify-between text-emerald-700">
+          <div className="flex justify-between text-neutral-700">
             <span>Descuento aplicado</span>
             <span className="tabular-nums font-medium">-{mxn(s.discount)}</span>
           </div>
         )}
+        <div className="flex justify-between text-neutral-600">
+          <span>IVA</span>
+          <span className="tabular-nums">Incluido</span>
+        </div>
         <div className="flex justify-between text-sm font-extrabold text-neutral-900 pt-1.5 border-t border-neutral-200">
           <span>Total</span>
           <span className="tabular-nums">{mxn(s.total)}</span>
@@ -150,9 +165,9 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
         </div>
         <div className="flex justify-between text-neutral-600">
           <span>Total pagado a la fecha</span>
-          <span className="tabular-nums font-semibold text-emerald-700">{mxn(s.paid)}</span>
+          <span className="tabular-nums font-semibold">{mxn(s.paid)}</span>
         </div>
-        <div className="flex justify-between font-bold text-[#b4532a] pt-1 border-t border-neutral-200">
+        <div className="flex justify-between font-bold text-neutral-900 pt-1 border-t border-neutral-200">
           <span>Saldo restante</span>
           <span className="tabular-nums">{mxn(s.balance)}</span>
         </div>
@@ -169,37 +184,30 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
     </div>
   );
 
-  const receipt = s.payments.find((p) => ("recibo-" + p.id) === doc && !p.voided);
-
   let body: React.ReactNode = null;
 
   if (receipt) {
-    const receiptIdx = s.payments.findIndex((p) => p.id === receipt.id);
-    const paidUpToHere = s.payments
-      .slice(0, receiptIdx + 1)
-      .filter((p) => !p.voided)
-      .reduce((acc, p) => acc + p.amount, 0);
-    const progressPct = s.total > 0 ? Math.min(100, Math.round((s.paid / s.total) * 100)) : 100;
-
     body = (
       <>
-        {header(`Recibo Oficial de Pago #${receipt.id}`, 'Comprobante de Abono')}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5 text-xs">
-          <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
-            <p className="text-[10px] font-bold uppercase text-emerald-800">Monto Recibido</p>
-            <p className="text-xl font-extrabold text-emerald-900 tabular-nums mt-1">{mxn(receipt.amount)}</p>
-            <p className="text-[11px] text-emerald-700 mt-0.5 capitalize">Forma: {receipt.method}</p>
+        {header(`Recibo de Pago #${receipt.id}`, 'Comprobante de Abono', newBalance)}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5 text-xs">
+          <div className="p-3.5 rounded-xl bg-neutral-900 text-white">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-300">Cantidad abonada</p>
+            <p className="text-xl font-extrabold tabular-nums mt-1">{mxn(receipt.amount)}</p>
+            <p className="text-[11px] text-neutral-300 mt-0.5 capitalize">Forma de pago: {receipt.method}</p>
           </div>
           <div className="p-3.5 rounded-xl bg-neutral-50 border border-neutral-200">
-            <p className="text-[10px] font-bold uppercase text-neutral-500">Detalle del Movimiento</p>
+            <p className="text-[10px] font-bold uppercase text-neutral-500">Saldo anterior</p>
+            <p className="text-lg font-bold tabular-nums mt-1">{mxn(balanceBefore)}</p>
+          </div>
+          <div className="p-3.5 rounded-xl bg-neutral-50 border-2 border-neutral-900">
+            <p className="text-[10px] font-bold uppercase text-neutral-700">Nuevo saldo</p>
+            <p className="text-xl font-extrabold tabular-nums mt-1">{mxn(newBalance)}</p>
+          </div>
+          <div className="p-3.5 rounded-xl bg-neutral-50 border border-neutral-200">
+            <p className="text-[10px] font-bold uppercase text-neutral-500">Detalle</p>
             <p className="font-semibold text-neutral-900 mt-1 capitalize">{receipt.concept}</p>
             <p className="text-[11px] text-neutral-600 mt-0.5">Fecha: {day(receipt.created_at)}</p>
-            <p className="text-[11px] text-neutral-500">Acumulado: {mxn(paidUpToHere)}</p>
-          </div>
-          <div className="p-3.5 rounded-xl bg-[#fdf6f2] border border-[#f5d0bf]">
-            <p className="text-[10px] font-bold uppercase text-[#b4532a]">Avance de Liquidación</p>
-            <p className="text-xl font-extrabold text-[#b4532a] tabular-nums mt-1">{progressPct}%</p>
-            <p className="text-[11px] text-neutral-700 mt-0.5">Saldo restante: {mxn(s.balance)}</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-10">
@@ -221,7 +229,7 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
           </div>
           <div className="p-2.5 rounded-xl bg-neutral-50 border border-neutral-200">
             <p className="text-[10px] text-neutral-500 uppercase">Total Crédito</p>
-            <p className="font-bold tabular-nums text-[#b4532a]">{mxn(s.total)}</p>
+            <p className="font-bold tabular-nums text-neutral-900">{mxn(s.total)}</p>
           </div>
           <div className="p-2.5 rounded-xl bg-neutral-50 border border-neutral-200">
             <p className="text-[10px] text-neutral-500 uppercase">Enganche Inicial</p>
@@ -243,7 +251,7 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
                 return (
                   <div
                     key={inst.number}
-                    className={`p-2 rounded-lg border ${covered ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-white border-neutral-200 text-neutral-800'}`}
+                    className={`p-2 rounded-lg border ${covered ? 'bg-neutral-100 border-neutral-400 text-neutral-900' : 'bg-white border-neutral-200 text-neutral-800'}`}
                   >
                     <div className="flex justify-between font-bold">
                       <span>#{inst.number}</span>
@@ -283,7 +291,7 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
             </div>
             <div className="text-right">
               <p className="text-[10px] font-bold uppercase tracking-widest text-neutral-500">Vencimiento</p>
-              <p className="text-sm font-bold text-[#b4532a]">{lastDue ? day(lastDue) : 'A la vista'}</p>
+              <p className="text-sm font-bold text-neutral-900">{lastDue ? day(lastDue) : 'A la vista'}</p>
             </div>
           </div>
           <p>
@@ -322,7 +330,7 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
         {header('Póliza de Garantía Oficial', 'Certificado de Calidad')}
         {itemsTable}
         <div className="p-4 rounded-xl bg-neutral-50 border border-neutral-200 text-xs text-neutral-800 leading-relaxed space-y-2 mb-4">
-          <p className="font-bold text-[#b4532a] uppercase text-[11px]">Cobertura y Condiciones</p>
+          <p className="font-bold text-neutral-900 uppercase text-[11px]">Cobertura y Condiciones</p>
           <p>{biz.warranty}</p>
           <p className="text-neutral-600">
             Para hacer válida la garantía es indispensable presentar esta póliza o el folio de compra {folioStr} sin alteraciones.
@@ -351,17 +359,49 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
   } else {
     body = (
       <>
-        {header('Nota de Venta y Remisión', 'Comprobante Comercial')}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-neutral-700 border-b border-neutral-200 pb-2">
+          <span>@novafurniture25 · Facebook: Nova Furniture</span>
+          <span>WhatsApp {biz.phone}</span>
+        </div>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="text-xs leading-relaxed">
+            <p className="font-bold">{biz.address}</p>
+            <p>Lunes a sábado 10:00am a 7:00pm</p>
+            <p>WhatsApp {biz.phone}</p>
+          </div>
+          <div className="shrink-0 rounded-xl border-2 border-[#b4532a] bg-white px-3 py-1.5 shadow-sm">
+            <img src="/logo-nova.png" alt="Nova Furniture" className="h-28 w-auto object-contain" />
+          </div>
+          <div className="border-2 border-red-700 rounded px-4 py-2 text-center">
+            <p className="text-[9px] font-bold uppercase tracking-wider text-red-700">Folio</p>
+            <p className="text-2xl font-extrabold text-red-700 tabular-nums">{formatFolio(s.id)}</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs mb-5">
+          <p><strong>Nombre:</strong> {c?.name ?? s.customer ?? '________________________'}</p>
+          <p><strong>Teléfono:</strong> {c?.phone ?? s.phone ?? '________________'}</p>
+          <p><strong>Dirección:</strong> {c?.address ?? '________________________'}</p>
+          <p><strong>Ciudad y Estado:</strong> {c?.city ?? biz.city}</p>
+          <p><strong>Día/Mes/Año:</strong> {day(s.created_at)}</p>
+          <p><strong>Vendedor:</strong> {s.seller ?? '________________'}</p>
+        </div>
         {itemsTable}
         {totalsBlock}
         {s.notes && (
-          <div className="mb-4 p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-amber-900">
+          <div className="mb-4 p-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs text-neutral-800">
             <strong>Notas de venta / entrega:</strong> {s.notes}
           </div>
         )}
         <div className="flex flex-wrap gap-10">
           {signaturePad('Firma de Recibido de Conformidad', c?.name ?? s.customer ?? 'Cliente')}
           {signaturePad(`Atendió: ${s.seller ?? biz.name}`, biz.name)}
+        </div>
+        <div className="mt-6 p-4 border-2 border-neutral-800 rounded-lg text-[11px] leading-relaxed text-neutral-800">
+          <p className="font-bold uppercase mb-1">Pagaré</p>
+          <p>
+            Debo y pagaré incondicionalmente a la orden de <strong>{biz.legalName}</strong> la cantidad total de este documento,
+            valor de la mercancía recibida de conformidad. De no ser cubierto oportunamente, causará intereses moratorios de acuerdo a nuestras políticas ({biz.lateInterest}).
+          </p>
         </div>
       </>
     );
@@ -371,7 +411,7 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
     <div className="bg-white text-neutral-900 p-6 sm:p-8 rounded-2xl border border-neutral-200 shadow-sm print:shadow-none print:border-0 print:p-0">
       {body}
       <div className="mt-8 pt-3 border-t border-neutral-200 flex flex-wrap items-center justify-between gap-2 text-[10px] text-neutral-400">
-        <span>Documento emitido por {biz.name} · Powered by Nova Furniture ERP</span>
+        <span>Documento emitido por {biz.name}</span>
         <span>Conserve este comprobante para aclaraciones, entregas y garantías</span>
       </div>
     </div>

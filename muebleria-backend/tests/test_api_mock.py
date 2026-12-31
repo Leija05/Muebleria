@@ -1,15 +1,31 @@
 from __future__ import annotations
 
+import inspect
 import os
 import re
+import unittest.mock
 from copy import deepcopy
 from typing import Any
 
+import httpx
 from fastapi.testclient import TestClient
 
 from app.main import app
+
+
+def _make_client() -> TestClient:
+    """Compatibilidad con httpx>=0.28, que ya no acepta el argumento app."""
+    original_init = httpx.Client.__init__
+    if "app" in inspect.signature(original_init).parameters:
+        return TestClient(app)
+
+    def _compat_init(self, *args, app=None, **kwargs):
+        return original_init(self, *args, **kwargs)
+
+    with unittest.mock.patch.object(httpx.Client, "__init__", _compat_init):
+        return TestClient(app)
 from app.routes.sales import due_date
-from app.util import hash_password
+from app.util import hash_password, today
 
 
 class _FakeInsertRes:
@@ -79,10 +95,12 @@ class _FakeCursor:
     def sort(self, spec: list[tuple[str, int]]):
         rows = list(self._rows)
         for field, direction in reversed(spec):
-            rows.sort(
-                key=lambda d: (d.get(field) is None, str(d.get(field, "")) if not isinstance(d.get(field), (int, float)) else d.get(field)),
-                reverse=(direction < 0),
-            )
+            def _sort_key(d, f=field):
+                actual = f if f in d else ("id" if f == "_id" else f)
+                val = d.get(actual)
+                return (val is None, val if isinstance(val, (int, float)) else str(val or ""))
+
+            rows.sort(key=_sort_key, reverse=(direction < 0))
         return _FakeCursor(rows)
 
     def limit(self, n: int):
@@ -161,8 +179,13 @@ class _FakeCollection:
                 for item in d.get("items", []):
                     if item.get("id") == target_id:
                         for uk, uv in update.get("$inc", {}).items():
-                            if uk == "items.$.delivered_qty":
-                                item["delivered_qty"] = item.get("delivered_qty", 0) + uv
+                            if uk.startswith("items.$."):
+                                field = uk.split(".$.", 1)[1]
+                                item[field] = item.get(field, 0) + uv
+                        for uk, uv in update.get("$set", {}).items():
+                            if uk.startswith("items.$."):
+                                field = uk.split(".$.", 1)[1]
+                                item[field] = deepcopy(uv)
                         return _FakeUpdateRes(1)
                 return _FakeUpdateRes(0)
             if _match_filter(d, flt):
@@ -224,6 +247,9 @@ def _install_fake_db(monkeypatch):
     monkeypatch.setattr("app.routes.sales.tx", fake_tx)
     monkeypatch.setattr("app.routes.ops.col", fake_col)
     monkeypatch.setattr("app.routes.ops.tx", fake_tx)
+    monkeypatch.setattr("app.routes.license.col", fake_col)
+    monkeypatch.setattr("app.routes.license.tx", fake_tx)
+    monkeypatch.setattr("app.routes.delivery_routes.col", fake_col)
     monkeypatch.setattr("app.routes.settings.col", fake_col)
     monkeypatch.setattr("app.routes.ai.col", fake_col)
     monkeypatch.setattr("app.tutorial_sessions.col", fake_col)
@@ -256,7 +282,7 @@ def test_monthly_due_date():
 
 def test_full_flow_auth_tutorial_cleanup_sales_delivery_cash(monkeypatch):
     store = _install_fake_db(monkeypatch)
-    client = TestClient(app)
+    client = _make_client()
 
     # 1. Admin logs in -> tutorial_pending MUST be False
     login_admin = client.post("/api/login", json={"username": "admin", "password": "secreto123"})
@@ -436,3 +462,411 @@ def test_full_flow_auth_tutorial_cleanup_sales_delivery_cash(monkeypatch):
     assert called_cfgs[0]["provider"] == "cohere"
     assert called_cfgs[0]["model"] == "command-a-03-2025"
     assert called_cfgs[0]["apiKey"] == "cohere-test-9999"
+
+
+PHOTO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+
+
+def _setup_sale_for_returns(monkeypatch):
+    store = _install_fake_db(monkeypatch)
+    client = _make_client()
+    admin_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'admin', 'password': 'secreto123'}).json()['token']}"}
+    prod = client.post(
+        "/api/products",
+        headers=admin_h,
+        json={"sku": "SOF-R", "name": "Sofá Retorno", "cost": 4000, "price_cash": 9000, "price_credit": 9000, "min_stock": 0},
+    ).json()
+    client.post(f"/api/products/{prod['id']}/adjust", headers=admin_h, json={"qty": 3, "reason": "compra"})
+    cust = client.post("/api/customers", headers=admin_h, json={"name": "Cliente Devolución", "phone": "8671112222"}).json()
+    client.put(
+        f"/api/customers/{cust['id']}/credit",
+        headers=admin_h,
+        json={"id_checked": True, "credit_approved": True, "credit_limit": 50000},
+    )
+    sale = client.post(
+        "/api/sales",
+        headers=admin_h,
+        json={"customer_id": cust["id"], "type": "credito", "items": [{"product_id": prod["id"], "qty": 2}], "down_payment": 6000, "num_payments": 2, "frequency": "mensual"},
+    ).json()
+    return store, client, admin_h, prod, cust, sale
+
+
+def test_devoluciones_por_pieza_condicion_foto_saldo_y_reembolso(monkeypatch):
+    store, client, admin_h, prod, cust, sale = _setup_sale_for_returns(monkeypatch)
+    sid = sale["id"]
+    detail = client.get(f"/api/sales/{sid}", headers=admin_h).json()
+    item_id = detail["items"][0]["id"]
+
+    base = {"sale_item_id": item_id, "qty": 1, "reason": "Tela manchada", "condition": "vendible"}
+    assert client.post(f"/api/sales/{sid}/return", headers=admin_h, json={**base, "proof_photo": ""}).status_code == 400
+    assert client.post(f"/api/sales/{sid}/return", headers=admin_h, json={**base, "proof_photo": PHOTO, "reason": ""}).status_code == 400
+    assert client.post(f"/api/sales/{sid}/return", headers=admin_h, json={**base, "proof_photo": PHOTO}).status_code == 400
+
+    def _deliver(qty):
+        d = client.post(
+            "/api/deliveries",
+            headers=admin_h,
+            json={"sale_id": sid, "scheduled_date": "2026-12-30", "items": [{"sale_item_id": item_id, "qty": qty}]},
+        ).json()
+        assert client.post(
+            f"/api/deliveries/{d['id']}/status",
+            headers=admin_h,
+            json={"status": "entregada", "received_by": cust["name"], "signature": PHOTO},
+        ).status_code == 200
+
+    _deliver(1)
+    assert client.post(f"/api/sales/{sid}/return", headers=admin_h, json={**base, "qty": 2, "proof_photo": PHOTO}).status_code == 400
+
+    stock_before = next(p["stock"] for p in client.get("/api/products", headers=admin_h).json() if p["id"] == prod["id"])
+    res = client.post(f"/api/sales/{sid}/return", headers=admin_h, json={**base, "proof_photo": PHOTO, "refund": 1000, "method": "transferencia"})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["balance"] == 4000
+    detail = client.get(f"/api/sales/{sid}", headers=admin_h).json()
+    item = detail["items"][0]
+    assert item["returned_qty"] == 1
+    assert item["return_reason"] == "Tela manchada"
+    assert item["return_photo"] == PHOTO
+    assert detail["total"] == 9000
+    assert detail["refunded"] == 1000
+    assert detail["balance"] == 4000
+    assert sum(i["amount"] for i in detail["installments"]) == 4000
+    assert any(r["sale_id"] == sid and r["amount"] == 1000 for r in client.get("/api/cash", headers=admin_h).json()["expenses"])
+    stock_after = next(p["stock"] for p in client.get("/api/products", headers=admin_h).json() if p["id"] == prod["id"])
+    assert stock_after == stock_before + 1
+
+    moves = [m for m in client.get("/api/movements", headers=admin_h).json() if m.get("return_qty")]
+    assert len(moves) == 1
+    assert moves[0]["qty"] == 1
+    assert moves[0]["reason"] == "Devolución: Tela manchada"
+    assert moves[0]["ref"] == f"Folio {sid}"
+    assert moves[0]["user_id"] == 1
+    assert moves[0]["day"] and moves[0]["created_at"]
+    assert moves[0]["proof_photo"] == PHOTO
+
+    assert client.post(f"/api/sales/{sid}/return", headers=admin_h, json={**base, "proof_photo": PHOTO}).status_code == 400
+
+    _deliver(1)
+    stock_before = next(p["stock"] for p in client.get("/api/products", headers=admin_h).json() if p["id"] == prod["id"])
+    damaged = client.post(
+        f"/api/sales/{sid}/return",
+        headers=admin_h,
+        json={"sale_item_id": item_id, "qty": 1, "reason": "Pata rota", "condition": "dañada", "proof_photo": PHOTO},
+    )
+    assert damaged.status_code == 200
+    stock_after = next(p["stock"] for p in client.get("/api/products", headers=admin_h).json() if p["id"] == prod["id"])
+    assert stock_after == stock_before
+    moves = [m for m in client.get("/api/movements", headers=admin_h).json() if m.get("return_qty")]
+    assert len(moves) == 2
+    assert moves[0]["qty"] == 0 and moves[0]["condition"] == "dañada" and moves[0]["proof_photo"] == PHOTO
+    assert moves[0]["reason"] == "Devolución: Pata rota"
+
+
+def test_recibo_calcula_saldo_al_momento_del_pago(monkeypatch):
+    store, client, admin_h, prod, cust, sale = _setup_sale_for_returns(monkeypatch)
+    sid = sale["id"]
+    assert client.post(f"/api/sales/{sid}/payments", headers=admin_h, json={"amount": 2000, "method": "efectivo"}).status_code == 200
+    assert client.post(f"/api/sales/{sid}/payments", headers=admin_h, json={"amount": 1000, "method": "tarjeta"}).status_code == 200
+    detail = client.get(f"/api/sales/{sid}", headers=admin_h).json()
+    enganche, first, second = detail["payments"][0], detail["payments"][1], detail["payments"][2]
+    assert enganche["balance_before"] == 18000
+    assert enganche["balance_after"] == 12000
+    assert first["balance_before"] == 12000
+    assert first["balance_after"] == 10000
+    assert second["balance_before"] == 10000
+    assert second["balance_after"] == 9000
+
+    item_id = detail["items"][0]["id"]
+    d = client.post(
+        "/api/deliveries",
+        headers=admin_h,
+        json={"sale_id": sid, "scheduled_date": "2026-12-30", "items": [{"sale_item_id": item_id, "qty": 1}]},
+    ).json()
+    assert client.post(f"/api/deliveries/{d['id']}/status", headers=admin_h, json={"status": "entregada", "received_by": cust["name"], "signature": PHOTO}).status_code == 200
+    assert client.post(
+        f"/api/sales/{sid}/return",
+        headers=admin_h,
+        json={"sale_item_id": item_id, "qty": 1, "reason": "Cambio de medida", "condition": "vendible", "proof_photo": PHOTO},
+    ).status_code == 200
+
+    again = client.get(f"/api/sales/{sid}", headers=admin_h).json()
+    first_again = next(p for p in again["payments"] if p["id"] == first["id"])
+    assert first_again["balance_before"] == 12000
+    assert first_again["balance_after"] == 10000
+
+
+def test_bitacora_incluye_ingresos_egresos_y_saldo_acumulado(monkeypatch):
+    store, client, admin_h, prod, cust, sale = _setup_sale_for_returns(monkeypatch)
+    sid = sale["id"]
+    assert client.post("/api/expenses", headers=admin_h, json={"concept": "Gasto luz", "amount": 250, "method": "efectivo"}).status_code == 200
+    supp = client.post("/api/suppliers", headers=admin_h, json={"name": "Proveedor Bitácora"}).json()
+    pur = client.post("/api/purchases", headers=admin_h, json={"supplier_id": supp["id"], "items": [{"product_id": prod["id"], "qty": 1, "cost": 4000}]}).json()
+    assert client.post(f"/api/purchases/{pur['id']}/pay", headers=admin_h, json={"amount": 1500, "method": "transferencia"}).status_code == 200
+
+    voided = client.post(f"/api/sales/{sid}/payments", headers=admin_h, json={"amount": 400, "method": "efectivo"}).json()
+    assert client.post(f"/api/payments/{voided['id']}/void", headers=admin_h, json={"reason": "Error"}).status_code == 200
+
+    all_rows = client.get("/api/bitacora", headers=admin_h).json()
+    assert all_rows["code"] == "CONTNOVA-01"
+    assert all_rows["total_ingreso"] == 6000
+    assert all_rows["total_egreso"] == 1750
+    assert all_rows["final_balance"] == 4250
+    assert [r["no"] for r in all_rows["rows"]] == list(range(1, len(all_rows["rows"]) + 1))
+    descriptions = " | ".join(r["descripcion"] for r in all_rows["rows"])
+    assert "enganche" in descriptions and "Gasto luz" in descriptions and "Pago a proveedor" in descriptions
+    assert not any(r["ingreso"] == 400 for r in all_rows["rows"])
+
+    day_str = today()
+    filtered = client.get("/api/bitacora", headers=admin_h, params={"start_date": day_str, "end_date": day_str, "initial_balance": 100}).json()
+    assert filtered["prior_balance"] == 100
+    assert filtered["final_balance"] == all_rows["final_balance"] + 100
+
+
+def test_actualizar_precios_parcial_historial_y_sin_afectar_ventas(monkeypatch):
+    store, client, admin_h, prod, cust, sale = _setup_sale_for_returns(monkeypatch)
+    other = client.post(
+        "/api/products",
+        headers=admin_h,
+        json={"sku": "SIL-P", "name": "Silla Precio", "cost": 1000, "price_cash": 3100, "price_credit": 3100, "min_stock": 2},
+    ).json()
+    quote = client.post("/api/quotes", headers=admin_h, json={"customer_id": cust["id"], "items": [{"product_id": prod["id"], "qty": 1}]}).json()
+    assert quote["total_cash"] == 9000
+
+    res = client.patch(
+        f"/api/products/{prod['id']}/price",
+        headers=admin_h,
+        json={"price_cash": 9500, "price_credit": 9700},
+    )
+    assert res.status_code == 200
+    patched = next(p for p in client.get("/api/products", headers=admin_h).json() if p["id"] == prod["id"])
+    assert patched["price_cash"] == 9500 and patched["price_credit"] == 9700
+    assert patched["cost"] == 4000 and patched["sku"] == "SOF-R" and patched["min_stock"] == 0
+
+    bulk = client.patch(
+        "/api/products/prices",
+        headers=admin_h,
+        json={"updates": [
+            {"product_id": prod["id"], "price_cash": 10000},
+            {"product_id": other["id"], "price_cash": 3300, "price_credit": 3300},
+        ]},
+    )
+    assert bulk.status_code == 200
+    assert bulk.json()["updated"] == 2
+    history = client.get("/api/products/price-history", headers=admin_h).json()
+    assert len(history) == 3
+    prod_change = next(h for h in history if h["product_id"] == prod["id"] and h["new_price_cash"] == 10000)
+    assert prod_change["previous_price_cash"] == 9500 and prod_change["previous_price_credit"] == 9700
+    assert prod_change["user_id"] == 1 and prod_change["day"] and prod_change["created_at"]
+    assert any(h["previous_price_cash"] == 9000 and h["new_price_credit"] == 9700 for h in history)
+
+    detail = client.get(f"/api/sales/{sale['id']}", headers=admin_h).json()
+    assert detail["items"][0]["unit_price"] == 9000
+    assert client.get("/api/quotes", headers=admin_h).json()[0]["total_cash"] == 9000
+
+    client.post("/api/users", headers=admin_h, json={"username": "vend", "name": "Vendedor", "password": "secreto123", "role": "vendedor"})
+    seller_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'vend', 'password': 'secreto123'}).json()['token']}"}
+    assert client.patch(f"/api/products/{prod['id']}/price", headers=seller_h, json={"price_cash": 1}).status_code == 403
+    assert client.get("/api/products/price-history", headers=seller_h).status_code == 403
+
+
+def test_seed_nova_products_idempotente_sin_tocar_existencias(monkeypatch):
+    store = _install_fake_db(monkeypatch)
+    from scripts.seed_nova_products import CATALOG, main
+
+    store.setdefault("products", []).append({"_id": 1, "sku": "COLOMBIA", "name": "Colombia", "category": "recamara", "price_cash": 10000, "price_credit": 10000, "stock": 7})
+    first = main()
+    assert first["created"] == len(CATALOG) - 1 and first["skipped"] == 1
+    assert all(p.get("stock", 0) == 0 for p in store["products"] if p["_id"] != 1)
+    assert len(store.get("movements", [])) == 0
+    existing = next(p for p in store["products"] if p["_id"] == 1)
+    assert existing["stock"] == 7 and existing["price_cash"] == 10000
+    second = main()
+    assert second["created"] == 0 and second["skipped"] == len(CATALOG)
+
+
+def test_sistema_de_licencias_externo_dos_usos_y_aviso(monkeypatch):
+    store = _install_fake_db(monkeypatch)
+    from datetime import datetime, timedelta
+    import sys
+    from pathlib import Path
+    from app.licenses import add_months, license_status, verify_token
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "generador-licencias"))
+    import generate_token
+
+    client = _make_client()
+    device = client.get("/api/license/device").json()
+    code = device["device_code"]
+    assert code.startswith("NF-")
+    assert device["activated"] is False
+    assert device["contact"]["email"] == "leijahector5@gmai.com"
+    assert device["contact"]["phone"] == "8674718298"
+    assert {p["id"] for p in device["plans"]} == {"mes", "trimestre", "anio", "personalizado"}
+
+    lic_id = 1
+    issued = generate_token.build_token(code, "anio", customer="Mueblería Prueba", save=False, token_id=lic_id)
+    token = issued["token"]
+    assert verify_token(token)["device_code"] == code
+    assert issued["max_uses"] == 2 and issued["allowed_slots"] == ["web", "mobile"]
+    store.setdefault("counters", []).append({"_id": "licenses", "n": lic_id})
+    store.setdefault("licenses", []).append(
+        {
+            "_id": lic_id,
+            "token_id": lic_id,
+            "device_code": code,
+            "plan_id": "anio",
+            "expires_at": issued["expires_at"],
+            "max_uses": 2,
+            "allowed_slots": ["web", "mobile"],
+            "used_slots": [],
+            "revoked": False,
+        }
+    )
+
+    assert client.post("/api/license/generate", json={"device_code": code}).status_code == 404
+    assert client.post("/api/license/activate", json={"token": token + "x", "slot": "web"}).status_code == 400
+    assert client.post("/api/license/activate", json={"token": token, "slot": "otro"}).status_code == 400
+
+    other = generate_token.build_token("NF-AAAA-BBBB-CCCC-DDDD", "mes", save=False)["token"]
+    assert client.post("/api/license/activate", json={"token": other, "slot": "web"}).status_code == 400
+
+    web = client.post("/api/license/activate", json={"token": token, "slot": "web"})
+    assert web.status_code == 200
+    assert web.json()["activated"] is True
+    assert web.json()["uses"] == 1 and web.json()["max_uses"] == 2
+    assert client.get("/api/license/status", params={"slot": "web"}).json()["activated"] is True
+    assert client.get("/api/license/status", params={"slot": "mobile"}).json()["activated"] is False
+
+    mobile = client.post("/api/license/activate", json={"token": token, "slot": "mobile"})
+    assert mobile.status_code == 200
+    assert mobile.json()["uses"] == 2
+    assert client.get("/api/license/status", params={"slot": "mobile"}).json()["activated"] is True
+
+    def _register(payload):
+        lid = len(store["licenses"]) + 1
+        store["licenses"].append(
+            {
+                "_id": lid,
+                **payload,
+                "used_slots": [],
+                "revoked": False,
+            }
+        )
+        return lid
+
+    single_payload = {"device_code": code, "plan_id": "mes", "expires_at": add_months(today(), 1), "max_uses": 1, "allowed_slots": ["web"]}
+    single_id = len(store["licenses"]) + 1
+    single = generate_token.build_token(save=False, token_id=single_id, **single_payload)["token"]
+    _register({"token_id": single_id, **single_payload})
+    assert client.post("/api/license/activate", json={"token": single, "slot": "mobile"}).status_code == 400
+    assert client.post("/api/license/activate", json={"token": single, "slot": "web"}).status_code == 200
+
+    expiring_date = (datetime.strptime(today(), "%Y-%m-%d") + timedelta(days=5)).strftime("%Y-%m-%d")
+    expiring_payload = {"device_code": code, "plan_id": "personalizado", "expires_at": expiring_date, "max_uses": 2, "allowed_slots": ["web", "mobile"]}
+    expiring_id = len(store["licenses"]) + 1
+    expiring = generate_token.build_token(save=False, token_id=expiring_id, **expiring_payload)["token"]
+    _register({"token_id": expiring_id, **expiring_payload})
+    status = client.post("/api/license/activate", json={"token": expiring, "slot": "web"}).json()
+    assert status["warning"] is True and status["days_remaining"] == 5
+    assert "vence" in status["warning_message"].lower()
+
+    expired = (datetime.strptime(today(), "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
+    assert license_status(True, expired)["expired"] is True
+
+    store["licenses"][-1]["revoked"] = True
+    assert client.get("/api/license/status", params={"slot": "web"}).json()["expired"] is True
+    assert client.post("/api/license/activate", json={"token": expiring, "slot": "web"}).status_code == 400
+    assert add_months("2026-01-31", 1) == "2026-02-28"
+    assert lic_id == 1
+
+
+def test_rutas_optimizadas_vueltas_y_checklist_de_piezas(monkeypatch):
+    from app.routes.delivery_routes import distance_km, optimize_order, split_into_trips
+
+    store, client, admin_h, prod, cust, sale = _setup_sale_for_returns(monkeypatch)
+    recamara = client.post(
+        "/api/products",
+        headers=admin_h,
+        json={"sku": "REC-PARTS", "name": "Recámara Colombia", "category": "recamara", "price_cash": 27500, "price_credit": 27500},
+    ).json()
+    with_parts = next(p for p in client.get("/api/products", headers=admin_h).json() if p["id"] == recamara["id"])
+    assert {"Piecera", "Buros", "Vanity", "Espejo grande", "Cajonera", "Respaldo"} <= {p["name"] for p in with_parts["parts"]}
+    client.post(f"/api/products/{recamara['id']}/adjust", headers=admin_h, json={"qty": 3, "reason": "compra"})
+    recamara_sale = client.post(
+        "/api/sales",
+        headers=admin_h,
+        json={"customer_id": cust["id"], "type": "contado", "items": [{"product_id": recamara["id"], "qty": 2}]},
+    ).json()
+    recamara_item_id = client.get(f"/api/sales/{recamara_sale['id']}", headers=admin_h).json()["items"][0]["id"]
+
+    # Distancia y orden optimizado por cercanía a la sucursal
+    branch = {"lat": 27.4858, "lng": -99.5075}
+    far = {"lat": 27.60, "lng": -99.60}
+    near = {"lat": 27.49, "lng": -99.51}
+    mid = {"lat": 27.53, "lng": -99.54}
+    assert distance_km(branch, near) < distance_km(branch, mid) < distance_km(branch, far)
+    order = optimize_order(branch, [{"id": 3, **far}, {"id": 1, **near}, {"id": 2, **mid}])
+    assert [s["id"] for s in order] == [1, 2, 3]
+    assert len(split_into_trips(order, 2)) == 2
+
+    delivery = client.post(
+        "/api/deliveries",
+        headers=admin_h,
+        json={
+            "sale_id": recamara_sale["id"],
+            "scheduled_date": "2026-12-30",
+            "lat": near["lat"],
+            "lng": near["lng"],
+            "items": [{"sale_item_id": recamara_item_id, "qty": 2}],
+        },
+    ).json()
+    did = delivery["id"]
+
+    assert client.post(f"/api/deliveries/{did}/status", headers=admin_h, json={"status": "en_ruta"}).status_code == 400
+
+    check = client.get(f"/api/deliveries/{did}/checklist", headers=admin_h).json()
+    assert check["can_start_route"] is False
+    expected = {i["key"]: i["qty_expected"] for i in check["items"]}
+    assert expected[f"{recamara_item_id}:Piecera"] == 2
+    assert expected[f"{recamara_item_id}:Buros"] == 4
+    assert expected[f"{recamara_item_id}:Espejo grande"] == 2
+
+    partial = client.post(
+        f"/api/deliveries/{did}/checklist",
+        headers=admin_h,
+        json={"items": [{"key": k, "qty_checked": q - 1} for k, q in expected.items()], "confirmed": True},
+    )
+    assert partial.status_code == 400
+
+    complete = client.post(
+        f"/api/deliveries/{did}/checklist",
+        headers=admin_h,
+        json={"items": [{"key": k, "qty_checked": q} for k, q in expected.items()], "confirmed": True},
+    )
+    assert complete.status_code == 200 and complete.json()["can_start_route"] is True
+    assert next(d for d in client.get("/api/deliveries", headers=admin_h).json() if d["id"] == did)["ready"] is True
+
+    assert client.post("/api/deliveries/assign-trip", headers=admin_h, json={"delivery_ids": [did], "trip_no": 2}).status_code == 200
+    routes = client.get("/api/delivery-routes", headers=admin_h, params={"date": "2026-12-30", "ready_only": "true", "max_stops": 2}).json()
+    assert routes["total_stops"] == 1
+    assert routes["trips"][0]["trip_no"] == 1
+    stop = routes["trips"][0]["stops"][0]
+    assert stop["id"] == did and stop["priority"] == 1 and stop["distance_from_branch_km"] >= 0
+    assert stop["travel_min"] > 0 and stop["ready"] is True and stop["checklist_ok"] is True
+
+    assert client.post(f"/api/deliveries/{did}/status", headers=admin_h, json={"status": "en_ruta"}).status_code == 200
+    listed = client.get("/api/deliveries", headers=admin_h).json()[0]
+    assert listed["ready"] is True and listed["trip_no"] == 2 and listed["checklist_ok"] is True
+
+
+def test_corte_de_caja_requiere_doble_confirmacion_y_ack_de_diferencia(monkeypatch):
+    _, client, admin_h, _, _, _ = _setup_sale_for_returns(monkeypatch)
+    cash = client.get("/api/cash", headers=admin_h).json()
+    expected = cash["expected"]
+    assert expected == 6000
+    base = {"counted": expected + 50, "expected_confirm": expected}
+    assert client.post("/api/cash/close", headers=admin_h, json={**base, "confirm_counted": expected}).status_code == 400
+    assert client.post("/api/cash/close", headers=admin_h, json={**base, "confirm_counted": expected + 50}).status_code == 400
+    res = client.post("/api/cash/close", headers=admin_h, json={**base, "confirm_counted": expected + 50, "difference_ack": True})
+    assert res.status_code == 200 and res.json()["difference"] == 50
+    assert client.post("/api/cash/close", headers=admin_h, json={**base, "confirm_counted": expected + 50, "difference_ack": True}).status_code == 400

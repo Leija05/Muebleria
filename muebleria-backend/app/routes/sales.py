@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import calendar
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -21,6 +22,7 @@ from ..util import (
     one_of,
     opt,
     require_roles,
+    text,
     today,
     total,
     valid_date,
@@ -87,7 +89,12 @@ def summarize(sales: list[dict[str, Any]], session: ClientSession | None = None)
         due = total([i for i in s.get("installments", []) if i["due_date"] < now], "amount")
         cust = customers.get(s.get("customer_id"), {})
         seller = users.get(s.get("seller_id"), {})
-        balance = 0.0 if s.get("status") == "cancelada" else money(cents(s["total"]) - cents(paid))
+        refunded = total([r for r in s.get("return_records", []) if r.get("refund")], "refund")
+        balance = (
+            0.0
+            if s.get("status") == "cancelada"
+            else max(0.0, money(cents(s["total"]) - cents(paid) + cents(refunded)))
+        )
         overdue = (
             max(0.0, money(cents(s.get("down_payment", 0)) + cents(due) - cents(paid)))
             if s.get("status") == "activa"
@@ -100,6 +107,7 @@ def summarize(sales: list[dict[str, Any]], session: ClientSession | None = None)
                 "phone": cust.get("phone"),
                 "seller": seller.get("name"),
                 "paid": paid,
+                "refunded": refunded,
                 "balance": balance,
                 "overdue": overdue,
             }
@@ -171,12 +179,38 @@ def get_sale_detail(sale_id: int, user: dict[str, Any] = Depends(require_roles("
     payments = find("payments", {"sale_id": sale["id"]})
     users = lookup("users", [p.get("user_id") for p in payments])
 
-    left = max(0, cents(sale["paid"]) - cents(sale.get("down_payment", 0)))
+    effective_paid_c = max(0, cents(sale["paid"]) - cents(sale.get("refunded", 0)))
+    left = max(0, effective_paid_c - cents(sale.get("down_payment", 0)))
     installments = []
     for inst in sale.get("installments", []):
         covered = min(left, cents(inst["amount"]))
         left -= covered
         installments.append({**inst, "paid": money(covered)})
+
+    events: list[tuple[str, int, int, str, int]] = []
+    for p in payments:
+        if not p.get("voided"):
+            events.append((str(p.get("created_at") or ""), int(p["id"]), 1, "payment", -cents(p["amount"])))
+    for idx, r in enumerate(sale.get("return_records", [])):
+        events.append(
+            (
+                str(r.get("created_at") or ""),
+                idx,
+                0,
+                "return",
+                cents(r.get("refund", 0)) - cents(r.get("amount", 0)),
+            )
+        )
+    events.sort(key=lambda e: (e[0], e[1], e[2]))
+    running_c = cents(sale["total"]) + sum(cents(r.get("amount", 0)) for r in sale.get("return_records", []))
+    receipt_balances: dict[int, dict[str, float]] = {}
+    for _ts, eid, _order, kind, delta_c in events:
+        if kind == "payment":
+            receipt_balances[eid] = {
+                "balance_before": money(max(0, running_c)),
+                "balance_after": money(max(0, running_c + delta_c)),
+            }
+        running_c += delta_c
 
     deliveries = [
         {
@@ -194,7 +228,11 @@ def get_sale_detail(sale_id: int, user: dict[str, Any] = Depends(require_roles("
         "installments": installments,
         "deliveries": deliveries,
         "payments": [
-            {**p, "user_name": users.get(p.get("user_id"), {}).get("name")}
+            {
+                **p,
+                "user_name": users.get(p.get("user_id"), {}).get("name"),
+                **receipt_balances.get(int(p["id"]), {}),
+            }
             for p in payments
         ],
     }
@@ -461,13 +499,14 @@ async def cancel_sale(
         if not sale:
             fail("La venta no existe o ya está cancelada")
         paid = total(find("payments", {"sale_id": sale["id"], "voided": False}, session=session), "amount")
-        if refund_c > cents(paid):
+        if refund_c + cents(sale.get("refunded", 0)) > cents(paid):
             fail("El reembolso es mayor que lo pagado")
         for item in sale.get("items", []):
-            if int(item.get("delivered_qty") or 0) > 0:
+            to_return = int(item.get("delivered_qty") or 0) - int(item.get("returned_qty") or 0)
+            if to_return > 0:
                 move_stock(
                     item["product_id"],
-                    int(item["delivered_qty"]),
+                    to_return,
                     "devolución",
                     f"Folio {sale['id']}",
                     user["id"],
@@ -487,6 +526,7 @@ async def cancel_sale(
                     "amount": money(refund_c),
                     "method": method(b.get("method")),
                     "user_id": user["id"],
+                    "sale_id": sale["id"],
                     "day": today(),
                     "created_at": datetime.now(timezone.utc),
                 },
@@ -521,3 +561,195 @@ async def add_collection_note(
     }
     col("sales").update_one({"_id": sale["id"]}, {"$push": {"collection_notes": entry}})
     return entry
+
+
+def _proof_photo(value: Any) -> str:
+    photo = opt(value)
+    if not photo or not re.fullmatch(
+        r"data:image/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/]+={0,2}", photo
+    ) or len(photo) > 2_500_000:
+        fail("La foto de prueba es obligatoria y debe ser una imagen válida")
+    return photo
+
+
+@router.post("/sales/{sale_id}/return")
+async def return_items(
+    sale_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("vendedor", "cobrador", "bodega")),
+):
+    b = await request.json()
+    reason = text(b.get("reason"), "motivo de la devolución")
+    condition = one_of(b.get("condition"), ["vendible", "dañada"], "condición")
+    qty = int(num(b.get("qty"), "cantidad", min_val=1, integer=True))
+    sale_item_id = int(num(b.get("sale_item_id"), "producto de la venta", min_val=1, integer=True))
+    proof_photo = _proof_photo(b.get("proof_photo"))
+    refund_c = cents(num(b.get("refund", 0), "reembolso", min_val=0))
+    refund_method = method(b.get("method"))
+
+    def _run(session: ClientSession | None):
+        sale = by_id("sales", sale_id, session=session)
+        if not sale:
+            fail("Venta no encontrada", 404)
+        if sale.get("status") == "cancelada":
+            fail("No se pueden devolver productos de una venta cancelada")
+
+        item = next((i for i in sale.get("items", []) if int(i["id"]) == sale_item_id), None)
+        if not item:
+            fail("El producto no pertenece a esta venta", 404)
+        available = int(item.get("delivered_qty", 0)) - int(item.get("returned_qty", 0))
+        if qty > available:
+            fail(f"Solo hay {max(0, available)} pieza(s) entregada(s) pendiente(s) de devolver")
+
+        payments = find("payments", {"sale_id": sale_id, "voided": False}, session=session)
+        paid_c = total(payments, "amount")
+        refunded_before = cents(sale.get("refunded", 0))
+        if refund_c + refunded_before > cents(paid_c):
+            fail(f"El reembolso es mayor que lo pagado ({money(cents(paid_c) - refunded_before)})")
+
+        now = datetime.now(timezone.utc)
+        day_str = today()
+        return_value_c = cents(item["unit_price"]) * qty
+        old_total_c = cents(sale["total"])
+        new_total_c = max(0, old_total_c - return_value_c)
+        new_refunded_c = refunded_before + refund_c
+        old_balance_c = max(0, old_total_c - cents(paid_c) + refunded_before)
+        new_balance_c = max(0, new_total_c - cents(paid_c) + new_refunded_c)
+
+        col("sales").update_one(
+            {"_id": sale_id, "items.id": sale_item_id},
+            {
+                "$inc": {"items.$.returned_qty": qty},
+                "$set": {
+                    "items.$.return_reason": reason,
+                    "items.$.return_condition": condition,
+                    "items.$.return_photo": proof_photo,
+                },
+            },
+            session=session,
+        )
+
+        record = {
+            "sale_item_id": sale_item_id,
+            "product_id": item["product_id"],
+            "sku": item["sku"],
+            "name": item["name"],
+            "qty": qty,
+            "amount": money(return_value_c),
+            "reason": reason,
+            "condition": condition,
+            "proof_photo": proof_photo,
+            "refund": money(refund_c),
+            "refund_method": refund_method if refund_c > 0 else None,
+            "user_id": user["id"],
+            "user_name": user["name"],
+            "day": day_str,
+            "created_at": now,
+            "total_after": money(new_total_c),
+        }
+
+        meta = {
+            "return_reason": reason,
+            "condition": condition,
+            "proof_photo": proof_photo,
+            "sale_item_id": sale_item_id,
+            "sale_id": sale_id,
+            "return_qty": qty,
+        }
+        if condition == "vendible":
+            movement = move_stock(
+                item["product_id"],
+                qty,
+                f"Devolución: {reason}",
+                f"Folio {sale_id}",
+                user["id"],
+                session,
+                metadata=meta,
+            )
+        else:
+            movement = {
+                "movement": insert(
+                    "movements",
+                    {
+                        "product_id": item["product_id"],
+                        "qty": 0,
+                        "reason": f"Devolución: {reason}",
+                        "ref": f"Folio {sale_id}",
+                        "user_id": user["id"],
+                        "day": day_str,
+                        "created_at": now,
+                        **meta,
+                    },
+                    session=session,
+                )
+            }
+
+        delta_c = old_balance_c - new_balance_c
+        remaining = delta_c
+        adjusted: list[dict[str, Any]] = []
+        for inst in reversed(sale.get("installments", [])):
+            amt_c = cents(inst["amount"])
+            if remaining >= 0:
+                take = min(amt_c, remaining)
+                amt_c -= take
+                remaining -= take
+            else:
+                amt_c += -remaining
+                remaining = 0
+            if amt_c > 0:
+                adjusted.append({**inst, "amount": money(amt_c)})
+        adjusted.reverse()
+        if sum(cents(i["amount"]) for i in adjusted) < new_balance_c:
+            adjusted.append(
+                {
+                    "number": len(adjusted) + 1,
+                    "due_date": day_str,
+                    "amount": money(new_balance_c - sum(cents(i["amount"]) for i in adjusted)),
+                }
+            )
+        for number, inst in enumerate(adjusted, 1):
+            inst["number"] = number
+
+        col("sales").update_one(
+            {"_id": sale_id},
+            {
+                "$push": {"return_records": record},
+                "$set": {
+                    "total": money(new_total_c),
+                    "subtotal": money(max(0, cents(sale.get("subtotal", 0)) - return_value_c)),
+                    "refunded": money(new_refunded_c),
+                    "installments": adjusted,
+                    "status": "liquidada" if new_balance_c == 0 else "activa",
+                    "updated_at": now,
+                },
+            },
+            session=session,
+        )
+
+        if refund_c > 0:
+            insert(
+                "expenses",
+                {
+                    "concept": f"Reembolso devolución folio {sale_id} · {item['name']}",
+                    "category": "Devoluciones",
+                    "amount": money(refund_c),
+                    "method": refund_method,
+                    "user_id": user["id"],
+                    "sale_id": sale_id,
+                    "day": day_str,
+                    "created_at": now,
+                },
+                session=session,
+            )
+
+        return {
+            "ok": True,
+            "returned_qty": qty,
+            "condition": condition,
+            "total": money(new_total_c),
+            "balance": money(new_balance_c),
+            "refund": money(refund_c),
+            "movement_id": movement["movement"]["id"],
+        }
+
+    return tx(_run)

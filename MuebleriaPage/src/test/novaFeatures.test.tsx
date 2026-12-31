@@ -1,0 +1,232 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { PrintPriceList, PrintPriceTags } from '@components/print/PrintPriceList';
+import { BrandLogo } from '@components/ui/BrandLogo';
+import { PrintDocs } from '@components/print/PrintDocs';
+import { LicenseGate } from '@components/license/LicenseGate';
+import {
+  classifyPriceCategory,
+  formatPriceShort,
+  groupProductsForPriceList,
+} from '@lib/utils/priceList';
+import { LICENSE_CONTACT, daysUntilLicense } from '@lib/licenses';
+import type { ProductRecord, SaleDetail } from '@lib/types';
+
+const product = (overrides: Partial<ProductRecord>): ProductRecord => ({
+  id: 1,
+  sku: 'TEST-1',
+  name: 'Producto',
+  price_cash: 1000,
+  price_credit: 1000,
+  min_stock: 0,
+  stock: 0,
+  reserved: 0,
+  available: 0,
+  active: true,
+  ...overrides,
+});
+
+function mockQueryByKey(resolver: (key: readonly unknown[]) => unknown) {
+  vi.mocked(useQuery).mockImplementation((options) => ({
+    data: resolver(options.queryKey),
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+    status: 'success' as const,
+    fetchStatus: 'idle' as const,
+    isSuccess: true,
+    isPending: false,
+    isFetching: false,
+    isRefetching: false,
+    isStale: false,
+    dataUpdatedAt: 0,
+    errorUpdatedAt: 0,
+    failureCount: 0,
+    failureReason: null,
+    isLoadingError: false,
+    isRefetchError: false,
+    isPlaceholderData: false,
+    promise: Promise.resolve(undefined),
+  }) as unknown as ReturnType<typeof useQuery>);
+  vi.mocked(useMutation).mockReturnValue({
+    mutateAsync: vi.fn(),
+    mutate: vi.fn(),
+    isPending: false,
+    isIdle: true,
+    isSuccess: false,
+    isError: false,
+    status: 'idle' as const,
+    data: undefined,
+    error: null,
+    reset: vi.fn(),
+    variables: undefined,
+    failureCount: 0,
+    failureReason: null,
+    isPaused: false,
+    context: undefined,
+    submittedAt: 0,
+  } as unknown as ReturnType<typeof useMutation>);
+  vi.mocked(useQueryClient).mockReturnValue({
+    invalidateQueries: vi.fn(),
+    setQueriesData: vi.fn(),
+    setQueryData: vi.fn(),
+  } as unknown as ReturnType<typeof useQueryClient>);
+}
+
+describe('Lista de precios imprimible', () => {
+  it('clasifica categorías y agrupa solo las que tienen productos', () => {
+    const items: ProductRecord[] = [
+      product({ id: 1, name: 'Colombia', category: 'recamara', price_cash: 27500 }),
+      product({ id: 2, name: 'Nube', category: 'sala', price_cash: 20500 }),
+      product({ id: 3, name: 'Madrid', category: 'comedor', shape_3d: 'silla-comedor', price_cash: 3100 }),
+      product({ id: 4, name: 'Sofá Cama Dante', category: 'sala', shape_3d: 'sofa-cama', price_cash: 12900 }),
+      product({ id: 5, name: 'Escritorio', category: 'oficina', price_cash: 6000 }),
+    ];
+    expect(classifyPriceCategory(items[2]!)).toBe('sillas-comedor');
+    expect(classifyPriceCategory(items[3]!)).toBe('sofa-cama');
+    const groups = groupProductsForPriceList(items);
+    expect(groups.map((g) => g.key)).toEqual(['recamara', 'sala', 'sillas-comedor', 'sofa-cama', 'oficina']);
+    expect(formatPriceShort(12900)).toBe('$12,900');
+  });
+
+  it('muestra logo, categorías, líneas punteadas y nunca el costo', () => {
+    const items = [
+      product({ id: 1, name: 'Dante', category: 'sofa-cama', price_cash: 12900 }),
+      product({ id: 2, name: 'Colombia', category: 'recamara', price_cash: 27500 }),
+    ];
+    render(<PrintPriceList products={items} updatedAt="2026-12-30" />);
+    expect(screen.getByAltText('Nova Furniture')).toHaveAttribute('src', '/logo-nova.png');
+    expect(screen.getByText('Price list')).toBeInTheDocument();
+    expect(screen.getByText('Recámaras')).toBeInTheDocument();
+    expect(screen.getByText('Sofá cama')).toBeInTheDocument();
+    expect(screen.getByText('$12,900')).toBeInTheDocument();
+    expect(screen.queryByText(/Costo/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Salas')).not.toBeInTheDocument();
+    expect(screen.getByAltText('Nova Furniture')).toHaveClass('h-28');
+  });
+
+  it('muestra varias etiquetas de muebles en una sola hoja y usa logo SVG en la interfaz', () => {
+    const items = [
+      product({ id: 1, name: 'Sofá Cama Dante', price_cash: 12900 }),
+      product({ id: 2, name: 'Colombia', price_cash: 27500 }),
+      product({ id: 3, name: 'Madrid', price_cash: 3100 }),
+    ];
+    render(<PrintPriceTags products={items} />);
+    expect(screen.getAllByAltText('Nova Furniture')).toHaveLength(3);
+    expect(screen.getByText('$12,900')).toBeInTheDocument();
+    expect(screen.getByText('$27,500')).toBeInTheDocument();
+    expect(screen.getByText('$3,100')).toBeInTheDocument();
+
+    render(<BrandLogo size="lg" />);
+    const brandSvg = screen.getAllByRole('img', { name: 'Nova Furniture' }).find((el) => el.tagName.toLowerCase() === 'svg');
+    expect(brandSvg).toBeDefined();
+    expect(brandSvg?.querySelector('rect[fill="#FFFFFF"]')).toBeNull();
+  });
+});
+
+describe('Recibo de pago con saldo histórico', () => {
+  beforeEach(() => mockQueryByKey(() => undefined));
+
+  it('usa saldo anterior y nuevo saldo del momento del pago, no el saldo de hoy', () => {
+    const sale: SaleDetail = {
+      id: 589,
+      customer_id: 1,
+      customer: 'Cliente',
+      seller_id: 1,
+      seller: 'Vendedor',
+      type: 'credito',
+      status: 'liquidada',
+      subtotal: 18000,
+      discount: 0,
+      total: 18000,
+      down_payment: 0,
+      paid: 18000,
+      balance: 0,
+      overdue: 0,
+      items: [{ id: 1, product_id: 1, sku: 'SOF-1', name: 'Sofá', qty: 1, unit_price: 18000, delivered_qty: 1 }],
+      installments: [],
+      day: '2026-12-01',
+      created_at: '2026-12-01T12:00:00Z',
+      deliveries: [],
+      customerData: { id: 1, name: 'Cliente', phone: '8670000000', address: 'Av. Niños Héroes #2021', id_checked: true, credit_approved: true, credit_limit: 0 },
+      payments: [
+        {
+          id: 99,
+          sale_id: 589,
+          amount: 2000,
+          method: 'efectivo',
+          concept: 'abono',
+          user_id: 1,
+          user_name: 'Cajero',
+          voided: false,
+          day: '2026-12-05',
+          created_at: '2026-12-05T12:00:00Z',
+          balance_before: 12000,
+          balance_after: 10000,
+        },
+      ],
+    };
+    render(<PrintDocs sale={sale} doc="recibo-99" />);
+    expect(screen.getByAltText('Nova Furniture')).toHaveAttribute('src', '/logo-nova.png');
+    expect(screen.getByText('Recibo de Pago #99')).toBeInTheDocument();
+    expect(screen.getByText('Saldo anterior')).toBeInTheDocument();
+    expect(screen.getByText('Nuevo saldo')).toBeInTheDocument();
+    expect(screen.getAllByText('$12,000.00').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('$10,000.00').length).toBeGreaterThan(0);
+  });
+});
+
+describe('Puerta de licencias', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('muestra código único de computadora, campo de token y contacto del desarrollador', async () => {
+    mockQueryByKey(() => ({
+      activated: false,
+      expired: false,
+      warning: false,
+      warning_message: 'Activa tu licencia para usar el sistema.',
+      expires_at: null,
+      contact: LICENSE_CONTACT,
+      device_code: 'NF-1111-2222-3333-4444',
+      slot: 'web',
+    }));
+    render(
+      <LicenseGate>
+        <div>APP PROTEGIDA</div>
+      </LicenseGate>
+    );
+    expect(await screen.findByTestId('device-code')).toHaveTextContent('NF-1111-2222-3333-4444');
+    expect(screen.getByLabelText(/Token del desarrollador/i)).toBeInTheDocument();
+    expect(screen.getByText(LICENSE_CONTACT.email)).toBeInTheDocument();
+    expect(screen.queryByText('APP PROTEGIDA')).not.toBeInTheDocument();
+  });
+
+  it('permite el acceso y avisa cuando faltan menos de 7 días para vencer', async () => {
+    const exp = new Date();
+    exp.setDate(exp.getDate() + 5);
+    const expires = `${exp.getFullYear()}-${String(exp.getMonth() + 1).padStart(2, '0')}-${String(exp.getDate()).padStart(2, '0')}`;
+    mockQueryByKey(() => ({
+      activated: true,
+      expired: false,
+      warning: true,
+      warning_message: 'Tu licencia vence en 5 día(s).',
+      expires_at: expires,
+      days_remaining: 5,
+      contact: LICENSE_CONTACT,
+      device_code: 'NF-1111-2222-3333-4444',
+      slot: 'web',
+    }));
+    render(
+      <LicenseGate>
+        <div>APP PROTEGIDA</div>
+      </LicenseGate>
+    );
+    expect(screen.getByText('APP PROTEGIDA')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Tu licencia vence en 5 día(s).'));
+    expect(daysUntilLicense(expires)).toBe(5);
+  });
+});

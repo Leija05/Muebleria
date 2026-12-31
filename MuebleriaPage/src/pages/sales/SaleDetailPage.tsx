@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { PageHeader } from '@components/layout/PageHeader';
@@ -28,6 +28,7 @@ import {
   useCaptureSalePayment,
   useCreateDelivery,
   useCreateWarranty,
+  useReturnSaleItems,
   useSale,
   useSettings,
   useUsers,
@@ -45,6 +46,7 @@ import type {
 } from '@lib/types';
 import {
   ArrowLeft,
+  RotateCcw,
   Truck,
   Shield,
   FileText,
@@ -68,6 +70,7 @@ export function SaleDetailPage() {
   const canCapturePayment = isAdmin || userRole === 'vendedor' || userRole === 'cobrador';
   const canScheduleDelivery = isAdmin || userRole === 'vendedor' || userRole === 'bodega';
   const canReportWarranty = isAdmin || userRole === 'vendedor' || userRole === 'bodega';
+  const canReturnItems = isAdmin || userRole === 'vendedor' || userRole === 'cobrador' || userRole === 'bodega';
 
   const { data: sale, isLoading, isError, error } = useSale(id);
   const { data: settings } = useSettings();
@@ -92,6 +95,7 @@ export function SaleDetailPage() {
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [showDeliveryModal, setShowDeliveryModal] = useState(false);
   const [showWarrantyModal, setShowWarrantyModal] = useState(false);
+  const [showReturnModal, setShowReturnModal] = useState(false);
 
   const paymentForm = useForm<{ amount: number; method: string }>({
     defaultValues: { method: 'efectivo' },
@@ -110,6 +114,20 @@ export function SaleDetailPage() {
   });
   const [deliveryQuantities, setDeliveryQuantities] = useState<Record<number, number>>({});
   const warrantyForm = useForm<{ sale_item_id: string; issue: string }>();
+  const returnForm = useForm<{
+    reason: string;
+    condition: 'vendible' | 'dañada';
+    sale_item_id: number;
+    qty: number;
+    proof_photo: string;
+    refund?: number;
+    method?: string;
+  }>({ defaultValues: { condition: 'vendible', qty: 1, method: 'efectivo', refund: 0 } });
+  const [returnPhoto, setReturnPhoto] = useState('');
+  const [returnQuantities, setReturnQuantities] = useState<Record<number, number>>({});
+  const [photoPreview, setPhotoPreview] = useState('');
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const returnMutation = useReturnSaleItems(id ?? '');
 
   const drivers = useMemo(
     () => users.filter((u) => u.role === 'repartidor' && u.active),
@@ -121,6 +139,14 @@ export function SaleDetailPage() {
   );
   const deliveredItems = useMemo(
     () => (sale?.items ?? []).filter((item) => item.delivered_qty > 0),
+    [sale]
+  );
+  const returnableItems = useMemo(
+    () =>
+      (sale?.items ?? []).map((item) => ({
+        ...item,
+        returnable_qty: Math.max(0, (item.delivered_qty ?? 0) - (item.returned_qty ?? 0)),
+      })).filter((item) => item.returnable_qty > 0),
     [sale]
   );
 
@@ -194,6 +220,53 @@ export function SaleDetailPage() {
     }
   });
 
+  const handleReturnSubmit = returnForm.handleSubmit(async (values) => {
+    const selected = returnableItems.find((item) => item.id === Number(values.sale_item_id));
+    if (!selected) {
+      toastHelpers.warning('Selecciona una pieza entregada');
+      return;
+    }
+    const qty = Number(values.qty ?? returnQuantities[selected.id] ?? 1);
+    if (qty > selected.returnable_qty) {
+      toastHelpers.warning(`Solo se pueden devolver ${selected.returnable_qty} pieza(s) de este artículo`);
+      return;
+    }
+    if (!values.proof_photo) {
+      toastHelpers.warning('La foto de prueba es obligatoria');
+      return;
+    }
+    try {
+      await returnMutation.mutateAsync({
+        sale_item_id: selected.id,
+        qty,
+        reason: values.reason,
+        condition: values.condition,
+        proof_photo: values.proof_photo,
+        refund: Number(values.refund ?? 0),
+        method: values.method,
+      });
+      toastHelpers.success('Devolución registrada');
+      setShowReturnModal(false);
+      setReturnPhoto('');
+      setPhotoPreview('');
+      returnForm.reset({ condition: 'vendible', qty: 1, method: 'efectivo', refund: 0 });
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo registrar la devolución');
+    }
+  });
+
+  const handleReturnPhoto = (file?: File) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const data = typeof reader.result === 'string' ? reader.result : '';
+      setReturnPhoto(data);
+      setPhotoPreview(data);
+      returnForm.setValue('proof_photo', data, { shouldValidate: true });
+    };
+    reader.readAsDataURL(file);
+  };
+
   const openDeliveryModal = () => {
     const initialQty: Record<number, number> = {};
     pendingItems.forEach((item) => {
@@ -250,6 +323,21 @@ export function SaleDetailPage() {
         <div>
           <p className="font-medium text-neutral-900 dark:text-neutral-100">{r.name}</p>
           <p className="text-xs font-mono text-neutral-500">{r.sku}</p>
+          {r.return_reason && (
+            <div className="mt-1 flex items-center gap-2">
+              <Badge variant="error" size="sm">Devuelta: {r.return_reason}</Badge>
+              {r.return_photo && (
+                <button
+                  type="button"
+                  onClick={() => setPhotoPreview(r.return_photo ?? '')}
+                  className="shrink-0"
+                  title="Ver foto de evidencia"
+                >
+                  <img src={r.return_photo} alt="Evidencia de devolución" className="h-8 w-8 rounded object-cover border border-neutral-300" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
       ),
     },
@@ -374,6 +462,17 @@ export function SaleDetailPage() {
                   Cancelar venta
                 </Button>
               )}
+              {sale.status !== 'cancelada' && canReturnItems && returnableItems.length > 0 && (
+                <Button type="button" variant="outline" size="sm" leftIcon={<RotateCcw className="h-4 w-4" />} onClick={() => {
+                  const initial: Record<number, number> = {};
+                  returnableItems.forEach((item) => { initial[item.id] = item.returnable_qty; });
+                  setReturnQuantities(initial);
+                  if (returnableItems[0]) returnForm.setValue('sale_item_id', returnableItems[0].id);
+                  setShowReturnModal(true);
+                }}>
+                  Devolver piezas
+                </Button>
+              )}
             </div>
           }
         />
@@ -384,6 +483,7 @@ export function SaleDetailPage() {
           </Badge>
           <Badge variant="neutral">{sale.type === 'credito' ? 'Crédito' : 'Contado'}</Badge>
           {sale.discount > 0 && <Badge variant="success">Descuento {mxn(sale.discount)}</Badge>}
+          {(sale.refunded ?? 0) > 0 && <Badge variant="error">Reembolsado {mxn(sale.refunded)}</Badge>}
           {sale.cancel_reason && <Badge variant="error">Motivo: {sale.cancel_reason}</Badge>}
         </div>
 
@@ -689,6 +789,107 @@ export function SaleDetailPage() {
           </div>
         </form>
       </Modal>
+
+      {/* Modal devolver piezas */}
+      <Modal isOpen={showReturnModal} onClose={() => setShowReturnModal(false)} title="Devolver piezas" size="lg">
+        <form onSubmit={(e) => void handleReturnSubmit(e)} className="space-y-4">
+          <p className="text-sm text-neutral-500">
+            Solo se pueden devolver piezas entregadas y que no hayan sido devueltas antes.
+          </p>
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Pieza y cantidad</p>
+            {returnableItems.map((item) => (
+              <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200 dark:border-neutral-700">
+                <div className="flex items-center gap-2 text-sm">
+                  <input
+                    id={`return-item-${item.id}`}
+                    type="radio"
+                    name="sale_item_id"
+                    checked={Number(returnForm.watch('sale_item_id')) === item.id}
+                    onChange={() => {
+                      returnForm.setValue('sale_item_id', item.id);
+                      returnForm.setValue('qty', returnQuantities[item.id] ?? 1);
+                    }}
+                  />
+                  <label htmlFor={`return-item-${item.id}`} className="cursor-pointer">
+                    <strong>{item.name}</strong>
+                    <span className="block text-xs text-neutral-500">Disponibles para devolver: {item.returnable_qty}</span>
+                  </label>
+                </div>
+                <input
+                  type="number"
+                  min={1}
+                  max={item.returnable_qty}
+                  value={returnQuantities[item.id] ?? 1}
+                  onChange={(e) =>
+                    setReturnQuantities((prev) => ({
+                      ...prev,
+                      [item.id]: Math.max(0, Math.min(item.returnable_qty, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="w-20 px-2.5 py-1.5 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums"
+                />
+              </div>
+            ))}
+          </div>
+          <FormField control={returnForm.control} name="reason" label="Motivo de la devolución" type="textarea" required />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <FormField
+              control={returnForm.control}
+              name="condition"
+              label="Condición de la pieza"
+              type="select"
+              options={[
+                { value: 'vendible' as const, label: 'Vendible (regresa a existencia)' },
+                { value: 'dañada' as const, label: 'Dañada (no se suma a existencia)' },
+              ]}
+              required
+            />
+            <div>
+              <label htmlFor="return-proof-photo" className="block text-sm font-medium mb-1">Foto de prueba (obligatoria)</label>
+              <input
+                id="return-proof-photo"
+                ref={photoInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                capture="environment"
+                onChange={(e) => handleReturnPhoto(e.target.files?.[0])}
+                className="w-full text-xs"
+                required
+              />
+              {returnPhoto && <img src={returnPhoto} alt="Evidencia" className="mt-2 h-20 rounded border object-cover" />}
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <FormField
+              control={returnForm.control}
+              name="refund"
+              label={`Reembolso (máx ${mxn(Math.max(0, sale.paid - (sale.refunded ?? 0)))})`}
+              type="number"
+              step={0.01}
+              min={0}
+              max={Math.max(0, sale.paid - (sale.refunded ?? 0))}
+            />
+            <FormField
+              control={returnForm.control}
+              name="method"
+              label="Forma de pago del reembolso"
+              type="select"
+              options={PAYMENT_METHODS.map((m) => ({ value: m.value, label: m.label }))}
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+            <Button type="button" variant="secondary" onClick={() => setShowReturnModal(false)}>Cancelar</Button>
+            <Button type="submit" loading={returnMutation.isPending}>Registrar devolución</Button>
+          </div>
+        </form>
+      </Modal>
+
+      {photoPreview && (
+        <Modal isOpen onClose={() => setPhotoPreview('')} title="Foto de evidencia" size="sm">
+          <img src={photoPreview} alt="Foto de evidencia de devolución" className="max-h-[70vh] w-full rounded-lg object-contain" />
+        </Modal>
+      )}
 
       {/* Modal cancelar venta */}
       <Modal isOpen={showCancelModal} onClose={() => setShowCancelModal(false)} title="Cancelar venta" size="sm">

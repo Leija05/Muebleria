@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import {
   Card,
@@ -30,9 +30,49 @@ import {
 import { useDebounce } from '@hooks/useDebounce';
 import { useAuth } from '@lib/auth';
 import { dayTime, downloadCsv, mxn } from '@lib/utils/format';
-import type { ProductRecord, StockMovement } from '@lib/types';
+import type { ProductPart, ProductRecord, StockMovement } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
-import { Plus, Package, Edit, Download, ArrowUpDown, History, Box, Upload, Sparkles } from 'lucide-react';
+import { Plus, Package, Edit, Download, ArrowUpDown, History, Box, Upload, Sparkles, Trash2, Layers } from 'lucide-react';
+
+const PARTS_PRESETS: Record<string, ProductPart[]> = {
+  recamara: [
+    { name: 'Piecera', qty: 1 },
+    { name: 'Respaldo', qty: 1 },
+    { name: 'Base de cama', qty: 1 },
+    { name: 'Buros', qty: 2 },
+    { name: 'Vanity', qty: 1 },
+    { name: 'Espejo grande', qty: 1 },
+    { name: 'Cajonera', qty: 1 },
+  ],
+  sala: [
+    { name: 'Sofá', qty: 1 },
+    { name: 'Cojines', qty: 2 },
+    { name: 'Mesa de centro', qty: 1 },
+    { name: 'Mesas laterales', qty: 2 },
+  ],
+  'sofa-cama': [
+    { name: 'Sofá cama', qty: 1 },
+    { name: 'Cojines', qty: 2 },
+    { name: 'Funda', qty: 1 },
+  ],
+  comedor: [
+    { name: 'Mesa', qty: 1 },
+    { name: 'Sillas', qty: 4 },
+  ],
+  'sillas-comedor': [{ name: 'Silla', qty: 1 }],
+  oficina: [
+    { name: 'Escritorio', qty: 1 },
+    { name: 'Silla de oficina', qty: 1 },
+    { name: 'Cajonera', qty: 1 },
+  ],
+  almacenamiento: [
+    { name: 'Estructura', qty: 1 },
+    { name: 'Puertas', qty: 2 },
+    { name: 'Herrajes', qty: 1 },
+  ],
+};
+
+const DEFAULT_PART: ProductPart = { name: '', qty: 1 };
 
 interface ProductFormValues {
   sku: string;
@@ -99,7 +139,7 @@ export function ProductsPage() {
   const debouncedSearch = useDebounce(search, 250);
 
   const { data: products = [], isLoading } = useProducts(debouncedSearch || undefined);
-  const { data: movements = [], isLoading: loadingMovements } = useMovements(canAdjust && tab === 'movements');
+  const { data: movements = [], isLoading: loadingMovements } = useMovements(canAdjust);
   const createProduct = useCreateProduct();
   const updateProduct = useUpdateProduct();
   const analyzePhoto = useAnalyzeFurniturePhoto();
@@ -109,10 +149,16 @@ export function ProductsPage() {
   const [showAdjustModal, setShowAdjustModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductRecord | null>(null);
   const [preview3DProduct, setPreview3DProduct] = useState<ProductRecord | null>(null);
+  const [parts, setParts] = useState<ProductPart[]>([]);
 
   const productForm = useForm<ProductFormValues>();
   const adjustForm = useForm<AdjustFormValues>();
   const watchedPhoto = productForm.watch('image_url');
+  const watchedCategory = productForm.watch('category');
+
+  useEffect(() => {
+    if (!editingProduct) setParts((PARTS_PRESETS[watchedCategory ?? ''] ?? []).map((p) => ({ ...p })));
+  }, [watchedCategory, editingProduct]);
 
   const filtered = useMemo(() => {
     if (!lowOnly) return products;
@@ -141,6 +187,7 @@ export function ProductsPage() {
       price_credit: 0,
       min_stock: 2,
     });
+    setParts((PARTS_PRESETS.sala ?? []).map((p) => ({ ...p })));
     setShowProductModal(true);
   };
 
@@ -166,6 +213,7 @@ export function ProductsPage() {
       price_credit: p.price_credit,
       min_stock: p.min_stock,
     });
+    setParts(p.parts?.length ? p.parts.map((x) => ({ ...x })) : (PARTS_PRESETS[p.category ?? ''] ?? []).map((x) => ({ ...x })));
     setShowProductModal(true);
   };
 
@@ -189,6 +237,9 @@ export function ProductsPage() {
         price_cash: Number(values.price_cash),
         price_credit: Number(values.price_credit),
         min_stock: Number(values.min_stock || 0),
+        parts: parts
+          .filter((p) => p.name.trim())
+          .map((p) => ({ name: p.name.trim().slice(0, 80), qty: Math.max(1, Math.floor(Number(p.qty) || 1)) })),
       };
       if (editingProduct) {
         await updateProduct.mutateAsync({ id: editingProduct.id, ...payload });
@@ -301,6 +352,25 @@ export function ProductsPage() {
                 .filter(Boolean)
                 .join(' · ') || 'Estándar'}
             </p>
+            {r.parts && r.parts.length > 0 && (
+              <p className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-medium text-primary-700 dark:text-primary-300">
+                <Layers className="h-3 w-3" /> {r.parts.length} piezas · {r.parts.map((p) => p.name).join(', ')}
+              </p>
+            )}
+            {movements.find((m) => m.product_id === r.id && m.return_reason) && (
+              <div className="mt-1 flex items-center gap-1.5">
+                <Badge variant="error" size="sm">
+                  Devuelta: {movements.find((m) => m.product_id === r.id && m.return_reason)?.return_reason}
+                </Badge>
+                {movements.find((m) => m.product_id === r.id && m.proof_photo)?.proof_photo && (
+                  <img
+                    src={movements.find((m) => m.product_id === r.id && m.proof_photo)?.proof_photo ?? undefined}
+                    alt="Foto de evidencia"
+                    className="h-7 w-7 rounded object-cover border border-neutral-300"
+                  />
+                )}
+              </div>
+            )}
           </div>
         </div>
       ),
@@ -376,7 +446,23 @@ export function ProductsPage() {
         </Badge>
       ),
     },
-    { key: 'reason', header: 'Motivo', accessor: 'reason' },
+    {
+      key: 'reason',
+      header: 'Motivo / Devolución',
+      cell: (r) => (
+        <div className="space-y-1">
+          <p className={r.return_reason ? 'font-semibold text-red-700' : ''}>
+            {r.return_reason ? `Devuelta: ${r.return_reason}` : r.reason}
+          </p>
+          {r.condition && <Badge variant={r.condition === 'vendible' ? 'success' : 'error'} size="sm">{r.condition}</Badge>}
+          {r.proof_photo && (
+            <a href={r.proof_photo} target="_blank" rel="noreferrer" className="inline-block">
+              <img src={r.proof_photo} alt="Foto de evidencia" className="h-10 w-10 rounded object-cover border border-neutral-300" />
+            </a>
+          )}
+        </div>
+      ),
+    },
     { key: 'ref', header: 'Referencia', cell: (r) => r.ref ?? '—' },
     { key: 'user_name', header: 'Usuario', cell: (r) => r.user_name ?? '—' },
   ];
@@ -512,6 +598,8 @@ export function ProductsPage() {
                   { value: 'comedor', label: 'Comedor' },
                   { value: 'recamara', label: 'Recámara' },
                   { value: 'oficina', label: 'Oficina' },
+                  { value: 'sillas-comedor', label: 'Sillas de comedor' },
+                  { value: 'sofa-cama', label: 'Sofá cama' },
                   { value: 'almacenamiento', label: 'Almacenamiento' },
                   { value: 'otro', label: 'Otro' },
                 ]}
@@ -579,6 +667,67 @@ export function ProductsPage() {
                 </div>
               )}
             </div>
+          </div>
+
+          <div className="p-4 rounded-xl bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-primary-700 dark:text-primary-300 flex items-center gap-1.5">
+                  <Layers className="h-3.5 w-3.5" /> Desglose por piezas (checklist de entrega)
+                </p>
+                <p className="text-[11px] text-neutral-500 mt-0.5">
+                  Separa el mueble en sus partes: piecera, buros, respaldo, vanity, espejo grande, cajonera, etc.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => setParts((PARTS_PRESETS[watchedCategory ?? ''] ?? []).map((p) => ({ ...p })))}
+                >
+                  Cargar plantilla
+                </Button>
+                <Button type="button" size="xs" onClick={() => setParts((prev) => [...prev, { ...DEFAULT_PART }])} leftIcon={<Plus className="h-3.5 w-3.5" />}>
+                  Agregar pieza
+                </Button>
+              </div>
+            </div>
+            {parts.length === 0 ? (
+              <p className="text-xs text-neutral-500 py-2">Sin piezas definidas; se usará el nombre del mueble en el checklist.</p>
+            ) : (
+              <ul className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                {parts.map((part, idx) => (
+                  <li key={idx} className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      aria-label={`Nombre de pieza ${idx + 1}`}
+                      value={part.name}
+                      onChange={(e) => setParts((prev) => prev.map((p, i) => (i === idx ? { ...p, name: e.target.value } : p)))}
+                      placeholder="Ej. Piecera, Buros, Espejo grande"
+                      className="flex-1 px-2.5 py-1.5 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      max={99}
+                      aria-label={`Cantidad de ${part.name || `pieza ${idx + 1}`}`}
+                      value={part.qty}
+                      onChange={(e) => setParts((prev) => prev.map((p, i) => (i === idx ? { ...p, qty: Math.max(1, Number(e.target.value) || 1) } : p)))}
+                      className="w-16 px-2 py-1.5 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 text-center tabular-nums"
+                    />
+                    <button
+                      type="button"
+                      aria-label={`Eliminar pieza ${part.name || idx + 1}`}
+                      onClick={() => setParts((prev) => prev.filter((_, i) => i !== idx))}
+                      className="p-1.5 text-neutral-400 hover:text-error-DEFAULT rounded-lg hover:bg-neutral-200/70 dark:hover:bg-neutral-700"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <div className="flex justify-end gap-2 pt-4 border-t border-neutral-200 dark:border-neutral-800">

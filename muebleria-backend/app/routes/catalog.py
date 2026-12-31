@@ -253,8 +253,76 @@ def _opt_spec_3d(value: Any) -> dict[str, Any] | None:
     return spec
 
 
+PARTS_PRESETS: dict[str, list[dict[str, Any]]] = {
+    "recamara": [
+        {"name": "Piecera", "qty": 1},
+        {"name": "Respaldo", "qty": 1},
+        {"name": "Base de cama", "qty": 1},
+        {"name": "Buros", "qty": 2},
+        {"name": "Vanity", "qty": 1},
+        {"name": "Espejo grande", "qty": 1},
+        {"name": "Cajonera", "qty": 1},
+    ],
+    "sala": [
+        {"name": "Sofá", "qty": 1},
+        {"name": "Cojines", "qty": 2},
+        {"name": "Mesa de centro", "qty": 1},
+        {"name": "Mesas laterales", "qty": 2},
+    ],
+    "sofa-cama": [
+        {"name": "Sofá cama", "qty": 1},
+        {"name": "Cojines", "qty": 2},
+        {"name": "Funda", "qty": 1},
+    ],
+    "comedor": [
+        {"name": "Mesa", "qty": 1},
+        {"name": "Sillas", "qty": 4},
+    ],
+    "sillas-comedor": [{"name": "Silla", "qty": 1}],
+    "oficina": [
+        {"name": "Escritorio", "qty": 1},
+        {"name": "Silla de oficina", "qty": 1},
+        {"name": "Cajonera", "qty": 1},
+    ],
+    "almacenamiento": [
+        {"name": "Estructura", "qty": 1},
+        {"name": "Puertas", "qty": 2},
+        {"name": "Herrajes", "qty": 1},
+    ],
+}
+
+DEFAULT_PARTS = [{"name": "Mueble", "qty": 1}, {"name": "Herrajes", "qty": 1}]
+
+
+def default_parts(category: Any, shape_3d: Any = None, name: Any = None) -> list[dict[str, Any]]:
+    cat = str(category or "").strip().lower()
+    shape = str(shape_3d or "").strip().lower()
+    label = str(name or "").strip().lower()
+    key = cat
+    if cat == "sala" and ("cama" in shape or "cama" in label):
+        key = "sofa-cama"
+    if key in PARTS_PRESETS:
+        return [dict(p) for p in PARTS_PRESETS[key]]
+    return [dict(p) for p in DEFAULT_PARTS]
+
+
+def _parts(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    result: list[dict[str, Any]] = []
+    for part in value:
+        if not isinstance(part, dict):
+            continue
+        pname = opt(part.get("name"))
+        if not pname:
+            continue
+        qty = int(num(part.get("qty", 1), "cantidad de pieza", min_val=1, integer=True))
+        result.append({"name": pname[:80], "qty": qty})
+    return result[:40]
+
+
 def _product_fields(b: dict[str, Any]) -> dict[str, Any]:
-    return {
+    fields: dict[str, Any] = {
         "sku": text(b.get("sku"), "clave"),
         "name": text(b.get("name"), "nombre"),
         "model": opt(b.get("model")),
@@ -275,6 +343,9 @@ def _product_fields(b: dict[str, Any]) -> dict[str, Any]:
         "price_credit": num(b.get("price_credit"), "precio crédito"),
         "min_stock": num(b.get("min_stock", 0), "mínimo", integer=True),
     }
+    if "parts" in b:
+        fields["parts"] = _parts(b.get("parts"))
+    return fields
 
 
 @router.post("/products")
@@ -286,6 +357,8 @@ async def create_product(request: Request, user: dict[str, Any] = Depends(requir
         else None
     )
     doc = {**_product_fields(b), "stock": 0, "active": True}
+    if "parts" not in b:
+        doc["parts"] = default_parts(b.get("category"), b.get("shape_3d"), b.get("name"))
     if training:
         doc["tutorial_session_id"] = training["id"]
     return insert("products", doc)
@@ -299,6 +372,95 @@ async def update_product(
 ):
     b = await request.json()
     return _update("products", product_id, _product_fields(b))
+
+
+def _price_patch(b: dict[str, Any]) -> dict[str, int]:
+    fields: dict[str, int] = {}
+    for key, label in (("price_cash", "precio de contado"), ("price_credit", "precio de crédito")):
+        value = b.get(key)
+        if value not in (None, ""):
+            fields[key] = cents(num(value, label, min_val=0))
+    if not fields:
+        fail("Especifica al menos el precio de contado o de crédito")
+    return fields
+
+
+def _apply_price_change(
+    product_id: Any,
+    fields: dict[str, int],
+    user: dict[str, Any],
+    session: ClientSession | None,
+) -> dict[str, Any]:
+    before = by_id("products", product_id, session=session)
+    if not before:
+        fail("Producto no encontrado", 404)
+    now = datetime.now(timezone.utc)
+    set_fields: dict[str, Any] = {**{k: money(v) for k, v in fields.items()}, "updated_at": now}
+    after = col("products").find_one_and_update(
+        {"_id": int(before["id"])},
+        {"$set": set_fields},
+        return_document=ReturnDocument.AFTER,
+        session=session,
+    )
+    change = {
+        "product_id": int(before["id"]),
+        "sku": before.get("sku"),
+        "name": before.get("name"),
+        "previous_price_cash": before.get("price_cash", 0),
+        "previous_price_credit": before.get("price_credit", 0),
+        "new_price_cash": after.get("price_cash", 0),
+        "new_price_credit": after.get("price_credit", 0),
+        "user_id": user["id"],
+        "user_name": user["name"],
+        "day": today(),
+        "created_at": now,
+    }
+    insert("price_changes", change, session=session)
+    return change
+
+
+@router.patch("/products/{product_id}/price")
+async def update_product_price(
+    product_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("admin")),
+):
+    b = await request.json()
+    fields = _price_patch(b)
+    return tx(lambda s: {"ok": True, **_apply_price_change(product_id, fields, user, s)})
+
+
+@router.patch("/products/prices")
+async def update_many_product_prices(
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("admin")),
+):
+    b = await request.json()
+    raw_updates = b.get("updates")
+    if not isinstance(raw_updates, list) or not raw_updates:
+        fail("Selecciona al menos un producto")
+
+    prepared: list[tuple[int, dict[str, int]]] = []
+    seen: set[int] = set()
+    for entry in raw_updates:
+        if not isinstance(entry, dict):
+            fail("Actualización no válida")
+        pid = int(num(entry.get("product_id"), "producto", min_val=1, integer=True))
+        if pid in seen:
+            fail("No repitas el mismo producto")
+        seen.add(pid)
+        prepared.append((pid, _price_patch(entry)))
+
+    def _run(session: ClientSession | None):
+        changes = [_apply_price_change(pid, fields, user, session) for pid, fields in prepared]
+        return {"ok": True, "updated": len(changes), "changes": changes}
+
+    return tx(_run)
+
+
+@router.get("/products/price-history")
+def list_price_history(user: dict[str, Any] = Depends(require_roles("admin"))):
+    return find("price_changes", {}, sort=[("_id", -1)], limit=300)
 
 
 def move_stock(
@@ -329,12 +491,14 @@ def move_stock(
         "reason": reason,
         "ref": ref,
         "user_id": user_id,
+        "day": today(),
         "created_at": datetime.now(timezone.utc),
     }
-    if metadata and metadata.get("tutorial_session_id"):
-        mv["tutorial_session_id"] = metadata["tutorial_session_id"]
-    insert("movements", mv, session=session)
-    return {"stock": p["stock"]}
+    if metadata:
+        mv.update({k: v for k, v in metadata.items() if k != "tutorial_session_id"})
+        if metadata.get("tutorial_session_id"):
+            mv["tutorial_session_id"] = metadata["tutorial_session_id"]
+    return {"stock": p["stock"], "movement": insert("movements", mv, session=session)}
 
 
 @router.post("/products/{product_id}/adjust")

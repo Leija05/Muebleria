@@ -61,6 +61,13 @@ export interface ProductRecord {
   reserved: number;
   available: number;
   active: boolean;
+  parts?: ProductPart[];
+  updated_at?: string;
+}
+
+export interface ProductPart {
+  name: string;
+  qty: number;
 }
 
 export interface StockMovement {
@@ -73,6 +80,28 @@ export interface StockMovement {
   ref?: string | null;
   user_id: number;
   user_name?: string;
+  day?: string;
+  created_at: string;
+  condition?: 'vendible' | 'dañada';
+  return_reason?: string;
+  return_qty?: number;
+  proof_photo?: string | null;
+  sale_id?: number;
+  sale_item_id?: number;
+}
+
+export interface PriceChangeRecord {
+  id: number;
+  product_id: number;
+  sku?: string;
+  name?: string;
+  previous_price_cash: number;
+  previous_price_credit: number;
+  new_price_cash: number;
+  new_price_credit: number;
+  user_id: number;
+  user_name?: string;
+  day: string;
   created_at: string;
 }
 
@@ -149,6 +178,29 @@ export interface SaleItemRecord {
   qty: number;
   unit_price: number;
   delivered_qty: number;
+  returned_qty?: number;
+  return_reason?: string | null;
+  return_condition?: 'vendible' | 'dañada' | null;
+  return_photo?: string | null;
+}
+
+export interface SaleReturnRecord {
+  sale_item_id: number;
+  product_id: number;
+  sku: string;
+  name: string;
+  qty: number;
+  amount: number;
+  reason: string;
+  condition: 'vendible' | 'dañada';
+  proof_photo: string;
+  refund: number;
+  refund_method?: string | null;
+  user_id: number;
+  user_name?: string;
+  day: string;
+  created_at: string;
+  total_after: number;
 }
 
 export interface SaleInstallmentRecord {
@@ -168,6 +220,8 @@ export interface SalePaymentRecord {
   user_name?: string;
   voided: boolean;
   void_reason?: string;
+  balance_before?: number;
+  balance_after?: number;
   day: string;
   created_at: string;
 }
@@ -195,6 +249,7 @@ export interface SaleSummary {
   total: number;
   down_payment: number;
   paid: number;
+  refunded?: number;
   balance: number;
   overdue: number;
   frequency?: Frequency | null;
@@ -242,6 +297,80 @@ export interface DeliveryRecord {
   has_signature?: boolean;
   paid_reported?: boolean;
   reported_amount?: number | null;
+  ready?: boolean;
+  trip_no?: number | null;
+  checklist_ok?: boolean;
+  lat?: number | null;
+  lng?: number | null;
+  branch?: { lat: number; lng: number; address?: string } | null;
+}
+
+export interface DeliveryRouteStop {
+  id: number;
+  sale_id: number;
+  customer?: string;
+  address?: string;
+  phone?: string;
+  scheduled_date?: string;
+  status: string;
+  driver_id?: number | null;
+  trip_no?: number | null;
+  ready: boolean;
+  checklist_ok: boolean;
+  detail: string;
+  lat: number;
+  lng: number;
+  sequence: number;
+  distance_from_branch_km: number;
+  distance_from_prev_km: number;
+  estimated_minutes: number;
+  travel_min: number;
+  cumulative_min: number;
+  priority: number;
+}
+
+export interface DeliveryRouteTrip {
+  trip_no: number;
+  stops: DeliveryRouteStop[];
+  total_distance_km: number;
+  total_minutes: number;
+  ready_count: number;
+  all_ready: boolean;
+  all_checklists_ok: boolean;
+}
+
+export interface DeliveryRoutesResponse {
+  branch: { lat: number; lng: number; address?: string | null };
+  max_stops: number;
+  total_stops: number;
+  total_distance_km: number;
+  total_minutes: number;
+  priorities: DeliveryRouteStop[];
+  trips: DeliveryRouteTrip[];
+  unlocated: DeliveryRouteStop[];
+}
+
+export interface DeliveryChecklistItem {
+  key: string;
+  sale_item_id: number;
+  product_id: number;
+  product: string;
+  part_name: string;
+  qty_expected: number;
+  qty_checked: number;
+}
+
+export interface DeliveryChecklistResponse {
+  delivery_id: number;
+  sale_id: number;
+  items: DeliveryChecklistItem[];
+  ready: boolean;
+  confirmed: boolean;
+  all_ok: boolean;
+  confirmed_at?: string | null;
+  confirmed_by?: number | null;
+  notes?: string | null;
+  can_start_route: boolean;
 }
 
 export interface PendingPaymentRecord {
@@ -284,7 +413,10 @@ export interface CashClosingRecord {
   day: string;
   expected: number;
   counted: number;
+  difference?: number;
+  notes?: string | null;
   user_id: number;
+  user_name?: string | null;
   created_at: string;
 }
 
@@ -439,6 +571,53 @@ export interface CustomerSummaryResponse {
   credit_score?: number;
   utilization_pct?: number;
   sales: SaleSummary[];
+}
+
+export interface BitacoraRow {
+  no: number;
+  fecha: string;
+  descripcion: string;
+  ingreso: number;
+  egreso: number;
+  metodo_pago: string;
+  saldo: number;
+  tipo: 'ingreso' | 'egreso';
+  folio?: number | null;
+}
+
+export interface BitacoraResponse {
+  code: string;
+  initial_balance: number;
+  prior_balance: number;
+  start_date: string | null;
+  end_date: string;
+  final_balance: number;
+  total_ingreso: number;
+  total_egreso: number;
+  rows: BitacoraRow[];
+}
+
+export interface LicenseStatusResponse {
+  contact: {
+    email: string;
+    phone: string;
+    whatsapp: string;
+  };
+  activated: boolean;
+  expired: boolean;
+  days_remaining: number | null;
+  warning: boolean;
+  warning_message: string | null;
+  expires_at: string | null;
+  device_code: string;
+  device_label?: string;
+  slot: 'web' | 'mobile';
+  license_id?: string | null;
+  plan?: string | null;
+  token_id?: number | null;
+  uses?: number | null;
+  max_uses?: number | null;
+  customer?: string | null;
 }
 
 export interface ReportsResponse {

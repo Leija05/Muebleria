@@ -1,135 +1,72 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 class NovaLogo extends StatefulWidget {
   final double size;
   final bool animated;
+  final String? assetPath;
 
-  const NovaLogo({super.key, this.size = 44, this.animated = false});
+  const NovaLogo({
+    super.key,
+    this.size = 120,
+    this.animated = false,
+    this.assetPath,
+  });
 
   @override
   State<NovaLogo> createState() => _NovaLogoState();
 }
 
 class _NovaLogoState extends State<NovaLogo> with SingleTickerProviderStateMixin {
-  AnimationController? _ctrl;
+  late final AnimationController _controller;
 
   @override
   void initState() {
     super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2800),
+    );
     if (widget.animated) {
-      _ctrl = AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 2800),
-      )..repeat(reverse: true);
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void didUpdateWidget(NovaLogo oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.animated && !_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    } else if (!widget.animated && _controller.isAnimating) {
+      _controller.stop();
+      _controller.reset();
     }
   }
 
   @override
   void dispose() {
-    _ctrl?.dispose();
+    _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final paint = SizedBox(
+    final image = SvgPicture.asset(
+      widget.assetPath ?? 'assets/logo-nova.svg',
       width: widget.size,
-      height: widget.size,
-      child: CustomPaint(painter: _NovaLogoPainter()),
+      height: widget.size * 500 / 1200,
+      fit: BoxFit.contain,
     );
-    if (_ctrl == null) return paint;
+
+    if (!widget.animated) return image;
+
     return AnimatedBuilder(
-      animation: _ctrl!,
+      animation: _controller,
       builder: (context, child) {
-        final dy = -3.5 * Curves.easeInOut.transform(_ctrl!.value);
+        final dy = -3.5 * Curves.easeInOut.transform(_controller.value);
         return Transform.translate(offset: Offset(0, dy), child: child);
       },
-      child: paint,
+      child: image,
     );
   }
-}
-
-class _NovaLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final rrect = RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, w, h), Radius.circular(w * 0.24));
-
-    final bgPaint = Paint()
-      ..shader = const LinearGradient(
-        colors: [Color(0xFFD96738), Color(0xFFB4532A), Color(0xFF6E2A13)],
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-      ).createShader(Rect.fromLTWH(0, 0, w, h));
-    canvas.drawRRect(rrect, bgPaint);
-
-    // Subtle top sheen
-    final sheen = Paint()..color = Colors.white.withValues(alpha: 0.12);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.05, h * 0.05, w * 0.9, h * 0.42), Radius.circular(w * 0.18)),
-      sheen,
-    );
-
-    final cream = Paint()..color = const Color(0xFFFFFAF4);
-    final softCream = Paint()..color = const Color(0xFFF3E2D3);
-    final gold = Paint()..color = const Color(0xFFFFDAA1);
-    final seam = Paint()
-      ..color = const Color(0xFFDFC6B2)
-      ..strokeWidth = (w * 0.025).clamp(1.0, 3.0)
-      ..strokeCap = StrokeCap.round;
-
-    // Backrest
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.25, h * 0.30, w * 0.50, h * 0.25), Radius.circular(w * 0.07)),
-      cream,
-    );
-    canvas.drawLine(Offset(w * 0.42, h * 0.35), Offset(w * 0.42, h * 0.49), seam);
-    canvas.drawLine(Offset(w * 0.58, h * 0.35), Offset(w * 0.58, h * 0.49), seam);
-
-    // Seat
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.20, h * 0.50, w * 0.60, h * 0.17), Radius.circular(w * 0.055)),
-      Paint()..color = Colors.white,
-    );
-
-    // Armrests
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.155, h * 0.42, w * 0.11, h * 0.28), Radius.circular(w * 0.048)),
-      softCream,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.735, h * 0.42, w * 0.11, h * 0.28), Radius.circular(w * 0.048)),
-      softCream,
-    );
-
-    // Gold legs
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.23, h * 0.70, w * 0.065, h * 0.095), Radius.circular(w * 0.02)),
-      gold,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.705, h * 0.70, w * 0.065, h * 0.095), Radius.circular(w * 0.02)),
-      gold,
-    );
-
-    // Nova Spark
-    final sx = w * 0.77;
-    final sy = h * 0.23;
-    final sr = w * 0.085;
-    final path = Path()
-      ..moveTo(sx, sy - sr)
-      ..lineTo(sx + sr * 0.28, sy - sr * 0.28)
-      ..lineTo(sx + sr, sy)
-      ..lineTo(sx + sr * 0.28, sy + sr * 0.28)
-      ..lineTo(sx, sy + sr)
-      ..lineTo(sx - sr * 0.28, sy + sr * 0.28)
-      ..lineTo(sx - sr, sy)
-      ..lineTo(sx - sr * 0.28, sy - sr * 0.28)
-      ..close();
-    canvas.drawPath(path, gold);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

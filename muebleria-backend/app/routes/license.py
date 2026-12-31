@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import APIRouter, Request
+
+from ..db import col, find, insert, tx
+from ..licenses import (
+    CONTACT,
+    LICENSE_PLANS,
+    SLOTS,
+    WARNING_DAYS,
+    days_until,
+    device_identity,
+    license_status,
+    verify_token,
+)
+from ..util import fail, valid_date
+
+router = APIRouter()
+
+
+def _active_activation(device_code: str, slot: str) -> dict[str, Any] | None:
+    rows = find(
+        "license_activations",
+        {"device_code": device_code, "slot": slot, "active": True},
+        sort=[("_id", -1)],
+        limit=1,
+    )
+    return rows[0] if rows else None
+
+
+def _status_for(device_code: str, slot: str) -> dict[str, Any]:
+    activation = _active_activation(device_code, slot)
+    if not activation:
+        return {
+            **license_status(False, None),
+            "device_code": device_code,
+            "slot": slot,
+            "license_id": None,
+            "plan": None,
+            "token_id": None,
+            "uses": None,
+            "max_uses": None,
+        }
+    lic = col("licenses").find_one({"_id": activation["token_id"]})
+    lic_out = dict(lic) if lic else None
+    revoked = bool(lic_out and lic_out.get("revoked"))
+    status = license_status(
+        True,
+        activation.get("expires_at"),
+        expired_token=revoked,
+    )
+    return {
+        **status,
+        "device_code": device_code,
+        "slot": slot,
+        "license_id": activation.get("license_id"),
+        "plan": LICENSE_PLANS.get(activation.get("plan_id") or "", {}).get("name") or activation.get("plan_id"),
+        "token_id": activation.get("token_id"),
+        "uses": len(lic_out.get("used_slots", [])) if lic_out else None,
+        "max_uses": lic_out.get("max_uses") if lic_out else None,
+        "customer": lic_out.get("customer") if lic_out else None,
+    }
+
+
+@router.get("/license/plans")
+def get_license_plans():
+    return {"plans": list(LICENSE_PLANS.values()), "contact": CONTACT, "warning_days": WARNING_DAYS}
+
+
+@router.get("/license/device")
+def get_device_code(slot: str = "web"):
+    identity = device_identity()
+    return {
+        **identity,
+        **_status_for(identity["device_code"], slot if slot in SLOTS else "web"),
+        "plans": list(LICENSE_PLANS.values()),
+        "contact": CONTACT,
+    }
+
+
+@router.get("/license/status")
+def get_license_status(slot: str = "web"):
+    identity = device_identity()
+    return _status_for(identity["device_code"], slot if slot in SLOTS else "web")
+
+
+@router.post("/license/activate")
+async def activate_license(request: Request):
+    b = await request.json()
+    payload = verify_token(b.get("token"))
+    slot = b.get("slot") or "web"
+    if slot not in SLOTS:
+        fail("Tipo de activación no válido")
+
+    identity = device_identity()
+    device_code = identity["device_code"]
+    if payload["device_code"] != device_code:
+        fail("Este token fue generado para otra computadora")
+
+    def _run(session):
+        lic_doc = col("licenses").find_one({"_id": int(payload["token_id"])}, session=session)
+        if not lic_doc:
+            fail("La licencia no existe")
+        if lic_doc.get("revoked"):
+            fail("Esta licencia fue revocada")
+
+        expires_at = valid_date(payload["expires_at"], "vencimiento")
+        if days_until(expires_at) < 0:
+            fail("El token de licencia ya venció")
+
+        allowed = payload["allowed_slots"]
+        if slot not in allowed:
+            fail(f"Este token no permite activaciones de tipo {slot}")
+
+        used_slots = [s for s in lic_doc.get("used_slots", []) if s in allowed]
+        already = col("license_activations").find_one(
+            {"token_id": int(payload["token_id"]), "slot": slot, "device_code": device_code},
+            session=session,
+        )
+        if not already:
+            other_slots = [s for s in used_slots if s != slot]
+            if len(other_slots) >= int(payload["max_uses"]):
+                fail("Este token ya alcanzó el máximo de usos permitidos")
+            used_slots = list(dict.fromkeys([*used_slots, slot]))
+            col("licenses").update_one(
+                {"_id": int(payload["token_id"])},
+                {"$set": {"used_slots": used_slots, "last_used_at": datetime.now(timezone.utc)}},
+                session=session,
+            )
+
+        now = datetime.now(timezone.utc)
+        col("license_activations").update_many(
+            {"device_code": device_code, "slot": slot, "active": True, "token_id": {"$ne": int(payload["token_id"])}},
+            {"$set": {"active": False, "deactivated_at": now}},
+            session=session,
+        )
+        if already:
+            col("license_activations").update_one(
+                {"_id": already["_id"]},
+                {"$set": {"active": True, "last_seen_at": now, "expires_at": expires_at}},
+                session=session,
+            )
+        else:
+            insert(
+                "license_activations",
+                {
+                    "token_id": int(payload["token_id"]),
+                    "license_id": payload.get("license_id"),
+                    "plan_id": payload.get("plan_id"),
+                    "device_code": device_code,
+                    "device_label": identity.get("device_label"),
+                    "slot": slot,
+                    "expires_at": expires_at,
+                    "active": True,
+                    "activated_at": now,
+                    "last_seen_at": now,
+                },
+                session=session,
+            )
+        return _status_for(device_code, slot)
+
+    return tx(_run)

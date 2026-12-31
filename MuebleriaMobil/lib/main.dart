@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'design_system.dart';
 import 'screens/home.dart';
+import 'screens/license_gate.dart';
 import 'screens/login.dart';
 
 Future<void> main() async {
@@ -12,7 +13,9 @@ Future<void> main() async {
 }
 
 class MuebleriaApp extends StatelessWidget {
-  const MuebleriaApp({super.key});
+  final bool bypassLicense;
+
+  const MuebleriaApp({super.key, this.bypassLicense = false});
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
@@ -25,7 +28,11 @@ class MuebleriaApp extends StatelessWidget {
             theme: AppTheme.light(),
             darkTheme: AppTheme.dark(),
             themeMode: mode,
-            home: token == null || token.isEmpty ? const Login() : const Home(),
+            home: bypassLicense
+                ? (token == null || token.isEmpty ? const Login() : const Home())
+                : LicenseGate(
+                    child: token == null || token.isEmpty ? const Login() : const Home(),
+                  ),
           ),
         ),
       );

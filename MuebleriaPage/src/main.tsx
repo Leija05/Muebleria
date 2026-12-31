@@ -5,6 +5,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from './components/ui';
 import { ThemeProvider } from './components/theme';
 import { AuthProvider } from './lib/auth';
+import { LicenseGate } from './components/license/LicenseGate';
 import { App } from './App';
 import { queryClient } from './lib/queryClient';
 import './design/globals.css';
@@ -14,7 +15,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <AuthProvider>
-          {children}
+          <LicenseGate slot="web">
+            {children}
+          </LicenseGate>
           <Toaster />
         </AuthProvider>
       </ThemeProvider>

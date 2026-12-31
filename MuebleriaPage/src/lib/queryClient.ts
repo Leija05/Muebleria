@@ -66,6 +66,9 @@ export const queryKeys = {
   deliveries: {
     all: ['deliveries'] as const,
     list: (date?: string) => [...queryKeys.deliveries.all, 'list', date ?? ''] as const,
+    routes: (date?: string, readyOnly?: boolean, maxStops?: number) =>
+      [...queryKeys.deliveries.all, 'routes', date ?? '', readyOnly ?? false, maxStops ?? 5] as const,
+    checklist: (id: number) => [...queryKeys.deliveries.all, 'checklist', id] as const,
   },
   collections: {
     all: ['collections'] as const,

@@ -1,0 +1,176 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'api.dart';
+
+class LicensePlan {
+  final String id;
+  final String name;
+  final int months;
+  final int price;
+  final String includes;
+  final String detail;
+
+  const LicensePlan({
+    required this.id,
+    required this.name,
+    required this.months,
+    required this.price,
+    required this.includes,
+    required this.detail,
+  });
+
+  factory LicensePlan.fromJson(Map<String, dynamic> json) => LicensePlan(
+        id: '${json['id'] ?? ''}',
+        name: '${json['name'] ?? ''}',
+        months: (json['months'] as num?)?.toInt() ?? 1,
+        price: (json['price'] as num?)?.toInt() ?? 0,
+        includes: '${json['includes'] ?? ''}',
+        detail: '${json['detail'] ?? ''}',
+      );
+}
+
+class LicenseState {
+  final bool activated;
+  final bool expired;
+  final bool warning;
+  final String? warningMessage;
+  final int? daysRemaining;
+  final String? expiresAt;
+  final String deviceCode;
+  final String deviceLabel;
+  final String email;
+  final String phone;
+  final String whatsapp;
+  final List<LicensePlan> plans;
+
+  const LicenseState({
+    required this.activated,
+    required this.expired,
+    required this.warning,
+    this.warningMessage,
+    this.daysRemaining,
+    this.expiresAt,
+    required this.deviceCode,
+    this.deviceLabel = '',
+    this.email = 'leijahector5@gmai.com',
+    this.phone = '8674718298',
+    this.whatsapp = '528674718298',
+    this.plans = const [],
+  });
+
+  factory LicenseState.fromJson(Map<String, dynamic> json) {
+    final contact = Map<String, dynamic>.from(json['contact'] as Map? ?? {});
+    final rawPlans = json['plans'] as List? ?? [];
+    return LicenseState(
+      activated: json['activated'] == true,
+      expired: json['expired'] == true,
+      warning: json['warning'] == true,
+      warningMessage: json['warning_message'] as String?,
+      daysRemaining: (json['days_remaining'] as num?)?.toInt(),
+      expiresAt: json['expires_at'] as String?,
+      deviceCode: '${json['device_code'] ?? ''}',
+      deviceLabel: '${json['device_label'] ?? ''}',
+      email: '${contact['email'] ?? 'leijahector5@gmai.com'}',
+      phone: '${contact['phone'] ?? '8674718298'}',
+      whatsapp: '${contact['whatsapp'] ?? '528674718298'}',
+      plans: rawPlans
+          .whereType<Map>()
+          .map((p) => LicensePlan.fromJson(Map<String, dynamic>.from(p)))
+          .toList(),
+    );
+  }
+
+  Map<String, dynamic> toCache() => {
+        'activated': activated,
+        'expired': expired,
+        'warning': warning,
+        'warning_message': warningMessage,
+        'days_remaining': daysRemaining,
+        'expires_at': expiresAt,
+        'device_code': deviceCode,
+        'device_label': deviceLabel,
+        'contact': {'email': email, 'phone': phone, 'whatsapp': whatsapp},
+        'plans': plans.map((p) => {
+          'id': p.id,
+          'name': p.name,
+          'months': p.months,
+          'price': p.price,
+          'includes': p.includes,
+          'detail': p.detail,
+        }).toList(),
+      };
+
+  factory LicenseState.fromCache(String raw) => LicenseState.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+
+  bool get isExpiredByDate {
+    if (expiresAt == null || expiresAt!.isEmpty) return false;
+    final parsed = DateTime.tryParse(expiresAt!);
+    if (parsed == null) return false;
+    final today = DateTime.now();
+    final dayOnly = DateTime(parsed.year, parsed.month, parsed.day);
+    return dayOnly.isBefore(DateTime(today.year, today.month, today.day));
+  }
+
+  bool get needsActivation => !activated || expired || isExpiredByDate;
+  bool get showWarning => activated && !needsActivation && (warning || (daysRemaining != null && daysRemaining! <= 7));
+
+  String requestMessage([String? planName]) =>
+      'Hola, quiero comprar una licencia de ${planName ?? 'Nova Furniture / Mobiko'}.\nCódigo de computadora: $deviceCode';
+}
+
+class LicenseService {
+  static const String slot = 'mobile';
+  static const String cacheKey = 'nova:license:mobile';
+  static const int warningDays = 7;
+  static const int maxUses = 2;
+
+  static Future<String?> _cachedRaw() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getString(cacheKey);
+  }
+
+  static Future<LicenseState?> cached() async {
+    final raw = await _cachedRaw();
+    if (raw == null) return null;
+    try {
+      final state = LicenseState.fromCache(raw);
+      return state.needsActivation ? null : state;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> _save(LicenseState state) async {
+    final p = await SharedPreferences.getInstance();
+    if (state.needsActivation) {
+      await p.remove(cacheKey);
+    } else {
+      await p.setString(cacheKey, jsonEncode(state.toCache()));
+    }
+  }
+
+  static Future<LicenseState> fetchStatus() async {
+    try {
+      final data = await Api.get('/license/device', {'slot': slot}) as Map<String, dynamic>;
+      final state = LicenseState.fromJson(data);
+      await _save(state);
+      return state;
+    } on ApiException {
+      final offline = await cached();
+      if (offline != null) return offline;
+      rethrow;
+    }
+  }
+
+  static Future<LicenseState> activate(String token) async {
+    final data = await Api.post('/license/activate', {
+      'token': token.trim(),
+      'slot': slot,
+    }) as Map<String, dynamic>;
+    final state = LicenseState.fromJson(data);
+    await _save(state);
+    return state;
+  }
+}

@@ -62,7 +62,7 @@ class _LoginState extends State<Login> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const SizedBox(height: 20),
-                  const Center(child: NovaLogo(size: 82, animated: true)),
+                  const Center(child: NovaLogo(size: 280, animated: true)),
                   const SizedBox(height: 20),
                   Text(
                     'Nova Furniture',
