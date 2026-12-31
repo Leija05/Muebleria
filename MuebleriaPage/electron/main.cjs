@@ -154,6 +154,18 @@ function createWindow() {
   }
 }
 
+ipcMain.handle('nova:print', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return { ok: false };
+  mainWindow.webContents.print({
+    silent: false,
+    printBackground: true,
+    displayHeaderFooter: false,
+    marginsType: 0,
+    pageSize: 'Letter',
+  }, () => {});
+  return { ok: true };
+});
+
 ipcMain.handle('nova:app-info', () => ({
   isElectron: true,
   version: app.getVersion(),

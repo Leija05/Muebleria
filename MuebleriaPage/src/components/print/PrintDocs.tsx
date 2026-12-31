@@ -408,7 +408,7 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
   }
 
   return (
-    <div className="bg-white text-neutral-900 p-6 sm:p-8 rounded-2xl border border-neutral-200 shadow-sm print:shadow-none print:border-0 print:p-0">
+    <div className="nova-print-root bg-white text-neutral-900 p-6 sm:p-8 rounded-2xl border border-neutral-200 shadow-sm print:shadow-none print:border-0 print:p-0">
       {body}
       <div className="mt-8 pt-3 border-t border-neutral-200 flex flex-wrap items-center justify-between gap-2 text-[10px] text-neutral-400">
         <span>Documento emitido por {biz.name}</span>

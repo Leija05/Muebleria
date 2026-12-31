@@ -322,7 +322,16 @@ export function ProductsPage() {
         p.stock,
         p.reserved,
         p.available,
-      ])
+      ]),
+      {
+        title: 'Inventario de muebles',
+        subtitle: `${filtered.length} artículos · Valor de inventario: ${mxn(filtered.reduce((sum, p) => sum + Number(p.stock || 0) * Number(p.price_cash || 0), 0))}`,
+        summary: [
+          `ARTÍCULOS: ${filtered.length}`,
+          `UNIDADES EN STOCK: ${filtered.reduce((sum, p) => sum + Number(p.stock || 0), 0)}`,
+          `BAJO MÍNIMO: ${filtered.filter((p) => Number(p.available || 0) <= Number(p.min_stock || 0)).length}`,
+        ],
+      },
     );
   };
 

@@ -8,8 +8,9 @@ import 'api.dart';
 class RoutePoint {
   final double lat;
   final double lng;
+  final double? accuracy;
 
-  const RoutePoint(this.lat, this.lng);
+  const RoutePoint(this.lat, this.lng, {this.accuracy});
 
   @override
   String toString() => '$lat,$lng';
@@ -57,11 +58,11 @@ class GeoService {
           timeLimit: Duration(seconds: 12),
         ),
       );
-      return RoutePoint(pos.latitude, pos.longitude);
+       return RoutePoint(pos.latitude, pos.longitude, accuracy: pos.accuracy);
     } catch (_) {
       try {
         final pos = await Geolocator.getLastKnownPosition();
-        if (pos != null) return RoutePoint(pos.latitude, pos.longitude);
+        if (pos != null) return RoutePoint(pos.latitude, pos.longitude, accuracy: pos.accuracy);
       } catch (_) {
         return null;
       }
@@ -78,7 +79,7 @@ class GeoService {
     await for (final position in Geolocator.getPositionStream(
       locationSettings: settings,
     )) {
-      yield RoutePoint(position.latitude, position.longitude);
+      yield RoutePoint(position.latitude, position.longitude, accuracy: position.accuracy);
     }
   }
 

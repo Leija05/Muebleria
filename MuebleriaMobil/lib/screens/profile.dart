@@ -3,44 +3,85 @@ import 'package:flutter/material.dart';
 import '../ai.dart';
 import '../api.dart';
 import '../design_system.dart';
+import '../license.dart';
 import '../models.dart';
+import '../widgets/nova_dialog.dart';
 import '../widgets/nova_logo.dart';
-import '../widgets/update_sheet.dart';
+import '../widgets/renewal_sheet.dart';
 
 class ProfilePage extends StatelessWidget {
   const ProfilePage({super.key});
 
-  Future<void> _testConnection(BuildContext context) async {
-    try {
-      await Api.getMap('/settings');
-      if (context.mounted) toast(context, 'Conexión correcta con el servidor');
-    } catch (e) {
-      if (context.mounted) toast(context, e, error: true);
-    }
-  }
-
   Future<void> _changePassword(BuildContext context) async {
-    final current = await textPrompt(context,
-        title: 'Cambiar contraseña', label: 'Contraseña actual', obscure: true);
-    if (current == null || !context.mounted) return;
-    final next = await textPrompt(context,
-        title: 'Nueva contraseña',
-        label: 'Nueva contraseña (mínimo 8 caracteres)',
-        obscure: true);
-    if (next == null || !context.mounted) return;
-    if (next.length < 8) {
-      toast(context, 'La contraseña debe tener al menos 8 caracteres',
-          error: true);
-      return;
-    }
+    final currentCtrl = TextEditingController();
+    final nextCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
     try {
+      final ok = await showNovaDialog<bool>(
+        context: context,
+        title: 'Cambiar contraseña',
+        subtitle: 'Usa al menos 8 caracteres para proteger tu cuenta',
+        icon: Icons.lock_outline_rounded,
+        tone: NovaDialogTone.brand,
+        children: [
+          NovaDialogField(
+            controller: currentCtrl,
+            label: 'Contraseña actual',
+            icon: Icons.password_outlined,
+            obscureText: true,
+            autofocus: true,
+          ),
+          const SizedBox(height: 12),
+          NovaDialogField(
+            controller: nextCtrl,
+            label: 'Nueva contraseña',
+            icon: Icons.key_outlined,
+            obscureText: true,
+          ),
+          const SizedBox(height: 12),
+          NovaDialogField(
+            controller: confirmCtrl,
+            label: 'Confirmar nueva contraseña',
+            icon: Icons.verified_user_outlined,
+            obscureText: true,
+          ),
+        ],
+        actionsBuilder: (ctx) => [
+          NovaDialogAction(label: 'Cancelar', onPressed: () => Navigator.pop(ctx, false)),
+          NovaDialogAction(
+            label: 'Actualizar',
+            icon: Icons.check_rounded,
+            filled: true,
+            onPressed: () {
+              if (currentCtrl.text.isEmpty) {
+                toast(ctx, 'Ingresa tu contraseña actual', error: true);
+                return;
+              }
+              if (nextCtrl.text.length < 8) {
+                toast(ctx, 'La nueva contraseña debe tener al menos 8 caracteres', error: true);
+                return;
+              }
+              if (nextCtrl.text != confirmCtrl.text) {
+                toast(ctx, 'Las contraseñas nuevas no coinciden', error: true);
+                return;
+              }
+              Navigator.pop(ctx, true);
+            },
+          ),
+        ],
+      );
+      if (ok != true || !context.mounted) return;
       await Api.put('/auth/password', {
-        'current_password': current,
-        'new_password': next,
+        'current_password': currentCtrl.text,
+        'new_password': nextCtrl.text,
       });
       if (context.mounted) toast(context, 'Contraseña actualizada');
     } catch (e) {
       if (context.mounted) toast(context, e, error: true);
+    } finally {
+      currentCtrl.dispose();
+      nextCtrl.dispose();
+      confirmCtrl.dispose();
     }
   }
 
@@ -54,98 +95,176 @@ class ProfilePage extends StatelessWidget {
   }
 
   Future<void> _logout(BuildContext context) async {
-    final ok = await confirmDialog(
-      context,
+    final ok = await showNovaDialog<bool>(
+      context: context,
       title: 'Cerrar sesión',
-      message: '¿Deseas salir de la aplicación?',
-      confirmLabel: 'Salir',
-      danger: true,
+      subtitle: 'Podrás volver a entrar con tus credenciales',
+      icon: Icons.logout_rounded,
+      tone: NovaDialogTone.warning,
+      children: [const Text('¿Deseas salir de la aplicación en este dispositivo?')],
+      actionsBuilder: (ctx) => [
+        NovaDialogAction(label: 'Permanecer', onPressed: () => Navigator.pop(ctx, false)),
+        NovaDialogAction(
+          label: 'Cerrar sesión',
+          icon: Icons.logout_rounded,
+          filled: true,
+          danger: true,
+          onPressed: () => Navigator.pop(ctx, true),
+        ),
+      ],
     );
-    if (ok) await Session.clear();
-  }
-
-  Future<void> _seedDemo(BuildContext context) async {
-    final ok = await confirmDialog(
-      context,
-      title: 'Cargar datos de demostración',
-      message: 'Se crearán productos 3D, clientes, ventas, entregas y proveedores de ejemplo si aún no existen.',
-      confirmLabel: 'Cargar',
-    );
-    if (!ok || !context.mounted) return;
-    try {
-      final res = await Api.post('/settings/seed-demo');
-      if (context.mounted) toast(context, 'Datos demo listos: $res');
-    } catch (e) {
-      if (context.mounted) toast(context, e, error: true);
-    }
+    if (ok == true) await Session.clear();
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final name = Session.name.trim();
+    final initials = name.isEmpty
+        ? 'NF'
+        : name.split(RegExp(r'\s+')).take(2).map((s) => s[0].toUpperCase()).join();
     return ListView(
       primary: false,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: [
         StaggeredReveal(
           index: 0,
-          child: HeroBanner(
-            title: Session.roleLabel,
-            subtitle: Session.name.isEmpty ? 'Usuario' : Session.name,
-            trailing: const NovaLogo(size: 150, animated: true),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [AppColors.brand, AppColors.brandDark],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Stack(
+              children: [
+                Positioned(
+                  right: 0,
+                  bottom: -4,
+                  child: Opacity(
+                    opacity: 0.18,
+                    child: ColorFiltered(
+                      colorFilter: const ColorFilter.mode(Colors.white, BlendMode.srcIn),
+                      child: NovaLogo(size: 140),
+                    ),
+                  ),
+                ),
+                Row(
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: .2),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: Colors.white.withValues(alpha: .35)),
+                      ),
+                      child: Center(
+                        child: Text(initials,
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name.isEmpty ? 'Mi cuenta' : name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            Session.roleLabel,
+                            style: TextStyle(
+                                color: Colors.white.withValues(alpha: .85), fontSize: 12.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 20),
-        const SectionHeader(title: 'Apariencia'),
+        const SectionHeader(title: 'Preferencias'),
         const SizedBox(height: 10),
         StaggeredReveal(
           index: 1,
           child: ValueListenableBuilder<ThemeMode>(
             valueListenable: Session.themeNotifier,
             builder: (context, mode, _) => AppCard(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: RadioGroup<ThemeMode>(
-                groupValue: mode,
-                onChanged: (v) {
-                  if (v != null) Session.setTheme(v);
-                },
-                child: Column(
-                  children: [
-                    for (final option in [
-                      [ThemeMode.light, Icons.light_mode_outlined, 'Claro'],
-                      [ThemeMode.dark, Icons.dark_mode_outlined, 'Oscuro'],
-                      [ThemeMode.system, Icons.brightness_auto_outlined, 'Sistema'],
-                    ])
-                      RadioListTile<ThemeMode>(
-                        contentPadding: EdgeInsets.zero,
-                        value: option[0] as ThemeMode,
-                        title: Row(
-                          children: [
-                            Icon(option[1] as IconData,
-                                size: 20, color: scheme.onSurfaceVariant),
-                            const SizedBox(width: 10),
-                            Text(option[2] as String),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.palette_outlined, size: 19, color: AppColors.brand),
+                      const SizedBox(width: 8),
+                      const Text('Apariencia',
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<ThemeMode>(
+                      segments: const [
+                        ButtonSegment(value: ThemeMode.light, label: Text('Claro'), icon: Icon(Icons.light_mode_outlined, size: 17)),
+                        ButtonSegment(value: ThemeMode.dark, label: Text('Oscuro'), icon: Icon(Icons.dark_mode_outlined, size: 17)),
+                        ButtonSegment(value: ThemeMode.system, label: Text('Sistema'), icon: Icon(Icons.brightness_auto_outlined, size: 17)),
+                      ],
+                      selected: {mode},
+                      onSelectionChanged: (v) {
+                        if (v.isNotEmpty) Session.setTheme(v.first);
+                      },
+                    ),
+                  ),
+                ],
               ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        const SectionHeader(title: 'Seguridad'),
+        const SizedBox(height: 10),
+        StaggeredReveal(
+          index: 2,
+          child: AppCard(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.key_outlined, color: AppColors.brand),
+              title: const Text('Cambiar contraseña',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: const Text('Actualiza el acceso a tu cuenta'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _changePassword(context),
             ),
           ),
         ),
         if (Session.role == 'admin') ...[
           const SizedBox(height: 20),
-          const SectionHeader(title: 'Centro de Llaves IA'),
+          const SectionHeader(title: 'Inteligencia artificial'),
           const SizedBox(height: 10),
           StaggeredReveal(
-            index: 2,
+            index: 3,
             child: AppCard(
               padding: EdgeInsets.zero,
               child: ListTile(
                 leading: const Icon(Icons.vpn_key_outlined, color: AppColors.brand),
-                title: const Text('Administrar llaves de IA'),
-                subtitle: const Text('Ver guardadas/faltantes · Gemini, OpenAI, Groq, Cohere'),
+                title: const Text('Llaves de IA',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text('Gemini · OpenAI · Groq · Cohere'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => _configureAI(context),
               ),
@@ -153,51 +272,62 @@ class ProfilePage extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 20),
-        const SectionHeader(title: 'Cuenta y actualizaciones'),
+        const SectionHeader(title: 'Licencia'),
         const SizedBox(height: 10),
-        StaggeredReveal(
-          index: 3,
-          child: AppCard(
-            padding: EdgeInsets.zero,
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.rocket_launch_outlined, color: AppColors.brand),
-                  title: const Text('Buscar actualizaciones (GitHub)'),
-                  subtitle: const Text('Leija05/Muebleria · Versión v2.0.0'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => showUpdateCenterSheet(context),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.key_outlined),
-                  title: const Text('Cambiar contraseña'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _changePassword(context),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.wifi_tethering_outlined),
-                  title: const Text('Probar conexión'),
-                  subtitle: Text(apiUrl,
-                      style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _testConnection(context),
-                ),
-                if (Session.role == 'admin') ...[
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(Icons.dataset_outlined),
-                    title: const Text('Cargar datos de demostración'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _seedDemo(context),
+        FutureBuilder<LicenseState>(
+          future: LicenseService.fetchStatus(),
+          builder: (context, snap) {
+            final status = snap.data;
+            if (status == null) {
+              return const AppCard(
+                child: Text('No se pudo consultar el estado de la licencia.'),
+              );
+            }
+            final expiring = status.showWarning || status.needsActivation;
+            return AppCard(
+              child: Row(
+                children: [
+                  Icon(
+                    expiring ? Icons.autorenew_rounded : Icons.verified_outlined,
+                    color: expiring ? AppColors.warning : AppColors.success,
+                    size: 22,
                   ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          status.needsActivation
+                              ? 'Licencia por activar'
+                              : expiring
+                                  ? 'Licencia por vencer'
+                                  : 'Licencia activa',
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          status.expiresAt != null && status.expiresAt!.isNotEmpty
+                              ? 'Vence: ${status.expiresAt}'
+                              : 'Sin fecha de vencimiento registrada',
+                          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (expiring)
+                    FilledButton(
+                      onPressed: () => showRenewalSheet(context, status),
+                      style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 14)),
+                      child: const Text('Renovar'),
+                    ),
                 ],
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 24),
         OutlinedButton.icon(
           onPressed: () => _logout(context),
           icon: const Icon(Icons.logout_outlined),
@@ -206,12 +336,6 @@ class ProfilePage extends StatelessWidget {
               foregroundColor: AppColors.error,
               side: const BorderSide(color: AppColors.error),
               padding: const EdgeInsets.symmetric(vertical: 14)),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'Nova Furniture · Gestión móvil v2.0',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
         ),
       ],
     );

@@ -9,6 +9,15 @@ export const LICENSE_MAX_USES = 2;
 export const LICENSE_SLOTS = ['web', 'mobile'] as const;
 export type LicenseSlot = (typeof LICENSE_SLOTS)[number];
 
+export interface LicensePlanInfo {
+  id: string;
+  name: string;
+  months: number;
+  price: number;
+  includes: string;
+  detail: string;
+}
+
 export const LICENSE_PLANS = [
   { id: 'mes', name: 'Primer mes', months: 1, price: 11797, includes: 'Implementación y 1 renta', detail: 'Arranque inmediato' },
   { id: 'trimestre', name: 'Primer trimestre', months: 3, price: 10591, includes: 'Implementación y 3 rentas', detail: '2 meses con $2,000 de descuento' },

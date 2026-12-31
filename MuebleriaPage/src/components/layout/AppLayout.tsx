@@ -31,7 +31,7 @@ export function AppLayout() {
         />
 
         <main className="mx-auto w-full max-w-[1680px] flex-1 px-4 py-5 sm:px-6 sm:py-7 xl:px-10">
-          <Breadcrumb items={breadcrumbs} className="mb-5 md:hidden" />
+          <Breadcrumb items={breadcrumbs} className="mb-5 md:hidden print-hidden" />
           <Outlet />
         </main>
 

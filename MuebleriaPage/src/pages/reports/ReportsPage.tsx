@@ -29,7 +29,15 @@ export function ReportsPage() {
     downloadCsv(
       `reporte-productos-${new Date().toISOString().slice(0, 10)}.csv`,
       ['SKU', 'Producto', 'Unidades vendidas', 'Ingresos'],
-      data.top_products.map((p) => [p.sku, p.name, p.qty, p.revenue])
+      data.top_products.map((p) => [p.sku, p.name, p.qty, p.revenue]),
+      {
+        title: 'Top productos más vendidos',
+        subtitle: 'Ranking de ingresos por mueble',
+        summary: [
+          `TOTAL DE UNIDADES: ${data.top_products.reduce((s, p) => s + Number(p.qty || 0), 0)}`,
+          `INGRESOS ACUMULADOS: ${mxn(data.top_products.reduce((s, p) => s + Number(p.revenue || 0), 0))}`,
+        ],
+      },
     );
   };
 

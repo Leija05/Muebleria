@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../ai.dart';
@@ -68,12 +69,21 @@ class _AI3DViewerState extends State<AI3DViewer> {
                 ),
               )
             else
-              GestureDetector(
-                onPanUpdate: (d) {
-                  setState(() {
-                    _yaw += d.delta.dx * 0.01;
-                    _pitch = (_pitch + d.delta.dy * 0.007).clamp(0.05, 1.32);
-                  });
+              RawGestureDetector(
+                behavior: HitTestBehavior.opaque,
+                gestures: <Type, GestureRecognizerFactory<_RotateGestureRecognizer>>{
+                  _RotateGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<_RotateGestureRecognizer>(
+                    () => _RotateGestureRecognizer(),
+                    (recognizer) {
+                      recognizer.onUpdate = (details) {
+                        setState(() {
+                          _yaw += details.delta.dx * 0.011;
+                          _pitch = (_pitch + details.delta.dy * 0.008).clamp(0.05, 1.32);
+                        });
+                      };
+                    },
+                  ),
                 },
                 child: CustomPaint(
                   size: Size.infinite,
@@ -83,6 +93,32 @@ class _AI3DViewerState extends State<AI3DViewer> {
                     pitch: _pitch,
                     zoom: _zoom,
                     dark: scheme.brightness == Brightness.dark,
+                  ),
+                ),
+              ),
+            if (hasModel)
+              Positioned(
+                top: 10,
+                right: 10,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: scheme.surface.withValues(alpha: .9),
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(color: scheme.outlineVariant.withValues(alpha: .6)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.pan_tool_alt_outlined,
+                          size: 13, color: scheme.onSurfaceVariant),
+                      const SizedBox(width: 5),
+                      Text('Pulsa y arrastra para rotar',
+                          style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSurfaceVariant)),
+                    ],
                   ),
                 ),
               ),
@@ -168,6 +204,13 @@ class _AI3DViewerState extends State<AI3DViewer> {
         ),
       ),
     );
+  }
+}
+
+class _RotateGestureRecognizer extends PanGestureRecognizer {
+  @override
+  void rejectGesture(int pointer) {
+    acceptGesture(pointer);
   }
 }
 

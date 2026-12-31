@@ -472,10 +472,41 @@
 
 @page {
   size: letter portrait;
-  margin: 10mm;
+  margin: 0;
 }
 
 @media print {
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    width: 100% !important;
+  }
+
+  .nova-print-root {
+    padding: 8mm 10mm !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    border: 0 !important;
+  }
+
+  .nova-print-root * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .nova-print-sheet,
+  .nova-print-block,
+  .nova-print-root section,
+  .nova-print-root tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
   .nova-print-sheet {
     font-size: 10pt;
     line-height: 1.25;

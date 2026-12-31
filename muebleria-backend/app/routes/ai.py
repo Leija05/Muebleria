@@ -992,8 +992,44 @@ Responde en español, de forma clara, breve y accionable (máximo 180 palabras),
 Datos actuales (JSON):
 {json.dumps(ctx, ensure_ascii=False)}
 Pregunta del usuario: {q}"""
-    res = call_ai(prompt=prompt, want_json=False)
-    return {"answer": res["result"], "provider": res["provider"], "context": ctx}
+    from .ai_actions import _local_intent, plan_assistant_action, sign_action
+
+    action_words = (
+        "agrega", "agregar", "crea", "crear", "alta", "nuevo", "nueva", "registra", "registrar",
+        "modifica", "modificar", "actualiza", "actualizar", "cambia", "cambiar", "ajusta", "ajustar",
+        "crédito", "credito", "stock", "inventario", "gasto",
+    )
+    if any(w in q.lower() for w in action_words):
+        try:
+            plan = plan_assistant_action(q, ctx, user)
+            if plan:
+                return {
+                    "answer": plan["answer"],
+                    "pending_action": plan["pending_action"],
+                    "provider": "ai-actions",
+                    "context": ctx,
+                }
+        except Exception as exc:
+            print(f"[IA] No se pudo planificar la acción: {exc}")
+            local = _local_intent(q)
+            if local:
+                local["action_token"] = sign_action(local, user)
+                return {
+                    "answer": local["confirm_message"],
+                    "pending_action": local,
+                    "provider": "local",
+                    "context": ctx,
+                }
+    try:
+        res = call_ai(prompt=prompt, want_json=False)
+        return {"answer": res["result"], "provider": res["provider"], "context": ctx}
+    except Exception as exc:
+        return {
+            "answer": "No pude consultar la IA en este momento. Revisa la conexión o las llaves de IA en Configuración.",
+            "provider": "sin_conexión",
+            "error": str(exc),
+            "context": ctx,
+        }
 
 
 @router.post("/ai/describe-product")

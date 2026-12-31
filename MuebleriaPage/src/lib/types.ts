@@ -1,4 +1,5 @@
 import type { Frequency, PaymentMethod, Role } from '@lib/utils/constants';
+import type { LicensePlanInfo } from '@lib/licenses';
 
 export type FurnitureCategory = 'sala' | 'comedor' | 'recamara' | 'oficina' | 'almacenamiento' | 'otro';
 export type FurnitureShape3D = 'sofa' | 'mesa' | 'cama' | 'escritorio' | 'estante' | 'silla' | 'ropero' | 'caja';
@@ -327,6 +328,8 @@ export interface DeliveryRouteStop {
   travel_min: number;
   cumulative_min: number;
   priority: number;
+  location_source?: string | null;
+  geocoded?: boolean;
 }
 
 export interface DeliveryRouteTrip {
@@ -345,6 +348,8 @@ export interface DeliveryRoutesResponse {
   total_stops: number;
   total_distance_km: number;
   total_minutes: number;
+  distance_source?: 'vial_real' | 'estimada';
+  geocoded_count?: number;
   priorities: DeliveryRouteStop[];
   trips: DeliveryRouteTrip[];
   unlocated: DeliveryRouteStop[];
@@ -618,6 +623,7 @@ export interface LicenseStatusResponse {
   uses?: number | null;
   max_uses?: number | null;
   customer?: string | null;
+  plans?: LicensePlanInfo[];
 }
 
 export interface ReportsResponse {

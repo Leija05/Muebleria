@@ -12,6 +12,7 @@ import {
   useCreateProduct,
   useProducts,
 } from '@hooks/useApi';
+import { api } from '@lib/api';
 import type { FurnitureSpec3D, ProductRecord } from '@lib/types';
 import {
   Camera, Sparkles, Upload, Wand2, Bot, Copy, Send, Box, LayoutGrid, X,
@@ -32,9 +33,20 @@ async function compressImage(file: File): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.78);
 }
 
+interface PendingAction {
+  type: string;
+  label: string;
+  summary: string;
+  confirm_message: string;
+  action_token: string;
+  payload: Record<string, unknown>;
+}
+
 interface ChatMessage {
   role: 'user' | 'ai';
   text: string;
+  pendingAction?: PendingAction;
+  confirmed?: boolean;
 }
 
 export function AIStudioPage() {
@@ -205,20 +217,53 @@ export function AIStudioPage() {
     }
   };
 
+  const [confirmingAction, setConfirmingAction] = useState(false);
+
   const ask = async (text?: string) => {
     const q = (text ?? question).trim();
-    if (!q) return;
+    if (!q || assistant.isPending) return;
     setMessages((prev) => [...prev, { role: 'user', text: q }]);
     setQuestion('');
     try {
       const res = await assistant.mutateAsync({ question: q });
-      setMessages((prev) => [...prev, { role: 'ai', text: res.answer }]);
+      setMessages((prev) => [...prev, {
+        role: 'ai',
+        text: res.answer,
+        pendingAction: res.pending_action,
+      }]);
     } catch (err) {
       setMessages((prev) => [...prev, {
         role: 'ai',
         text: err instanceof Error ? err.message : 'No se pudo consultar al asistente',
       }]);
     }
+  };
+
+  const confirmAction = async (token: string) => {
+    if (confirmingAction) return;
+    setConfirmingAction(true);
+    try {
+      const res = await api.post<{ ok: boolean; message: string }>('/ai/assistant/confirm', {
+        confirmed: true,
+        action_token: token,
+      });
+      setMessages((prev) => [
+        ...prev.map((m) => (m.pendingAction?.action_token === token ? { ...m, pendingAction: undefined } : m)),
+        { role: 'ai', text: res.message, confirmed: true },
+      ]);
+      toastHelpers.success(res.message);
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo aplicar el cambio');
+    } finally {
+      setConfirmingAction(false);
+    }
+  };
+
+  const cancelAction = (token: string) => {
+    setMessages((prev) => [
+      ...prev.map((m) => (m.pendingAction?.action_token === token ? { ...m, pendingAction: undefined } : m)),
+      { role: 'ai', text: 'Acción cancelada. No se realizó ningún cambio.' },
+    ]);
   };
 
   const handleDescribe = async (product?: ProductRecord) => {
@@ -472,19 +517,66 @@ export function AIStudioPage() {
           <Card>
             <CardHeader
               title="Asistente de negocio"
-              description="Consultas en lenguaje natural sobre datos reales: ventas, cobranza, inventario y entregas"
+              description="Consultas y cambios en datos reales, siempre con confirmación previa"
               action={<Bot className="h-5 w-5 text-primary-700" />}
             />
             <CardContent className="space-y-4">
-              <div className="h-[360px] space-y-3 overflow-y-auto rounded-xl bg-neutral-50 p-4 dark:bg-neutral-900/70">
+              <div className="h-[390px] space-y-3 overflow-x-hidden overflow-y-auto rounded-xl bg-neutral-50 p-4 dark:bg-neutral-900/70">
                 {messages.map((m, i) => (
-                  <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                    <div className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm ${
+                  <div key={i} className={`flex min-w-0 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                    <div className={`min-w-0 max-w-[85%] space-y-3 break-words [overflow-wrap:anywhere] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm ${
                       m.role === 'user'
                         ? 'bg-primary-700 text-white'
-                        : 'bg-white text-neutral-800 shadow-xs dark:bg-neutral-800 dark:text-neutral-100'
+                        : m.confirmed
+                          ? 'border border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-100'
+                          : 'bg-white text-neutral-800 shadow-xs dark:bg-neutral-800 dark:text-neutral-100'
                     }`}>
-                      {m.text}
+                      <div className="flex items-start gap-2">
+                        {m.role === 'ai' && (
+                          <span className={`mt-0.5 shrink-0 inline-flex h-5 w-5 items-center justify-center rounded-md ${m.confirmed ? 'bg-emerald-600 text-white' : 'bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300'}`}>
+                            {m.confirmed ? <CheckCircle2 className="h-3 w-3" /> : <Sparkles className="h-3 w-3" />}
+                          </span>
+                        )}
+                        <span className="min-w-0 flex-1">{m.text}</span>
+                      </div>
+                      {m.pendingAction && (
+                        <div className="min-w-0 rounded-xl border border-amber-300/80 bg-amber-50/80 p-3 text-neutral-800 dark:border-amber-700 dark:bg-amber-950/30 dark:text-neutral-100">
+                          <p className="text-xs font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                            Confirmación requerida · {m.pendingAction.label}
+                          </p>
+                          <dl className="mt-2 space-y-1 text-xs">
+                            {Object.entries(m.pendingAction.payload).map(([key, value]) => (
+                              <div key={key} className="flex gap-2">
+                                <dt className="w-28 shrink-0 capitalize text-neutral-500">{key.replace(/_/g, ' ')}</dt>
+                                <dd className="min-w-0 flex-1 break-words font-semibold">{String(value)}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                          <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-300">
+                            {m.pendingAction.confirm_message}
+                          </p>
+                          <div className="mt-3 flex flex-wrap justify-end gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              disabled={confirmingAction}
+                              onClick={() => cancelAction(m.pendingAction!.action_token)}
+                            >
+                              No aplicar
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              loading={confirmingAction}
+                              leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                              onClick={() => void confirmAction(m.pendingAction!.action_token)}
+                            >
+                              Confirmar cambio
+                            </Button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -500,26 +592,27 @@ export function AIStudioPage() {
                   '¿Qué productos tienen stock bajo?',
                   '¿Cuál es el total por cobrar?',
                   '¿Cuántas entregas hay pendientes?',
+                  'Agrega un cliente nuevo con nombre Ana López, teléfono 8671234567, dirección Calle 5 #12, crédito 5000',
                 ].map((q) => (
                   <button
                     key={q}
                     type="button"
                     onClick={() => void ask(q)}
-                    className="rounded-full border border-primary-200 px-3 py-1 text-xs font-medium text-primary-800 hover:bg-primary-50 dark:border-primary-800 dark:text-primary-200 dark:hover:bg-primary-950/50"
+                    className="max-w-full truncate rounded-full border border-primary-200 px-3 py-1 text-xs font-medium text-primary-800 hover:bg-primary-50 dark:border-primary-800 dark:text-primary-200 dark:hover:bg-primary-950/50"
                   >
                     {q}
                   </button>
                 ))}
               </div>
               <form
-                className="flex gap-2"
+                className="flex min-w-0 gap-2"
                 onSubmit={(e) => { e.preventDefault(); void ask(); }}
               >
                 <input
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
-                  placeholder="Pregunta algo sobre tu mueblería..."
-                  className="flex-1 rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+                  placeholder="Pregunta o pide un cambio (ej. agregar un cliente)..."
+                  className="min-w-0 flex-1 rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-sm dark:border-neutral-700 dark:bg-neutral-900"
                 />
                 <Button type="submit" loading={assistant.isPending} leftIcon={<Send className="h-4 w-4" />}>
                   Enviar
@@ -572,7 +665,7 @@ export function AIStudioPage() {
                       </ul>
                     )}
                   </div>
-                  <div className="rounded-xl bg-emerald-50 p-4 text-sm whitespace-pre-wrap text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-100">
+                  <div className="min-w-0 break-words [overflow-wrap:anywhere] rounded-xl bg-emerald-50 p-4 text-sm whitespace-pre-wrap text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-100">
                     <div className="mb-2 text-xs font-bold uppercase tracking-wide">Mensaje WhatsApp</div>
                     {contentResult.whatsapp}
                   </div>

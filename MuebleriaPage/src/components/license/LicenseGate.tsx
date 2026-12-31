@@ -11,6 +11,7 @@ import {
 } from '@lib/licenses';
 import type { LicenseStatusResponse } from '@lib/types';
 import { AlertTriangle, Check, Copy, KeyRound, RefreshCw } from 'lucide-react';
+import { RenewalModal } from './RenewalModal';
 
 interface CachedLicense {
   activated: boolean;
@@ -62,6 +63,7 @@ export function LicenseGate({ children, slot = 'web' }: LicenseGateProps) {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [celebration, setCelebration] = useState<string | null>(null);
+  const [renewalOpen, setRenewalOpen] = useState(false);
   const [cached, setCached] = useState<CachedLicense | null>(() => readCache(slot));
 
   const serverStatus = deviceQuery.data;
@@ -153,14 +155,16 @@ export function LicenseGate({ children, slot = 'web' }: LicenseGateProps) {
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>{status.warning_message ?? 'Tu licencia está por vencer.'}</span>
             </div>
-            <a
-              href={`mailto:${status.contact.email}?subject=${encodeURIComponent('Renovación de licencia')}&body=${encodeURIComponent(buildLicenseRequestMessage(status.device_code, status.plan ?? undefined))}`}
-              className="font-semibold underline"
+            <button
+              type="button"
+              onClick={() => setRenewalOpen(true)}
+              className="rounded-lg bg-[#b4532a] px-4 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-[#933e23]"
             >
               Renovar
-            </a>
+            </button>
           </div>
         )}
+        <RenewalModal open={renewalOpen} onClose={() => setRenewalOpen(false)} status={status} />
         {children}
       </>
     );

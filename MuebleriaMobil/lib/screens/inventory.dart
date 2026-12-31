@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../design_system.dart';
 import '../models.dart';
+import '../widgets/nova_dialog.dart';
 
 class InventoryPage extends StatefulWidget {
   const InventoryPage({super.key});
@@ -979,52 +980,58 @@ class _ProductDetailSheetState extends State<ProductDetailSheet> {
     final qtyCtrl = TextEditingController();
     final reasonCtrl = TextEditingController();
     try {
-      final ok = await showDialog<bool>(
+      final ok = await showNovaDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text('Ajustar stock · ${widget.product.sku}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: qtyCtrl,
-                keyboardType: const TextInputType.numberWithOptions(signed: true),
-                decoration: fieldDecoration(
-                    'Cantidad (+ para entrar, - para salir)',
-                    hint: 'Ej. 5 o -2'),
-                autofocus: true,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: reasonCtrl,
-                decoration: fieldDecoration('Motivo', hint: 'Ej. Inventario físico'),
-              ),
-            ],
+        title: 'Ajustar stock',
+        subtitle: '${widget.product.name} · SKU ${widget.product.sku} · Stock actual: ${widget.product.stock}',
+        icon: Icons.tune_rounded,
+        tone: NovaDialogTone.brand,
+        children: [
+          NovaDialogField(
+            controller: qtyCtrl,
+            label: 'Cantidad (+ entra, - sale)',
+            hint: 'Ej. 5 o -2',
+            icon: Icons.numbers_rounded,
+            keyboardType: const TextInputType.numberWithOptions(signed: true),
+            autofocus: true,
           ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancelar')),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Aplicar'),
-            ),
-          ],
-        ),
+          const SizedBox(height: 12),
+          NovaDialogField(
+            controller: reasonCtrl,
+            label: 'Motivo del ajuste',
+            hint: 'Ej. Inventario físico, merma, corrección',
+            icon: Icons.edit_note_rounded,
+            maxLines: 2,
+          ),
+        ],
+        actionsBuilder: (ctx) => [
+          NovaDialogAction(label: 'Cancelar', onPressed: () => Navigator.pop(ctx, false)),
+          NovaDialogAction(
+            label: 'Aplicar ajuste',
+            icon: Icons.check_rounded,
+            filled: true,
+            onPressed: () {
+              final qty = int.tryParse(qtyCtrl.text.trim());
+              if (qty == null || qty == 0) {
+                toast(ctx, 'Ingresa una cantidad válida distinta de cero', error: true);
+                return;
+              }
+              if (reasonCtrl.text.trim().isEmpty) {
+                toast(ctx, 'Indica el motivo del ajuste', error: true);
+                return;
+              }
+              Navigator.pop(ctx, true);
+            },
+          ),
+        ],
       );
       if (ok != true || !mounted) return;
       final qty = int.tryParse(qtyCtrl.text.trim());
-      if (qty == null || qty == 0) {
-        toast(context, 'Ingresa una cantidad válida distinta de cero', error: true);
-        return;
-      }
-      if (reasonCtrl.text.trim().isEmpty) {
-        toast(context, 'Indica el motivo del ajuste', error: true);
-        return;
-      }
+      final reason = reasonCtrl.text.trim();
+      if (qty == null || qty == 0 || reason.isEmpty) return;
       await Api.post('/products/${widget.product.id}/adjust', {
         'qty': qty,
-        'reason': reasonCtrl.text.trim(),
+        'reason': reason,
       });
       if (mounted) {
         toast(context, 'Stock actualizado');

@@ -45,11 +45,29 @@ export function LoginPage() {
             background: 'radial-gradient(circle at 20% 20%, #b4532a 0%, transparent 55%), radial-gradient(circle at 85% 80%, #e96034 0%, transparent 50%)',
           }}
         />
-        <div className="relative z-10 flex items-center gap-3">
-          <BrandLogo size="xl" animated tone="light" />
-          <div>
-            <p className="font-bold text-lg tracking-tight">{BUSINESS.name}</p>
-            <p className="text-xs text-neutral-400">Plataforma integral de mueblería</p>
+        <div className="relative z-10 flex flex-wrap items-center gap-x-5 gap-y-2">
+          {/* Logo bajado + resplandor */}
+          <div className="relative shrink-0 translate-y-3">
+            <div className="pointer-events-none absolute -inset-4 rounded-full bg-orange-500/15 blur-xl" />
+            <BrandLogo
+              size="xl"
+              animated
+              tone="light"
+              className="relative h-14 w-auto sm:h-16"
+            />
+          </div>
+
+          {/* Separador vertical */}
+          <span className="hidden h-10 w-px bg-white/15 sm:inline-block" />
+
+          {/* Textos */}
+          <div className="flex flex-col justify-center leading-tight">
+            <span className="text-sm font-medium text-neutral-200 whitespace-nowrap">
+              Plataforma integral de mueblería
+            </span>
+            <span className="mt-1 text-[10px] font-medium uppercase tracking-[0.18em] text-neutral-400">
+              Gestión · Crédito · Entregas
+            </span>
           </div>
         </div>
 

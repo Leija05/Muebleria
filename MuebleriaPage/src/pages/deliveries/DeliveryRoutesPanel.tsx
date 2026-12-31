@@ -105,7 +105,7 @@ export function DeliveryRoutesPanel({ date, canOperate, deliveries, onOpenCheckl
                 Optimización de rutas y prioridades
               </h2>
               <p className="text-xs text-neutral-500 mt-0.5">
-                Distancias calculadas desde la sucursal · orden por cercanía y tiempo estimado de recorrido
+                Direcciones investigadas y distancias viales reales · ruta óptima calculada desde la sucursal
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -164,6 +164,12 @@ export function DeliveryRoutesPanel({ date, canOperate, deliveries, onOpenCheckl
               <Compass className="h-4 w-4 text-primary-700 shrink-0" />
               <span>Origen: <strong className="text-neutral-800 dark:text-neutral-200">{routes.branch.address ?? 'Sucursal Nova Furniture'}</strong></span>
               <span className="font-mono">({routes.branch.lat}, {routes.branch.lng})</span>
+              <Badge variant={routes.distance_source === 'vial_real' ? 'success' : 'info'} size="sm">
+                {routes.distance_source === 'vial_real' ? 'Distancia vial real' : 'Distancia estimada'}
+              </Badge>
+              {(routes.geocoded_count ?? 0) > 0 && (
+                <Badge variant="info" size="sm">{routes.geocoded_count} direcciones investigadas</Badge>
+              )}
               <span className="ml-auto">Prioridad #1 = entrega más cercana a la sucursal</span>
             </div>
           )}
@@ -254,6 +260,9 @@ export function DeliveryRoutesPanel({ date, canOperate, deliveries, onOpenCheckl
                         </div>
                         <p className="text-xs text-neutral-600 dark:text-neutral-400">{stop.detail}</p>
                         <div className="flex flex-wrap items-center gap-3 text-[11px] text-neutral-500 tabular-nums">
+                          {stop.geocoded && (
+                            <Badge variant="info" size="sm" dot>Ubicación investigada</Badge>
+                          )}
                           <span className="inline-flex items-center gap-1"><Navigation className="h-3 w-3" /> {stop.distance_from_branch_km} km desde sucursal</span>
                           <span>+{stop.distance_from_prev_km} km desde parada anterior</span>
                           <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" /> +{formatMinutes(stop.travel_min)} · acumulado {formatMinutes(stop.cumulative_min)}</span>
@@ -338,7 +347,7 @@ export function DeliveryRoutesPanel({ date, canOperate, deliveries, onOpenCheckl
       )}
 
       {routes && routes.trips.length > 0 && (
-        <div className="hidden print:block bg-white p-8 text-black">
+        <div className="nova-print-root hidden print:block bg-white p-8 text-black">
           <div className="flex items-center justify-between gap-4 mb-4 border-b-2 border-neutral-900 pb-3">
             <div>
               <h1 className="text-xl font-bold">Hoja de rutas optimizadas</h1>

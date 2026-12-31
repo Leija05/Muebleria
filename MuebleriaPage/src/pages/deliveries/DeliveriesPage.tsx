@@ -22,6 +22,7 @@ import { DeliveryChecklistModal } from '@components/deliveries/DeliveryChecklist
 import { DeliveryRoutesPanel } from './DeliveryRoutesPanel';
 import { SuccessCelebration } from '@components/ui/SuccessCelebration';
 import { api } from '@lib/api';
+import { printCleanSheet } from '@lib/utils/print';
 
 const STATUS_BADGE: Record<string, { label: string; variant: 'success' | 'warning' | 'info' | 'error' | 'neutral' }> = {
   entregada: { label: 'Entregada', variant: 'success' },
@@ -56,6 +57,19 @@ export function DeliveriesPage() {
   const [failNotes, setFailNotes] = useState('');
   const [evidenceTarget, setEvidenceTarget] = useState<DeliveryRecord | null>(null);
   const [evidence, setEvidence] = useState<Record<string, unknown> | null>(null);
+  const evidenceStr = (key: string) => {
+    const val = evidence?.[key];
+    return typeof val === 'string' && val.trim() ? val : '';
+  };
+  const evidenceText = (val: unknown): string =>
+    typeof val === 'string' && val.trim() ? val : typeof val === 'number' ? String(val) : '';
+  const evidenceNum = (val: unknown): number =>
+    typeof val === 'number' && Number.isFinite(val) ? val : 0;
+  const evidencePhotos = Array.isArray(evidence?.delivery_photos)
+    ? (evidence.delivery_photos as unknown[]).filter((x): x is string => typeof x === 'string' && x.startsWith('data:image/'))
+    : evidenceStr('delivery_photo')
+      ? [evidenceStr('delivery_photo')]
+      : [];
 
   useEffect(() => {
     if (!evidenceTarget) {
@@ -312,7 +326,7 @@ export function DeliveriesPage() {
         title="Entregas y rutas"
         description="Seguimiento de reparto, confirmación de entrega e impresión de rutas"
         actions={
-          <Button type="button" variant="outline" leftIcon={<Printer className="h-4 w-4" />} onClick={() => window.print()} className="print-hidden">
+          <Button type="button" variant="outline" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()} className="print-hidden">
             Imprimir hoja de ruta
           </Button>
         }
@@ -497,25 +511,88 @@ export function DeliveriesPage() {
         isOpen={Boolean(evidenceTarget)}
         onClose={() => setEvidenceTarget(null)}
         title={`Evidencia · Entrega #${evidenceTarget?.id ?? ''}`}
-        size="md"
+        size="lg"
       >
         {!evidence ? (
           <p className="py-6 text-center text-sm text-neutral-500">Cargando evidencia…</p>
         ) : (
-          <div className="space-y-3 text-sm">
-            <p><strong>Confirmación:</strong> Entrega registrada</p>
-            <p><strong>Recibió:</strong> {typeof evidence.received_by === 'string' && evidence.received_by ? evidence.received_by : '—'}</p>
-            <p><strong>Fecha:</strong> {typeof evidence.delivered_at === 'string' && evidence.delivered_at ? day(evidence.delivered_at) : '—'}</p>
-            <p><strong>Repartidor:</strong> {typeof evidence.delivered_by_name === 'string' && evidence.delivered_by_name ? evidence.delivered_by_name : '—'}</p>
-            <p><strong>Firma:</strong> {typeof evidence.signature === 'string' ? 'Registrada' : 'No capturada'}</p>
-            {typeof evidence.signature === 'string' && <img src={evidence.signature} alt="Firma de quien recibió" className="max-h-56 w-full rounded-lg border border-neutral-200 bg-white object-contain" />}
-            {evidence.gps_coords && typeof evidence.gps_coords === 'object' ? <p><strong>GPS:</strong> {String((evidence.gps_coords as Record<string, unknown>).lat)}, {String((evidence.gps_coords as Record<string, unknown>).lng)}</p> : null}
-            {typeof evidence.notes === 'string' && evidence.notes.length > 0 && <p><strong>Nota:</strong> {evidence.notes}</p>}
+          <div className="space-y-4 text-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/50 p-3.5">
+              <p><strong>Recibió:</strong> {evidenceStr('received_by') || '—'}</p>
+              <p><strong>Parentesco:</strong> {evidenceStr('receiver_relationship') || '—'}</p>
+              <p><strong>Teléfono del receptor:</strong> {evidenceStr('receiver_phone') || '—'}</p>
+              <p><strong>Repartidor:</strong> {evidenceStr('delivered_by_name') || '—'}</p>
+              <p><strong>Fecha:</strong> {evidenceStr('delivered_at') ? day(evidenceStr('delivered_at')) : '—'}</p>
+              <p><strong>Condición:</strong> {evidence.condition_ok === false ? 'Reportó novedad' : 'Buen estado'}</p>
+            </div>
+
+            <div>
+              <p className="mb-2 text-xs font-bold uppercase tracking-wider text-neutral-500">
+                Fotografías del pedido ({evidencePhotos.length})
+              </p>
+              {evidencePhotos.length ? (
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {evidencePhotos.map((src, i) => (
+                    <img key={i} src={src} alt={`Foto de entrega ${i + 1}`} className="h-28 w-36 shrink-0 rounded-lg border border-neutral-200 object-cover" />
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-neutral-500">Sin fotografías adjuntas.</p>
+              )}
+            </div>
+
+            {evidenceStr('receiver_id_photo') && (
+              <div>
+                <p className="mb-2 text-xs font-bold uppercase tracking-wider text-neutral-500">Identificación del receptor</p>
+                <img src={evidenceStr('receiver_id_photo')} alt="Identificación del receptor" className="h-32 rounded-lg border border-neutral-200 bg-white object-contain" />
+              </div>
+            )}
+
+            <div>
+              <p className="mb-2 text-xs font-bold uppercase tracking-wider text-neutral-500">Firma de quien recibió</p>
+              {typeof evidence.signature === 'string' ? (
+                <img src={evidence.signature} alt="Firma de quien recibió" className="max-h-40 w-full rounded-lg border border-neutral-200 bg-white object-contain" />
+              ) : (
+                <p className="text-xs text-neutral-500">No capturada</p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              {evidence.gps_coords && typeof evidence.gps_coords === 'object' ? (
+                <p><strong>GPS:</strong> {String((evidence.gps_coords as Record<string, unknown>).lat)}, {String((evidence.gps_coords as Record<string, unknown>).lng)}</p>
+              ) : null}
+              {evidenceStr('gps_address') && <p><strong>Referencia:</strong> {evidenceStr('gps_address')}</p>}
+              {evidence.gps_accuracy != null && <p><strong>Precisión:</strong> ±{evidenceNum(evidence.gps_accuracy)} m</p>}
+              {evidence.paid_reported === true && (
+                <p><strong>Pago reportado:</strong> {mxn(evidenceNum(evidence.reported_amount))} · {evidenceStr('reported_method')}</p>
+              )}
+            </div>
+
+            {Array.isArray(evidence.checklist_items) && (evidence.checklist_items as Record<string, unknown>[]).length > 0 && (
+              <div className="rounded-lg border border-neutral-200 dark:border-neutral-700 p-3 text-xs">
+                <p className="mb-1.5 font-bold uppercase tracking-wider text-neutral-500">Checklist de piezas</p>
+                {(evidence.checklist_items as Record<string, unknown>[]).map((item, i) => (
+                  <div key={i} className="flex justify-between py-0.5">
+                    <span>{evidenceText(item.part_name) || evidenceText(item.product) || 'Pieza'}</span>
+                    <span className="font-semibold tabular-nums">{evidenceNum(item.qty_checked)} / {evidenceNum(item.qty_expected)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {evidenceStr('payment_proof_photo') && (
+              <div>
+                <p className="mb-2 text-xs font-bold uppercase tracking-wider text-neutral-500">Comprobante de pago</p>
+                <img src={evidenceStr('payment_proof_photo')} alt="Comprobante de pago" className="h-32 rounded-lg border border-neutral-200 bg-white object-contain" />
+              </div>
+            )}
+
+            {evidenceStr('notes') && <p><strong>Nota:</strong> {evidenceStr('notes')}</p>}
           </div>
         )}
         {evidence && typeof evidence.signature === 'string' && (
           <div className="mt-4 flex justify-end border-t border-neutral-200 pt-3 dark:border-neutral-800">
-            <Button type="button" leftIcon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>
+            <Button type="button" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()}>
               Imprimir comprobante firmado
             </Button>
           </div>
@@ -556,7 +633,7 @@ export function DeliveriesPage() {
       </Modal>
     </div>
     {evidenceTarget && evidence && (
-      <div className="hidden print:block bg-white p-8 text-black">
+      <div className="nova-print-root hidden print:block bg-white p-8 text-black">
         <header className="mb-6 flex items-center justify-between gap-4 border-b-2 border-[#b4532a] pb-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#b4532a]">Nova Furniture</p>
@@ -571,9 +648,12 @@ export function DeliveriesPage() {
           <section className="space-y-1 rounded-lg border border-neutral-300 p-4">
             <h2 className="mb-2 font-bold">Entrega confirmada</h2>
             <p><strong>Estado:</strong> Entregada</p>
-            <p><strong>Recibió:</strong> {typeof evidence.received_by === 'string' && evidence.received_by ? evidence.received_by : '—'}</p>
-            <p><strong>Repartidor:</strong> {typeof evidence.delivered_by_name === 'string' && evidence.delivered_by_name ? evidence.delivered_by_name : '—'}</p>
-            <p><strong>Fecha y hora:</strong> {typeof evidence.delivered_at === 'string' && evidence.delivered_at ? new Date(evidence.delivered_at).toLocaleString('es-MX') : '—'}</p>
+            <p><strong>Recibió:</strong> {evidenceStr('received_by') || '—'}</p>
+            {evidenceStr('receiver_relationship') && <p><strong>Parentesco:</strong> {evidenceStr('receiver_relationship')}</p>}
+            {evidenceStr('receiver_phone') && <p><strong>Teléfono receptor:</strong> {evidenceStr('receiver_phone')}</p>}
+            <p><strong>Repartidor:</strong> {evidenceStr('delivered_by_name') || '—'}</p>
+            <p><strong>Fecha y hora:</strong> {evidenceStr('delivered_at') ? new Date(evidenceStr('delivered_at')).toLocaleString('es-MX') : '—'}</p>
+            <p><strong>Condición:</strong> {evidence.condition_ok === false ? 'Reportó novedad' : 'Buen estado'}</p>
           </section>
           <section className="space-y-1 rounded-lg border border-neutral-300 p-4">
             <h2 className="mb-2 font-bold">Destino y artículos</h2>
@@ -582,18 +662,37 @@ export function DeliveriesPage() {
             <p><strong>Artículos:</strong> {evidenceTarget.detail}</p>
           </section>
         </div>
-        <section className="mt-5 rounded-lg border border-neutral-300 p-4">
-          <h2 className="font-bold">Firma de quien recibió</h2>
-          {typeof evidence.signature === 'string' ? (
-            <img src={evidence.signature} alt="Firma de quien recibió la entrega" className="mt-2 h-40 w-full object-contain object-left" />
-          ) : (
-            <p className="mt-3 text-sm">No se encontró una firma guardada para esta entrega.</p>
+        {evidencePhotos.length > 0 && (
+          <section className="mt-4 rounded-lg border border-neutral-300 p-4">
+            <h2 className="mb-2 font-bold">Fotografías de evidencia</h2>
+            <div className="grid grid-cols-3 gap-2">
+              {evidencePhotos.slice(0, 3).map((src, i) => (
+                <img key={i} src={src} alt={`Evidencia ${i + 1}`} className="h-28 w-full rounded border border-neutral-300 object-cover" />
+              ))}
+            </div>
+          </section>
+        )}
+        <div className="mt-4 grid grid-cols-2 gap-4">
+          <section className="rounded-lg border border-neutral-300 p-4">
+            <h2 className="font-bold">Firma de quien recibió</h2>
+            {typeof evidence.signature === 'string' ? (
+              <img src={evidence.signature} alt="Firma de quien recibió la entrega" className="mt-2 h-28 w-full object-contain object-left" />
+            ) : (
+              <p className="mt-3 text-sm">No se encontró una firma guardada para esta entrega.</p>
+            )}
+          </section>
+          {evidenceStr('receiver_id_photo') && (
+            <section className="rounded-lg border border-neutral-300 p-4">
+              <h2 className="font-bold">Identificación del receptor</h2>
+              <img src={evidenceStr('receiver_id_photo')} alt="Identificación" className="mt-2 h-28 w-full object-contain" />
+            </section>
           )}
-          <p className="mt-1 text-xs text-neutral-600">Firma capturada al confirmar la recepción de los artículos.</p>
-        </section>
+        </div>
         <div className="mt-4 grid grid-cols-2 gap-4 text-sm">
           <p><strong>GPS de confirmación:</strong> {evidence.gps_coords && typeof evidence.gps_coords === 'object' ? `${String((evidence.gps_coords as Record<string, unknown>).lat)}, ${String((evidence.gps_coords as Record<string, unknown>).lng)}` : 'No disponible'}</p>
-          <p><strong>Notas:</strong> {typeof evidence.notes === 'string' && evidence.notes.trim() ? evidence.notes : 'Sin notas'}</p>
+          <p><strong>Referencia GPS:</strong> {evidenceStr('gps_address') || 'No registrada'}</p>
+          <p><strong>Pago reportado:</strong> {evidence.paid_reported === true ? `${mxn(evidenceNum(evidence.reported_amount))} · ${evidenceStr('reported_method')}` : 'No se reportó pago'}</p>
+          <p><strong>Notas:</strong> {evidenceStr('notes') || 'Sin notas'}</p>
         </div>
         <footer className="mt-8 border-t border-neutral-300 pt-3 text-xs text-neutral-600">
           Documento generado desde el registro de entregas. Folio de evidencia: ENT-{evidenceTarget.id}.

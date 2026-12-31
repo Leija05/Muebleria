@@ -6,7 +6,9 @@ import 'package:image_picker/image_picker.dart';
 import '../ai.dart';
 import '../api.dart';
 import '../design_system.dart';
+import '../widgets/action_success.dart';
 import '../widgets/ai_3d_viewer.dart';
+import '../widgets/nova_dialog.dart';
 
 class AIStudioPage extends StatefulWidget {
   const AIStudioPage({super.key});
@@ -29,10 +31,15 @@ class _AIStudioPageState extends State<AIStudioPage>
   final _priceCredit = TextEditingController();
 
   final _question = TextEditingController();
-  final List<Map<String, String>> _messages = [
-    {'role': 'ai', 'text': '¡Hola! Pregúntame sobre ventas de hoy, cobros vencidos, stock bajo o entregas pendientes.'},
+  final List<_ChatMessage> _messages = [
+    _ChatMessage(
+      role: 'ai',
+      text: '¡Hola! Puedo consultar tus ventas y también ayudarte a registrar datos. Si me pides agregar un cliente o ajustar stock, primero te mostraré la confirmación antes de hacer cualquier cambio.',
+    ),
   ];
   bool _asking = false;
+  Map<String, dynamic>? _pendingAction;
+  bool _confirming = false;
 
   @override
   void initState() {
@@ -217,21 +224,21 @@ class _AIStudioPageState extends State<AIStudioPage>
             controller: ctrl,
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
             children: [
-              Text(res.title,
+              _SafeText(_safeWrap(res.title),
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
               const SizedBox(height: 12),
-              Text(res.description),
+              _SafeText(_safeWrap(res.description)),
               if (res.features.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 ...res.features.map((f) => Padding(
                       padding: const EdgeInsets.only(bottom: 4),
-                      child: Text('• $f'),
+                      child: _SafeText(_safeWrap('• $f')),
                     )),
               ],
               const SizedBox(height: 16),
               AppCard(
                 backgroundColor: const Color(0xFFE7F5EC),
-                child: Text(res.whatsapp,
+                child: _SafeText(_safeWrap(res.whatsapp),
                     style: const TextStyle(fontSize: 13, height: 1.5)),
               ),
             ],
@@ -245,24 +252,70 @@ class _AIStudioPageState extends State<AIStudioPage>
 
   Future<void> _ask([String? text]) async {
     final q = (text ?? _question.text).trim();
-    if (q.isEmpty) return;
+    if (q.isEmpty || _asking) return;
     setState(() {
-      _messages.add({'role': 'user', 'text': q});
+      _messages.add(_ChatMessage(role: 'user', text: q));
       _question.clear();
       _asking = true;
     });
     try {
-      final answer = await AIService.assistant(q);
-      if (mounted) {
-        setState(() => _messages.add({'role': 'ai', 'text': answer}));
-      }
+      final res = await AIService.assistantDetailed(q);
+      if (!mounted) return;
+      setState(() {
+        _messages.add(_ChatMessage(
+          role: 'ai',
+          text: '${res['answer'] ?? ''}',
+        ));
+        final action = res['pending_action'];
+        _pendingAction = action is Map<String, dynamic> ? action : null;
+      });
     } catch (e) {
       if (mounted) {
-        setState(() => _messages.add({'role': 'ai', 'text': cleanError(e)}));
+        setState(() => _messages.add(_ChatMessage(role: 'ai', text: cleanError(e))));
       }
     } finally {
       if (mounted) setState(() => _asking = false);
     }
+  }
+
+  Future<void> _confirmAction() async {
+    final action = _pendingAction;
+    if (action == null || _confirming) return;
+    final token = '${action['action_token'] ?? ''}';
+    if (token.isEmpty) return;
+    setState(() => _confirming = true);
+    try {
+      final res = await AIService.confirmAssistantAction(token);
+      if (!mounted) return;
+      final msg = '${res['message'] ?? 'Cambio aplicado correctamente.'}';
+      setState(() {
+        _pendingAction = null;
+        _messages.add(_ChatMessage(role: 'ai', text: msg, confirmed: true));
+      });
+      await showActionSuccess(
+        context,
+        title: '¡Cambio confirmado!',
+        detail: msg,
+        icon: Icons.verified_rounded,
+      );
+    } catch (e) {
+      if (mounted) {
+        toast(context, e, error: true);
+        setState(() => _messages.add(_ChatMessage(role: 'ai', text: cleanError(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _confirming = false);
+    }
+  }
+
+  void _cancelAction() {
+    setState(() {
+      _pendingAction = null;
+      _messages.add(const _ChatMessage(
+        role: 'ai',
+        text: 'Acción cancelada. No se realizó ningún cambio.',
+      ));
+    });
   }
 
   @override
@@ -489,7 +542,7 @@ class _AIStudioPageState extends State<AIStudioPage>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   StatusChip(
-                    label: '${_spec!.name} · ${(_spec!.confidence * 100).round()}% confianza',
+                    label: '${_spec!.name.length > 30 ? '${_spec!.name.substring(0, 30)}…' : _spec!.name} · ${(_spec!.confidence * 100).round()}% confianza',
                     color: AppColors.success,
                     icon: Icons.check_circle_outline,
                   ),
@@ -556,19 +609,19 @@ class _AIStudioPageState extends State<AIStudioPage>
                   const SizedBox(height: 14),
                   Row(
                     children: [
-                      Expanded(
+                      Flexible(
                         child: OutlinedButton.icon(
                           onPressed: _generateContent,
                           icon: const Icon(Icons.description_outlined, size: 18),
-                          label: const Text('WhatsApp'),
+                          label: const Text('WhatsApp', overflow: TextOverflow.ellipsis),
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Expanded(
+                      Flexible(
                         child: FilledButton.icon(
                           onPressed: _saveProduct,
                           icon: const Icon(Icons.save_outlined, size: 18),
-                          label: const Text('Guardar mueble'),
+                          label: const Text('Guardar mueble', overflow: TextOverflow.ellipsis),
                         ),
                       ),
                     ],
@@ -595,50 +648,116 @@ class _AIStudioPageState extends State<AIStudioPage>
 
   Widget _assistantTab() => Column(
         children: [
-          Expanded(
-            child: ListView(
-              primary: false,
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.brand.withValues(alpha: .09),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.brand.withValues(alpha: .22)),
+            ),
+            child: Row(
               children: [
-                ..._messages.map((m) => Align(
-                      alignment: m['role'] == 'user'
-                          ? Alignment.centerRight
-                          : Alignment.centerLeft,
-                      child: Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 10),
-                        constraints: BoxConstraints(
-                            maxWidth: MediaQuery.of(context).size.width * .82),
-                        decoration: BoxDecoration(
-                          color: m['role'] == 'user'
-                              ? Theme.of(context).colorScheme.primary
-                              : Theme.of(context).colorScheme.surface,
-                          borderRadius: BorderRadius.circular(16),
-                          border: m['role'] == 'user'
-                              ? null
-                              : Border.all(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .outlineVariant),
-                        ),
-                        child: Text(
-                          m['text'] ?? '',
-                          style: TextStyle(
-                              fontSize: 13,
-                              height: 1.45,
-                              color: m['role'] == 'user'
-                                  ? Colors.white
-                                  : Theme.of(context).colorScheme.onSurface),
-                        ),
-                      ),
-                    )),
-                if (_asking)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Center(child: CircularProgressIndicator()),
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: AppColors.brand,
+                    borderRadius: BorderRadius.circular(12),
                   ),
+                  child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 20),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Asistente de negocio',
+                          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+                      SizedBox(height: 2),
+                      Text('Consultas y cambios con confirmación previa',
+                          style: TextStyle(fontSize: 11.5, color: AppColors.brandDark)),
+                    ],
+                  ),
+                ),
+                StatusChip(
+                  label: 'Activo',
+                  color: AppColors.success,
+                  compact: true,
+                ),
               ],
+            ),
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) => ListView(
+                primary: false,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                children: [
+                  ..._messages.map((m) => Align(
+                        alignment:
+                            m.role == 'user' ? Alignment.centerRight : Alignment.centerLeft,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                              maxWidth: (constraints.maxWidth * .88).clamp(180.0, 620.0)),
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: m.role == 'user'
+                                  ? Theme.of(context).colorScheme.primary
+                                  : m.confirmed
+                                      ? AppColors.success.withValues(alpha: .12)
+                                      : Theme.of(context).colorScheme.surface,
+                              borderRadius: BorderRadius.circular(16),
+                              border: m.role == 'user'
+                                  ? null
+                                  : Border.all(
+                                      color: m.confirmed
+                                          ? AppColors.success.withValues(alpha: .35)
+                                          : Theme.of(context).colorScheme.outlineVariant),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (m.role == 'ai') ...[
+                                  Icon(
+                                    m.confirmed
+                                        ? Icons.verified_rounded
+                                        : Icons.auto_awesome_rounded,
+                                    size: 15,
+                                    color: m.confirmed ? AppColors.success : AppColors.brand,
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                Expanded(
+                                  child: _SafeText(
+                                    _safeWrap(m.text),
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      height: 1.45,
+                                      color: m.role == 'user'
+                                          ? Colors.white
+                                          : Theme.of(context).colorScheme.onSurface,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )),
+                  if (_pendingAction != null) _buildActionCard(context, _pendingAction!),
+                  if (_asking)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                ],
+              ),
             ),
           ),
           SingleChildScrollView(
@@ -651,11 +770,15 @@ class _AIStudioPageState extends State<AIStudioPage>
                   '¿Qué tiene stock bajo?',
                   '¿Cuánto hay por cobrar?',
                   '¿Entregas pendientes?',
+                  'Agregar cliente nuevo con nombre Ana López, teléfono 8671234567, dirección Calle 5 #12, crédito 5000',
                 ])
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ActionChip(
-                      label: Text(q, style: const TextStyle(fontSize: 11)),
+                      label: Text(q,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11)),
                       onPressed: () => _ask(q),
                     ),
                   ),
@@ -663,7 +786,8 @@ class _AIStudioPageState extends State<AIStudioPage>
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+                16, 8, 16, MediaQuery.viewInsetsOf(context).bottom + 14),
             child: Row(
               children: [
                 Expanded(
@@ -671,17 +795,134 @@ class _AIStudioPageState extends State<AIStudioPage>
                     controller: _question,
                     textInputAction: TextInputAction.send,
                     onSubmitted: (_) => _ask(),
-                    decoration: fieldDecoration('Pregunta a la IA...'),
+                    decoration: fieldDecoration('Pregunta o pide un cambio...'),
                   ),
                 ),
                 const SizedBox(width: 8),
                 IconButton.filled(
-                  onPressed: _asking ? null : () => _ask(),
-                  icon: const Icon(Icons.send),
+                  onPressed: _asking || _confirming ? null : () => _ask(),
+                  icon: const Icon(Icons.send_rounded),
                 ),
               ],
             ),
           ),
         ],
       );
+
+  Widget _buildActionCard(BuildContext context, Map<String, dynamic> action) {
+    final scheme = Theme.of(context).colorScheme;
+    final payload = Map<String, dynamic>.from(action['payload'] as Map? ?? {});
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.warning.withValues(alpha: .10),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.warning.withValues(alpha: .4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.rate_review_outlined,
+                  size: 19, color: AppColors.warning),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Confirma antes de aplicar · ${action['label'] ?? 'Cambio de datos'}',
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ...payload.entries.map((e) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: NovaDialogKeyValue(
+                  label: _actionLabel(e.key),
+                  value: '${e.value}',
+                ),
+              )),
+          const SizedBox(height: 10),
+          _SafeText(
+            _safeWrap('${action['confirm_message'] ?? '¿Confirmas este cambio?'}'),
+            style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant, height: 1.4),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              OutlinedButton(
+                onPressed: _confirming ? null : _cancelAction,
+                child: const Text('No aplicar'),
+              ),
+              FilledButton.icon(
+                onPressed: _confirming ? null : _confirmAction,
+                icon: _confirming
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.check_rounded, size: 17),
+                label: const Text('Confirmar cambio'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _actionLabel(String key) {
+    const labels = {
+      'name': 'Nombre',
+      'phone': 'Teléfono',
+      'address': 'Dirección',
+      'neighborhood': 'Colonia',
+      'city': 'Ciudad',
+      'credit_limit': 'Crédito',
+      'credit_approved': 'Crédito aprobado',
+      'id_checked': 'ID verificada',
+      'qty': 'Cantidad',
+      'reason': 'Motivo',
+      'concept': 'Concepto',
+      'amount': 'Monto',
+    };
+    return labels[key] ?? key;
+  }
+}
+
+String _safeWrap(String text) => text.replaceAllMapped(
+      RegExp(r'\S{36,}'),
+      (m) => m.group(0)!.replaceAll('', '\u200B'),
+    );
+
+class _SafeText extends StatelessWidget {
+  final String text;
+  final TextStyle? style;
+
+  const _SafeText(this.text, {this.style});
+
+  @override
+  Widget build(BuildContext context) => Text(
+        text,
+        style: style,
+        softWrap: true,
+        maxLines: null,
+      );
+}
+
+class _ChatMessage {
+  final String role;
+  final String text;
+  final bool confirmed;
+
+  const _ChatMessage({
+    required this.role,
+    required this.text,
+    this.confirmed = false,
+  });
 }

@@ -3,6 +3,7 @@ import { PrintPriceList, PrintPriceTag, PrintPriceTags } from '@components/print
 import { useProducts } from '@hooks/useApi';
 import { downloadCsv, mxn } from '@lib/utils/format';
 import { Download, Printer, Tag } from 'lucide-react';
+import { printCleanSheet } from '@lib/utils/print';
 
 export function PriceListPage() {
   const { data: products = [], isLoading } = useProducts();
@@ -27,7 +28,16 @@ export function PriceListPage() {
     downloadCsv(
       `lista-precios-${new Date().toISOString().slice(0, 10)}.csv`,
       ['Clave', 'Producto', 'Categoría', 'Precio contado'],
-      products.map((p) => [p.sku, p.name, p.category ?? '', p.price_cash])
+      products.map((p) => [p.sku, p.name, p.category ?? '', p.price_cash]),
+      {
+        title: 'Lista de precios',
+        subtitle: `${products.length} productos · Precios en MXN`,
+        summary: [
+          `PRODUCTOS LISTADOS: ${products.length}`,
+          `PRECIO MÍNIMO: ${mxn(Math.min(...products.map((p) => Number(p.price_cash || 0))))}`,
+          `PRECIO MÁXIMO: ${mxn(Math.max(...products.map((p) => Number(p.price_cash || 0))))}`,
+        ],
+      },
     );
   };
 
@@ -59,7 +69,7 @@ export function PriceListPage() {
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => printCleanSheet()}
             className="px-4 py-2 rounded-lg text-sm font-medium bg-[#b4532a] text-white inline-flex items-center gap-1.5"
           >
             <Printer className="h-4 w-4" /> Imprimir

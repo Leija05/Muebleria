@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useBitacora } from '@hooks/useApi';
 import { downloadCsv, mxn } from '@lib/utils/format';
 import { Download, Printer } from 'lucide-react';
+import { printCleanSheet } from '@lib/utils/print';
 
 export function BitacoraPage() {
   const [startDate, setStartDate] = useState('');
@@ -22,7 +23,17 @@ export function BitacoraPage() {
         r.egreso > 0 ? r.egreso : '',
         r.metodo_pago,
         r.saldo,
-      ])
+      ]),
+      {
+        title: 'Bitácora CONTNOVA-01',
+        subtitle: `${startDate || 'inicio'} al ${endDate || 'hoy'} · Saldo inicial ${mxn(initialBalance)}`,
+        summary: [
+          `MOVIMIENTOS: ${rows.length}`,
+          `INGRESOS: ${mxn(rows.reduce((s, r) => s + Number(r.ingreso || 0), 0))}`,
+          `EGRESOS: ${mxn(rows.reduce((s, r) => s + Number(r.egreso || 0), 0))}`,
+          `SALDO FINAL: ${mxn(rows.length ? rows[rows.length - 1]?.saldo ?? initialBalance : initialBalance)}`,
+        ],
+      },
     );
   };
 
@@ -66,7 +77,7 @@ export function BitacoraPage() {
         <div className="flex flex-wrap gap-2 mt-4">
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => printCleanSheet()}
             className="px-4 py-2 rounded-lg text-sm font-medium bg-[#b4532a] text-white inline-flex items-center gap-1.5"
           >
             <Printer className="h-4 w-4" /> Imprimir
@@ -82,7 +93,7 @@ export function BitacoraPage() {
         </div>
       </div>
 
-      <div className="nova-print-sheet bg-white text-neutral-900 p-4 sm:p-6 rounded-lg border border-neutral-200">
+      <div className="nova-print-root nova-print-sheet bg-white text-neutral-900 p-4 sm:p-6 rounded-lg border border-neutral-200">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-neutral-900 pb-3 mb-3">
           <div className="flex items-center gap-3">
             <div className="rounded-xl border-2 border-neutral-900 bg-white px-2.5 py-1 shadow-sm">

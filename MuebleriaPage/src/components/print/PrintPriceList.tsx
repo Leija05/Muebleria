@@ -23,7 +23,7 @@ export function PrintPriceList({ products, categoryFilter, updatedAt }: PrintPri
       : day(new Date());
 
   return (
-    <div className="nova-print-sheet bg-white text-neutral-900 p-6 sm:p-8">
+    <div className="nova-print-root nova-print-sheet bg-white text-neutral-900 p-6 sm:p-8">
       <div className="text-center border-b-2 border-neutral-900 pb-3 mb-4">
         <div className="mx-auto inline-block rounded-xl border-2 border-neutral-900 bg-white px-4 py-2 shadow-sm">
           <img src="/logo-nova.png" alt="Nova Furniture" className="h-28 w-auto object-contain" />
@@ -66,7 +66,7 @@ interface PrintPriceTagProps {
 
 export function PrintPriceTag({ product }: PrintPriceTagProps) {
   return (
-    <div className="nova-print-sheet nova-price-tag bg-white text-neutral-900 flex flex-col items-center justify-center text-center p-8">
+    <div className="nova-print-root nova-print-sheet nova-price-tag bg-white text-neutral-900 flex flex-col items-center justify-center text-center p-8">
       <div className="rounded-xl border-2 border-neutral-900 bg-white px-4 py-2 mb-6 shadow-sm">
         <img src="/logo-nova.png" alt="Nova Furniture" className="h-32 w-auto object-contain" />
       </div>
@@ -83,7 +83,7 @@ interface PrintPriceTagsProps {
 
 export function PrintPriceTags({ products }: PrintPriceTagsProps) {
   return (
-    <div className="nova-print-sheet bg-white text-neutral-900">
+    <div className="nova-print-root nova-print-sheet bg-white text-neutral-900">
       <div className="nova-price-tags-grid">
         {products.map((product) => (
           <div key={product.id} className="nova-price-tag-item flex flex-col items-center justify-center text-center border border-dashed border-neutral-400 rounded-lg px-3 py-2">

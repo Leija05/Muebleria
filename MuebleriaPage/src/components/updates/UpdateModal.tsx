@@ -33,6 +33,7 @@ declare global {
       checkUpdates: () => Promise<{ delegatedToWeb?: boolean; ok?: boolean; version?: string; repo?: string; error?: string }>;
       downloadUpdate: () => Promise<{ ok: boolean }>;
       installUpdate: () => void;
+      print?: () => Promise<void> | void;
       onUpdateEvent: (callback: (payload: DesktopUpdatePayload) => void) => () => void;
     };
   }

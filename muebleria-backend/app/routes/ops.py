@@ -27,7 +27,7 @@ from ..util import (
     valid_date,
 )
 from .catalog import move_stock
-from .geo import parse_coords
+from .geo import parse_coords, reverse_geocode
 from .sales import add_payment, summarize
 from .settings import branch_location
 
@@ -36,6 +36,34 @@ router = APIRouter()
 OPEN = ["programada", "en_ruta"]
 PENDING = {"paid_reported": True, "payment_id": None, "captured_at": None, "dismiss_reason": None}
 _PNG_SIG = b"\x89PNG\r\n\x1a\n"
+_PHOTO_RE = re.compile(r"^data:image/(?:png|jpeg|jpg|webp);base64,([A-Za-z0-9+/]+={0,2})$")
+_MAX_PHOTO_CHARS = 2_500_000
+
+
+def _photo_data_url(value: Any, label: str) -> str | None:
+    raw = opt(value)
+    if not raw:
+        return None
+    match = _PHOTO_RE.fullmatch(raw)
+    if not match or len(match.group(1)) > _MAX_PHOTO_CHARS:
+        fail(f"La {label} no es válida o excede el tamaño permitido")
+    try:
+        decoded = base64.b64decode(match.group(1), validate=True)
+    except Exception:
+        fail(f"La {label} no es válida")
+    if len(decoded) < 16:
+        fail(f"La {label} no es válida")
+    return raw
+
+
+def _photo_list(value: Any, label: str, limit: int = 3) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        fail(f"Las {label} no tienen un formato válido")
+    if len(value) > limit:
+        fail(f"Máximo {limit} {label}")
+    return [url for item in value if (url := _photo_data_url(item, label))]
 
 
 # ---------- Entregas y rutas ----------
@@ -99,16 +127,46 @@ def get_delivery_evidence(
     if delivery.get("status") != "entregada":
         fail("La entrega todavía no está confirmada", 409)
     delivered_by = by_id("users", delivery.get("delivered_by")) if delivery.get("delivered_by") else None
+    sale = by_id("sales", delivery.get("sale_id")) if delivery.get("sale_id") else None
+    customer = by_id("customers", sale.get("customer_id")) if sale and sale.get("customer_id") else None
+    checklist = delivery.get("checklist") or {}
+    gps = parse_coords(delivery.get("gps_coords"))
+    gps_address = delivery.get("gps_address") or (reverse_geocode(gps) if gps else None)
     return {
         "id": delivery["id"],
+        "sale_id": delivery.get("sale_id"),
+        "customer": customer.get("name") if customer else None,
+        "customer_phone": customer.get("phone") if customer else None,
+        "customer_address": ", ".join(
+            x for x in [customer.get("address"), customer.get("neighborhood"), customer.get("city")] if x
+        ) if customer else None,
+        "items": delivery.get("items") or [],
         "received_by": delivery.get("received_by"),
+        "receiver_relationship": delivery.get("receiver_relationship"),
+        "receiver_phone": delivery.get("receiver_phone"),
+        "receiver_id_photo": delivery.get("receiver_id_photo"),
         "signature": delivery.get("signature"),
         "delivery_photo": delivery.get("delivery_photo"),
+        "delivery_photos": delivery.get("delivery_photos") or ([delivery["delivery_photo"]] if delivery.get("delivery_photo") else []),
+        "payment_proof_photo": delivery.get("payment_proof_photo"),
+        "condition_ok": delivery.get("condition_ok"),
+        "checklist_confirmed": bool(checklist.get("confirmed")),
+        "checklist_all_ok": bool(checklist.get("all_ok")),
+        "checklist_items": checklist.get("items") or [],
+        "checklist_notes": checklist.get("notes"),
         "delivered_at": delivery.get("delivered_at"),
         "delivered_by": delivery.get("delivered_by"),
         "delivered_by_name": delivered_by.get("name") if delivered_by else None,
         "gps_coords": delivery.get("gps_coords"),
+        "gps_accuracy": delivery.get("gps_accuracy"),
+        "gps_address": gps_address,
         "notes": delivery.get("notes"),
+        "paid_reported": bool(delivery.get("paid_reported")),
+        "reported_method": delivery.get("reported_method"),
+        "reported_amount": delivery.get("reported_amount"),
+        "evidence_version": delivery.get("evidence_version", 1),
+        "scheduled_date": delivery.get("scheduled_date"),
+        "route": delivery.get("route"),
     }
 
 
@@ -249,6 +307,10 @@ async def update_delivery_status(
         gps = parse_coords(b.get("gps_coords"))
         if gps:
             set_fields["gps_coords"] = gps
+            if b.get("gps_accuracy") is not None:
+                set_fields["gps_accuracy"] = round(num(b.get("gps_accuracy"), "precisión GPS", min_val=0), 1)
+            if opt(b.get("gps_address")):
+                set_fields["gps_address"] = opt(b.get("gps_address"))
         elif opt(b.get("gps_coords")):
             set_fields["gps_coords"] = opt(b.get("gps_coords"))
         if status == "en_ruta" and gps:
@@ -273,8 +335,23 @@ async def update_delivery_status(
 
             set_fields["signature"] = signature
             set_fields["delivered_by"] = user["id"]
-            set_fields["delivery_photo"] = opt(b.get("delivery_photo"))
             set_fields["delivered_at"] = datetime.now(timezone.utc)
+            set_fields["evidence_version"] = 2
+            set_fields["receiver_relationship"] = opt(b.get("receiver_relationship"))
+            set_fields["receiver_phone"] = opt(b.get("receiver_phone"))
+            set_fields["receiver_id_photo"] = _photo_data_url(b.get("receiver_id_photo"), "identificación del receptor")
+            photos = _photo_list(b.get("delivery_photos"), "fotos de entrega")
+            single_photo = _photo_data_url(b.get("delivery_photo"), "foto de entrega")
+            if single_photo and single_photo not in photos:
+                photos.insert(0, single_photo)
+            set_fields["delivery_photos"] = photos
+            set_fields["delivery_photo"] = photos[0] if photos else None
+            set_fields["payment_proof_photo"] = _photo_data_url(b.get("payment_proof_photo"), "comprobante de pago")
+            set_fields["condition_ok"] = b.get("condition_ok") is not False
+            checklist = d.get("checklist") or {}
+            set_fields["checklist_confirmed"] = bool(checklist.get("confirmed") and checklist.get("all_ok"))
+            if gps and not set_fields.get("gps_address"):
+                set_fields["gps_address"] = reverse_geocode(gps)
             paid_flag = b.get("paid") is True
             set_fields["paid_reported"] = paid_flag
             set_fields["reported_method"] = method(b.get("paid_method") or "efectivo") if paid_flag else None

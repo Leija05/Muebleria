@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api.dart';
 import '../license.dart';
 import '../widgets/nova_logo.dart';
+import '../widgets/renewal_sheet.dart';
 
 class LicenseGate extends StatefulWidget {
   final Widget child;
@@ -140,8 +141,10 @@ class _LicenseGateState extends State<LicenseGate> with SingleTickerProviderStat
                             style: const TextStyle(fontSize: 13, color: Color(0xFF5C3D00)),
                           ),
                         ),
-                        TextButton(
-                          onPressed: () => _open(Uri.parse('mailto:${status.email}?subject=${Uri.encodeComponent('Renovación de licencia')}&body=${Uri.encodeComponent(status.requestMessage())}')),
+                        FilledButton(
+                          onPressed: () => showRenewalSheet(context, status),
+                          style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 14)),
                           child: const Text('Renovar'),
                         ),
                       ],

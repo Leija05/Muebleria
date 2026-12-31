@@ -60,6 +60,7 @@ import {
   Calendar,
   MessageCircle,
 } from 'lucide-react';
+import { printCleanSheet } from '@lib/utils/print';
 
 export function SaleDetailPage() {
   const { id } = useParams();
@@ -692,7 +693,7 @@ export function SaleDetailPage() {
                 title="Documentos de venta"
                 description="Selecciona un documento para previsualizar o imprimir"
                 action={
-                  <Button type="button" leftIcon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>
+                  <Button type="button" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()}>
                     Imprimir
                   </Button>
                 }

@@ -4,6 +4,7 @@ import '../api.dart';
 import '../design_system.dart';
 import '../models.dart';
 import '../widgets/action_success.dart';
+import '../widgets/nova_dialog.dart';
 
 class SalesPage extends StatefulWidget {
   const SalesPage({super.key});
@@ -356,46 +357,51 @@ class _SaleDetailSheetState extends State<SaleDetailSheet> {
     final amountCtrl = TextEditingController(text: balance.toStringAsFixed(2));
     String method = 'efectivo';
     try {
-      final ok = await showDialog<bool>(
+      final ok = await showNovaDialog<bool>(
         context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setState) => AlertDialog(
-            title: const Text('Registrar pago'),
-            content: Column(
+        title: 'Registrar pago',
+        subtitle: 'Venta #${widget.saleId} · Saldo pendiente ${money(balance)}',
+        icon: Icons.payments_rounded,
+        tone: NovaDialogTone.success,
+        children: [
+          StatefulBuilder(
+            builder: (ctx, setDialogState) => Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
+                NovaDialogField(
                   controller: amountCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: fieldDecoration('Monto', prefix: const Icon(Icons.attach_money)),
+                  label: 'Monto a abonar',
+                  icon: Icons.attach_money_rounded,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   autofocus: true,
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: method,
-                  decoration: fieldDecoration('Método'),
+                  decoration: fieldDecoration('Forma de pago'),
                   items: const [
                     DropdownMenuItem(value: 'efectivo', child: Text('Efectivo')),
                     DropdownMenuItem(value: 'tarjeta', child: Text('Tarjeta')),
-                    DropdownMenuItem(
-                        value: 'transferencia', child: Text('Transferencia')),
+                    DropdownMenuItem(value: 'transferencia', child: Text('Transferencia')),
                   ],
-                  onChanged: (v) => setState(() => method = v ?? 'efectivo'),
+                  onChanged: (v) => setDialogState(() => method = v ?? 'efectivo'),
                 ),
               ],
             ),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Cancelar')),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Guardar'),
-              ),
-            ],
           ),
-        ),
+        ],
+        actionsBuilder: (ctx) => [
+          NovaDialogAction(
+            label: 'Cancelar',
+            onPressed: () => Navigator.pop(ctx, false),
+          ),
+          NovaDialogAction(
+            label: 'Registrar pago',
+            icon: Icons.check_rounded,
+            filled: true,
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
       );
       if (ok != true || !mounted) return;
       final amount = double.tryParse(amountCtrl.text.trim());
@@ -428,9 +434,65 @@ class _SaleDetailSheetState extends State<SaleDetailSheet> {
   }
 
   Future<void> _voidPayment(int paymentId) async {
-    final reason = await textPrompt(context,
-        title: 'Anular pago', label: 'Motivo de la anulación');
-    if (reason == null) return;
+    final reasonCtrl = TextEditingController();
+    final confirmed = await showNovaDialog<bool>(
+      context: context,
+      title: 'Anular pago',
+      subtitle: 'Pago #$paymentId · Venta #${widget.saleId}',
+      icon: Icons.undo_rounded,
+      tone: NovaDialogTone.warning,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.warning.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.warning.withValues(alpha: 0.25)),
+          ),
+          child: const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.info_outline_rounded, size: 18, color: AppColors.warning),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'El pago quedará marcado como anulado y el saldo de la venta volverá a recalcularse.',
+                  style: TextStyle(fontSize: 12.5, height: 1.4),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        NovaDialogField(
+          controller: reasonCtrl,
+          label: 'Motivo de la anulación',
+          hint: 'Ej. Pago duplicado o error de captura',
+          icon: Icons.edit_note_rounded,
+          maxLines: 3,
+          autofocus: true,
+        ),
+      ],
+      actionsBuilder: (ctx) => [
+        NovaDialogAction(label: 'Conservar pago', onPressed: () => Navigator.pop(ctx, false)),
+        NovaDialogAction(
+          label: 'Anular pago',
+          icon: Icons.undo_rounded,
+          filled: true,
+          danger: true,
+          onPressed: () {
+            if (reasonCtrl.text.trim().isEmpty) {
+              toast(ctx, 'Indica el motivo de la anulación', error: true);
+              return;
+            }
+            Navigator.pop(ctx, true);
+          },
+        ),
+      ],
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (confirmed != true || !mounted) return;
     try {
       await Api.post('/payments/$paymentId/void', {'reason': reason});
       if (mounted) {
@@ -444,17 +506,54 @@ class _SaleDetailSheetState extends State<SaleDetailSheet> {
   }
 
   Future<void> _cancelSale() async {
-    final reason = await textPrompt(context,
-        title: 'Cancelar venta', label: 'Motivo de cancelación');
-    if (reason == null || !mounted) return;
-    final confirmed = await confirmDialog(
-      context,
-      title: 'Confirmar cancelación',
-      message: 'Se restaurará el stock y se cancelarán las entregas pendientes.',
-      confirmLabel: 'Cancelar venta',
-      danger: true,
+    final reasonCtrl = TextEditingController();
+    final confirmed = await showNovaDialog<bool>(
+      context: context,
+      title: 'Cancelar venta',
+      subtitle: 'Venta #${widget.saleId} · Esta acción no se puede deshacer',
+      icon: Icons.cancel_outlined,
+      tone: NovaDialogTone.danger,
+      children: [
+        const NovaDialogSection(
+          title: 'Efecto al cancelar',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _CancelBullet('Se restaurará el stock de los artículos ya entregados.'),
+              _CancelBullet('Se cancelarán las entregas pendientes o fallidas.'),
+              _CancelBullet('Se anulará la comisión asociada a esta venta.'),
+            ],
+          ),
+        ),
+        NovaDialogField(
+          controller: reasonCtrl,
+          label: 'Motivo de cancelación',
+          hint: 'Ej. Cliente desistió de la compra',
+          icon: Icons.edit_note_rounded,
+          maxLines: 3,
+          autofocus: true,
+        ),
+      ],
+      actionsBuilder: (ctx) => [
+        NovaDialogAction(label: 'Mantener venta', onPressed: () => Navigator.pop(ctx, false)),
+        NovaDialogAction(
+          label: 'Cancelar venta',
+          icon: Icons.warning_amber_rounded,
+          filled: true,
+          danger: true,
+          onPressed: () {
+            if (reasonCtrl.text.trim().isEmpty) {
+              toast(ctx, 'Indica el motivo de cancelación', error: true);
+              return;
+            }
+            Navigator.pop(ctx, true);
+          },
+        ),
+      ],
     );
-    if (!confirmed || !mounted) return;
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (confirmed != true || !mounted) return;
     try {
       await Api.post('/sales/${widget.saleId}/cancel', {'reason': reason});
       if (mounted) {
@@ -1315,4 +1414,25 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
       ),
     );
   }
+}
+
+class _CancelBullet extends StatelessWidget {
+  final String text;
+
+  const _CancelBullet(this.text);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.remove_circle_outline, size: 15, color: AppColors.error),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(text, style: const TextStyle(fontSize: 12.5, height: 1.35)),
+            ),
+          ],
+        ),
+      );
 }

@@ -216,8 +216,21 @@ class AIService {
   }
 
   static Future<String> assistant(String question) async {
+    final res = await assistantDetailed(question);
+    return '${res['answer'] ?? ''}';
+  }
+
+  static Future<Map<String, dynamic>> assistantDetailed(String question) async {
     final res = await Api.post('/ai/assistant', {'question': question});
-    return '${asMap(res)['answer'] ?? ''}';
+    return asMap(res);
+  }
+
+  static Future<Map<String, dynamic>> confirmAssistantAction(String token) async {
+    final res = await Api.post('/ai/assistant/confirm', {
+      'confirmed': true,
+      'action_token': token,
+    });
+    return asMap(res);
   }
 
   static Future<AIContent> describeProduct(Map<String, dynamic> product) async {

@@ -71,7 +71,16 @@ export function SalesListPage() {
         s.paid,
         s.balance,
         s.overdue,
-      ])
+      ]),
+      {
+        title: 'Catálogo de ventas',
+        subtitle: `Estado: ${statusFilter || 'todos'} · Tipo: ${typeFilter || 'todos'} · Búsqueda: ${debouncedSearch || 'todas'}`,
+        summary: [
+          `TOTAL VENDIDO: ${mxn(stats.totalSold)}`,
+          `SALDO POR COBRAR: ${mxn(stats.totalBalance)}`,
+          `ATRASO: ${mxn(stats.totalOverdue)} · REGISTROS: ${stats.count}`,
+        ],
+      },
     );
   };
 

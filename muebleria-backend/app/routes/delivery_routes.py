@@ -4,8 +4,8 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 
-from ..db import col, find, lookup, out
-from .geo import _haversine_meters, parse_coords
+from ..db import by_id, col, find, lookup, out
+from .geo import _haversine_meters, geocode_address, parse_coords, road_distance_matrix
 from .settings import branch_location
 from ..util import fail, num, require_roles
 
@@ -24,25 +24,44 @@ def travel_minutes(a: dict[str, float], b: dict[str, float]) -> float:
     return round((distance_km(a, b) / AVG_SPEED_KMH) * 60.0 + STOP_SERVICE_MIN, 1)
 
 
-def optimize_order(branch: dict[str, float], stops: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Nearest neighbour + 2-opt sobre distancias reales para minimizar el tiempo total."""
+def _step_cost(a: dict[str, float], b: dict[str, float], cost_map: dict[tuple[int, int], float] | None = None,
+               a_idx: int | None = None, b_idx: int | None = None) -> float:
+    if cost_map is not None and a_idx is not None and b_idx is not None:
+        cached = cost_map.get((a_idx, b_idx))
+        if cached is not None:
+            return cached
+    return distance_km(a, b)
+
+
+def optimize_order(branch: dict[str, float], stops: list[dict[str, Any]],
+                   cost_map: dict[tuple[int, int], float] | None = None) -> list[dict[str, Any]]:
+    """Nearest neighbour + 2-opt sobre distancias viales reales (o estimadas) para minimizar el recorrido."""
     if not stops:
         return []
+    idx = {s["id"]: i + 1 for i, s in enumerate(stops)}
     pending = list(stops)
     ordered: list[dict[str, Any]] = []
     current = branch
+    current_idx = 0
     while pending:
-        nearest = min(pending, key=lambda s: distance_km(current, {"lat": s["lat"], "lng": s["lng"]}))
+        nearest = min(
+            pending,
+            key=lambda s: _step_cost(current, {"lat": s["lat"], "lng": s["lng"]}, cost_map, current_idx, idx[s["id"]]),
+        )
         ordered.append(nearest)
         pending.remove(nearest)
         current = {"lat": nearest["lat"], "lng": nearest["lng"]}
+        current_idx = idx[nearest["id"]]
 
     def _route_cost(seq: list[dict[str, Any]]) -> float:
         prev = branch
+        prev_idx = 0
         total = 0.0
         for s in seq:
-            total += distance_km(prev, {"lat": s["lat"], "lng": s["lng"]})
+            s_idx = idx[s["id"]]
+            total += _step_cost(prev, {"lat": s["lat"], "lng": s["lng"]}, cost_map, prev_idx, s_idx)
             prev = {"lat": s["lat"], "lng": s["lng"]}
+            prev_idx = s_idx
         return total
 
     improved = True
@@ -60,15 +79,20 @@ def optimize_order(branch: dict[str, float], stops: list[dict[str, Any]]) -> lis
     return ordered
 
 
-def annotate_route(branch: dict[str, float], ordered: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], float, float]:
+def annotate_route(branch: dict[str, float], ordered: list[dict[str, Any]],
+                   cost_map: dict[tuple[int, int], float] | None = None,
+                   time_map: dict[tuple[int, int], float] | None = None,
+                   index_map: dict[int, int] | None = None) -> tuple[list[dict[str, Any]], float, float]:
     prev = branch
+    prev_idx = 0
     total_km = 0.0
     total_min = 0.0
     result: list[dict[str, Any]] = []
     for index, stop in enumerate(ordered, 1):
         point = {"lat": stop["lat"], "lng": stop["lng"]}
-        leg_km = distance_km(prev, point)
-        leg_min = travel_minutes(prev, point)
+        s_idx = (index_map or {}).get(stop["id"], index)
+        leg_km = round(_step_cost(prev, point, cost_map, prev_idx, s_idx), 2)
+        leg_min = round((time_map or {}).get((prev_idx, s_idx), travel_minutes(prev, point)), 1)
         total_km += leg_km
         total_min += leg_min
         result.append(
@@ -76,12 +100,13 @@ def annotate_route(branch: dict[str, float], ordered: list[dict[str, Any]]) -> t
                 **stop,
                 "sequence": index,
                 "distance_from_prev_km": leg_km,
-                "distance_from_branch_km": distance_km(branch, point),
+                "distance_from_branch_km": round(_step_cost(branch, point, cost_map, 0, s_idx), 2),
                 "travel_min": leg_min,
                 "cumulative_min": round(total_min, 1),
             }
         )
         prev = point
+        prev_idx = s_idx
     return result, round(total_km, 2), round(total_min, 1)
 
 
@@ -110,22 +135,44 @@ def get_delivery_routes(
 
     branch_raw = branch_location() or {}
     branch = parse_coords(branch_raw) or {"lat": 27.4858, "lng": -99.5075}
+    branch_city = branch_raw.get("city") or ""
 
     located: list[dict[str, Any]] = []
     unlocated: list[dict[str, Any]] = []
+    geocoded_count = 0
     for d in rows:
         sale = sales.get(d.get("sale_id"), {})
         customer = customers.get(sale.get("customer_id"), {})
         coords = parse_coords({"lat": d.get("lat"), "lng": d.get("lng")}) or parse_coords(
             {"lat": customer.get("lat"), "lng": customer.get("lng")}
         )
+        source = "entrega" if parse_coords({"lat": d.get("lat"), "lng": d.get("lng")}) else (
+            "cliente" if parse_coords({"lat": customer.get("lat"), "lng": customer.get("lng")}) else None
+        )
+        address = ", ".join(
+            x for x in [customer.get("address"), customer.get("neighborhood"), customer.get("city")] if x
+        )
+        geocoded = False
+        if not coords and address and geocoded_count < 20:
+            found = geocode_address(f"{address}, {branch_city}" if branch_city and branch_city not in address else address, near=branch)
+            if found:
+                coords = {"lat": found["lat"], "lng": found["lng"]}
+                source = "geocodificada"
+                geocoded = True
+                geocoded_count += 1
+                if customer.get("id"):
+                    col("customers").update_one(
+                        {"_id": customer["id"]},
+                        {"$set": {"lat": found["lat"], "lng": found["lng"], "location_source": "geocodificada"}},
+                    )
+                    customer["lat"], customer["lng"] = found["lat"], found["lng"]
         ready = bool(d.get("ready"))
         checklist_ok = bool((d.get("checklist") or {}).get("all_ok"))
         entry = {
             "id": d["id"],
             "sale_id": d["sale_id"],
             "customer": customer.get("name"),
-            "address": ", ".join(x for x in [customer.get("address"), customer.get("neighborhood"), customer.get("city")] if x),
+            "address": address,
             "phone": customer.get("phone"),
             "scheduled_date": d.get("scheduled_date"),
             "status": d.get("status"),
@@ -136,6 +183,9 @@ def get_delivery_routes(
             "detail": ", ".join(f"{i['qty']} x {i['name']}" for i in d.get("items", [])),
             "lat": coords["lat"] if coords else None,
             "lng": coords["lng"] if coords else None,
+            "location_source": source,
+            "geocoded": geocoded,
+            "geocode_display": None,
         }
         if coords:
             located.append(entry)
@@ -145,21 +195,42 @@ def get_delivery_routes(
     if ready_only:
         located = [s for s in located if s["ready"]]
 
+    points = [branch] + [{"lat": s["lat"], "lng": s["lng"]} for s in located]
+    matrix = road_distance_matrix(points) if located else None
+    cost_map: dict[tuple[int, int], float] = {}
+    time_map: dict[tuple[int, int], float] = {}
+    distance_source = "estimada"
+    if matrix:
+        for i in range(len(points)):
+            for j in range(len(points)):
+                km = matrix["distance_km"][i][j]
+                mins = matrix["duration_min"][i][j]
+                if km is not None and km > 0:
+                    cost_map[(i, j)] = km
+                if mins is not None and mins > 0:
+                    time_map[(i, j)] = round(mins + STOP_SERVICE_MIN, 1)
+        if cost_map:
+            distance_source = "vial_real"
+    index_map = {s["id"]: i + 1 for i, s in enumerate(located)}
+
     for stop in located:
-        stop["distance_from_branch_km"] = distance_km(branch, {"lat": stop["lat"], "lng": stop["lng"]})
-        stop["estimated_minutes"] = travel_minutes(branch, {"lat": stop["lat"], "lng": stop["lng"]})
+        idx = index_map[stop["id"]]
+        stop["distance_from_branch_km"] = round(_step_cost(branch, {"lat": stop["lat"], "lng": stop["lng"]}, cost_map, 0, idx), 2)
+        stop["estimated_minutes"] = round(time_map.get((0, idx), travel_minutes(branch, {"lat": stop["lat"], "lng": stop["lng"]})), 1)
 
     by_priority = sorted(located, key=lambda s: s["distance_from_branch_km"])
     priority_map = {s["id"]: idx for idx, s in enumerate(by_priority, 1)}
     for stop in located:
         stop["priority"] = priority_map[stop["id"]]
 
-    ordered = optimize_order(branch, located)
-    ordered, total_km, total_min = annotate_route(branch, ordered)
+    ordered = optimize_order(branch, located, cost_map)
+    ordered, total_km, total_min = annotate_route(branch, ordered, cost_map, time_map, index_map)
 
     trips = []
     for trip_no, batch in enumerate(split_into_trips(ordered, max_stops), 1):
-        batch_stops, batch_km, batch_min = annotate_route(branch, [{**s, "sequence": 0} for s in batch])
+        batch_stops, batch_km, batch_min = annotate_route(
+            branch, [{**s, "sequence": 0} for s in batch], cost_map, time_map, index_map
+        )
         for s in batch_stops:
             s.pop("sequence", None)
         trips.append(
@@ -180,6 +251,8 @@ def get_delivery_routes(
         "total_stops": len(ordered),
         "total_distance_km": total_km,
         "total_minutes": total_min,
+        "distance_source": distance_source,
+        "geocoded_count": geocoded_count,
         "priorities": by_priority,
         "trips": trips,
         "unlocated": unlocated,

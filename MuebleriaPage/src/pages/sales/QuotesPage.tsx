@@ -7,6 +7,7 @@ import { day, mxn } from '@lib/utils/format';
 import { formatQuoteWhatsApp } from '@lib/utils/whatsapp';
 import type { QuoteRecord } from '@lib/types';
 import { Plus, Printer, ArrowRight, Share2 } from 'lucide-react';
+import { printCleanSheet } from '@lib/utils/print';
 
 export function QuotesPage() {
   const navigate = useNavigate();
@@ -93,7 +94,7 @@ export function QuotesPage() {
         description="Presupuestos generados con vigencia de 15 días"
         actions={
           <div className="flex items-center gap-2 print-hidden">
-            <Button type="button" variant="outline" size="sm" leftIcon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>
+            <Button type="button" variant="outline" size="sm" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()}>
               Imprimir lista
             </Button>
             <Button type="button" size="sm" leftIcon={<Plus className="h-4 w-4" />} onClick={() => navigate('/nueva-venta')}>

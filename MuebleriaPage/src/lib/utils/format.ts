@@ -1,5 +1,6 @@
 import { format, formatDistanceToNow, isValid, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
+import { BUSINESS } from '../../business';
 
 export const mxn = (value: number | string | null | undefined): string => {
   const num = Number(value ?? 0);
@@ -88,7 +89,29 @@ export const slugify = (str: string): string => {
     .replace(/^-+|-+$/g, '');
 };
 
-export function downloadCsv(filename: string, headers: string[], rows: (string | number | null | undefined)[][]): void {
+export interface CsvExportOptions {
+  title?: string;
+  subtitle?: string;
+  summary?: string[];
+}
+
+const NOVA_ASCII_LOGO = [
+  ' ███╗   ██╗ ██████╗ ██╗   ██╗ █████╗ ',
+  ' ████╗  ██║██╔════╝ ██║   ██║██╔══██╗',
+  ' ██╔██╗ ██║██║  ███╗██║   ██║███████║',
+  ' ██║╚██╗██║██║   ██║██║   ██║██╔══██║',
+  ' ██║ ╚████║╚██████╔╝╚██████╔╝██║  ██║',
+  ' ╚═╝  ╚═══╝ ╚═════╝  ╚═════╝ ╚═╝  ╚═╝',
+];
+
+const CSV_RULE = '═'.repeat(58);
+
+export function downloadCsv(
+  filename: string,
+  headers: string[],
+  rows: (string | number | null | undefined)[][],
+  options: CsvExportOptions = {},
+): void {
   const escape = (cell: string | number | null | undefined) => {
     const str = String(cell ?? '');
     if (/[",\n\r]/.test(str)) {
@@ -96,7 +119,44 @@ export function downloadCsv(filename: string, headers: string[], rows: (string |
     }
     return str;
   };
-  const csvContent = [headers.map(escape).join(','), ...rows.map((row) => row.map(escape).join(','))].join('\r\n');
+  const cols = Math.max(1, headers.length);
+  const banner = (text: string) =>
+    [text, ...Array.from({ length: Math.max(0, cols - 1) }, () => '')].map(escape).join(',');
+  const generatedAt = format(new Date(), "dd/MM/yyyy 'a las' HH:mm", { locale: es });
+  const title =
+    options.title ??
+    filename
+      .replace(/\.csv$/i, '')
+      .replace(/[-_]+/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+
+  const headerLines: string[] = [
+    ...NOVA_ASCII_LOGO.map(banner),
+    banner(`${BUSINESS.name.toUpperCase()}  ·  GESTIÓN MUEBLERA`),
+    banner(`${BUSINESS.legalName}  |  ${BUSINESS.address}, ${BUSINESS.city}  |  Tel. ${BUSINESS.phone}`),
+    banner(CSV_RULE),
+    banner(`REPORTE: ${title.toUpperCase()}`),
+    ...(options.subtitle ? [banner(`DETALLE: ${options.subtitle}`)] : []),
+    banner(`GENERADO: ${generatedAt}`),
+    banner(`REGISTROS: ${rows.length}`),
+    banner(CSV_RULE),
+    '',
+  ];
+  const tableLines = [
+    headers.map(escape).join(','),
+    ...rows.map((row) =>
+      Array.from({ length: cols }, (_, i) => escape(row[i])).join(','),
+    ),
+  ];
+  const footerLines = [
+    '',
+    banner(CSV_RULE),
+    ...(options.summary ?? []).map((line) => banner(line)),
+    banner(`Documento emitido por ${BUSINESS.name} · Uso administrativo interno`),
+    banner(`${CSV_RULE}`),
+  ];
+
+  const csvContent = [...headerLines, ...tableLines, ...footerLines].join('\r\n');
   const blob = new Blob([`\uFEFF${csvContent}`], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

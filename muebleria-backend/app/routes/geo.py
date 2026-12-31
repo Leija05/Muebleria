@@ -15,7 +15,9 @@ from ..util import get_current_user
 router = APIRouter()
 
 _geocode_cache: OrderedDict[str, Any] = OrderedDict()
+_reverse_cache: OrderedDict[str, Any] = OrderedDict()
 _route_cache: OrderedDict[str, Any] = OrderedDict()
+_matrix_cache: OrderedDict[str, Any] = OrderedDict()
 CACHE_LIMIT = 300
 UA = "NovaFurniture/1.0 (gestion de entregas)"
 
@@ -117,6 +119,65 @@ def geocode_address(address: str, near: dict[str, float] | None = None) -> dict[
         return _remember(_geocode_cache, key, None)
     except Exception:
         return None
+
+
+def reverse_geocode(point: dict[str, float]) -> str | None:
+    key = f"{point['lat']:.5f},{point['lng']:.5f}"
+    if key in _reverse_cache:
+        return _reverse_cache[key]
+    try:
+        base = os.getenv("GEOCODER_URL", "https://photon.komoot.io/api/").strip()
+        base = base.replace("/api/", "/reverse").replace("/api", "/reverse")
+        if not base.endswith("/reverse"):
+            base = base.rstrip("/") + "/reverse"
+        params = {"lat": str(point["lat"]), "lon": str(point["lng"]), "lang": "es", "limit": "1"}
+        data = _fetch_json(f"{base}?{urlencode(params)}", 5.0)
+        features = data.get("features") if isinstance(data, dict) else None
+        first = features[0] if isinstance(features, list) and features else None
+        props = (first or {}).get("properties") or {}
+        label = ", ".join(
+            str(x)
+            for x in [
+                props.get("name") or props.get("street"),
+                props.get("housenumber"),
+                props.get("city") or props.get("locality"),
+                props.get("state"),
+            ]
+            if x
+        )
+        return _remember(_reverse_cache, key, label[:200] or None)
+    except Exception:
+        return None
+
+
+def road_distance_matrix(points: list[dict[str, float]]) -> dict[str, Any] | None:
+    """Distancias y duraciones reales por carretera (OSRM table) para optimizar rutas."""
+    if len(points) < 2:
+        return None
+    key = "|".join(f"{p['lat']:.4f},{p['lng']:.4f}" for p in points)
+    if key in _matrix_cache:
+        return _matrix_cache[key]
+    try:
+        coords = ";".join(f"{p['lng']},{p['lat']}" for p in points)
+        url = f"https://router.project-osrm.org/table/v1/driving/{coords}?annotations=distance,duration"
+        data = _fetch_json(url, 8.0)
+        distances = data.get("distances") if isinstance(data, dict) else None
+        durations = data.get("durations") if isinstance(data, dict) else None
+        if not isinstance(distances, list) or len(distances) != len(points):
+            return _remember(_matrix_cache, key, None)
+        if not isinstance(durations, list) or len(durations) != len(points):
+            durations = distances
+        return _remember(
+            _matrix_cache,
+            key,
+            {
+                "distance_km": [[round(float(v) / 1000.0, 3) if v is not None else None for v in row] for row in distances],
+                "duration_min": [[round(float(v) / 60.0, 2) if v is not None else None for v in row] for row in durations],
+                "provider": "osrm_table",
+            },
+        )
+    except Exception:
+        return _remember(_matrix_cache, key, None)
 
 
 def _haversine_meters(a: dict[str, float], b: dict[str, float]) -> float:

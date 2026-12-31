@@ -27,6 +27,7 @@ import {
   ArrowDownCircle,
   ArrowUpCircle,
   CheckCircle2,
+  AlertTriangle,
   CreditCard,
   Landmark,
   ShieldCheck,
@@ -146,7 +147,16 @@ export function CashPage() {
     downloadCsv(
       `caja-ingresos-${cash.day}.csv`,
       ['Recibo', 'Folio venta', 'Concepto', 'Forma', 'Monto', 'Recibió'],
-      cash.income.map((i) => [i.id, formatFolio(i.folio), i.concept, i.method, i.amount, i.user_name ?? ''])
+      cash.income.map((i) => [i.id, formatFolio(i.folio), i.concept, i.method, i.amount, i.user_name ?? '']),
+      {
+        title: 'Ingresos de caja',
+        subtitle: `Día ${day(cash.day)} · ${cash.income.length} movimientos`,
+        summary: [
+          `TOTAL DE INGRESOS: ${mxn(cash.income.reduce((s, i) => s + Number(i.amount || 0), 0))}`,
+          `EFECTIVO: ${mxn(cash.income.filter((i) => i.method === 'efectivo').reduce((s, i) => s + Number(i.amount || 0), 0))}`,
+          `TARJETA / TRANSFERENCIA: ${mxn(cash.income.filter((i) => i.method !== 'efectivo').reduce((s, i) => s + Number(i.amount || 0), 0))}`,
+        ],
+      },
     );
   };
 
@@ -337,49 +347,80 @@ export function CashPage() {
       <Modal
         isOpen={showCloseModal}
         onClose={() => setShowCloseModal(false)}
-        title="Corte de caja seguro"
-        description={`Paso ${closeStep} de 2 · ${day(cash?.day ?? new Date().toISOString())}`}
-        size="md"
+        title="Corte de caja segura"
+        description={`Sellado de caja · ${day(cash?.day ?? new Date().toISOString())}`}
+        size="lg"
       >
-        <div className="mb-4 flex items-center gap-2 text-xs">
-          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold ${closeStep === 1 ? 'bg-primary-100 text-primary-800 dark:bg-primary-900/30 dark:text-primary-300' : 'bg-neutral-100 text-neutral-500 dark:bg-neutral-800'}`}>
-            1. Conteo físico
-          </span>
-          <ChevronRight className="h-3.5 w-3.5 text-neutral-400" />
-          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold ${closeStep === 2 ? 'bg-primary-100 text-primary-800 dark:bg-primary-900/30 dark:text-primary-300' : 'bg-neutral-100 text-neutral-500 dark:bg-neutral-800'}`}>
-            2. Confirmación
-          </span>
+        <div className="mb-5 rounded-2xl border border-primary-200/70 dark:border-primary-800/60 bg-gradient-to-r from-primary-50 via-white to-emerald-50/50 dark:from-primary-950/30 dark:via-neutral-900 dark:to-emerald-950/20 p-4">
+          <div className="flex items-center justify-between gap-2">
+            {[
+              { n: 1, label: 'Conteo físico', icon: Banknote },
+              { n: 2, label: 'Verificación y sello', icon: ShieldCheck },
+            ].map((step, i) => {
+              const active = closeStep === step.n;
+              const done = closeStep > step.n;
+              const Icon = step.icon;
+              return (
+                <div key={step.n} className="flex flex-1 items-center gap-2">
+                  <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${active || done ? 'bg-primary-700 text-white shadow-sm' : 'bg-neutral-200 text-neutral-500 dark:bg-neutral-800'}`}>
+                    <Icon className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className={`text-[10px] font-bold uppercase tracking-wider ${active ? 'text-primary-700 dark:text-primary-300' : 'text-neutral-400'}`}>
+                      Paso {step.n} de 2
+                    </p>
+                    <p className={`truncate text-sm font-bold ${active ? 'text-neutral-900 dark:text-neutral-100' : 'text-neutral-500'}`}>
+                      {step.label}
+                    </p>
+                  </div>
+                  {i === 0 && <ChevronRight className="ml-auto h-4 w-4 shrink-0 text-neutral-400" />}
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         <form onSubmit={(e) => void handleCloseSubmit(e)} className="space-y-4">
           {closeStep === 1 ? (
             <>
-              <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/50 p-3.5 space-y-1.5 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-neutral-500">Ingresos efectivo</span>
-                  <span className="tabular-nums font-medium">{mxn(cashIncomeTotal)}</span>
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/50 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Ingresos</p>
+                  <p className="mt-1 text-base font-extrabold tabular-nums text-emerald-700 dark:text-emerald-400">{mxn(cashIncomeTotal)}</p>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-neutral-500">Gastos efectivo</span>
-                  <span className="tabular-nums font-medium text-error-DEFAULT">-{mxn(cashExpenseTotal)}</span>
+                <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/50 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Gastos</p>
+                  <p className="mt-1 text-base font-extrabold tabular-nums text-error-DEFAULT">-{mxn(cashExpenseTotal)}</p>
                 </div>
-                <div className="flex justify-between border-t border-neutral-200 dark:border-neutral-700 pt-2 font-bold">
-                  <span>Efectivo esperado en caja</span>
-                  <span className="tabular-nums">{mxn(expected)}</span>
+                <div className="rounded-xl border-2 border-primary-200 dark:border-primary-800 bg-primary-50/60 dark:bg-primary-950/20 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-primary-700 dark:text-primary-300">Esperado en caja</p>
+                  <p className="mt-1 text-base font-extrabold tabular-nums text-primary-800 dark:text-primary-200">{mxn(expected)}</p>
                 </div>
               </div>
 
               <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 overflow-hidden">
-                <div className="flex items-center justify-between bg-neutral-100 dark:bg-neutral-800 px-3.5 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-neutral-100/80 dark:bg-neutral-800 px-4 py-2.5">
                   <p className="text-xs font-bold flex items-center gap-1.5 text-neutral-800 dark:text-neutral-100">
-                    <Banknote className="h-4 w-4 text-emerald-600" /> Auxiliar de conteo por denominación
+                    <Banknote className="h-4 w-4 text-primary-700 dark:text-primary-300" /> Conteo por denominación
                   </p>
-                  <span className="text-xs font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{mxn(denomTotal)}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{mxn(denomTotal)}</span>
+                    {denomTotal > 0 && (
+                      <button
+                        type="button"
+                        aria-label={`Usar ${mxn(denomTotal)} como contado`}
+                        onClick={() => closeForm.setValue('counted', denomTotal, { shouldValidate: true })}
+                        className="rounded-full bg-primary-700 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-primary-800"
+                      >
+                        Aplicar al contado
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-3">
                   {DENOMINATIONS.map((denom) => (
-                    <label key={denom} className="flex items-center justify-between gap-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 px-2 py-1.5 text-xs">
-                      <span className="font-semibold tabular-nums text-neutral-600 dark:text-neutral-300">${denom}</span>
+                    <label key={denom} className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 text-xs transition-colors ${denomCounts[denom] ? 'border-primary-300 bg-primary-50/50 dark:border-primary-700 dark:bg-primary-950/20' : 'border-neutral-200 dark:border-neutral-700'}`}>
+                      <span className="font-bold tabular-nums text-neutral-700 dark:text-neutral-200">${denom}</span>
                       <input
                         type="number"
                         min={0}
@@ -387,21 +428,10 @@ export function CashPage() {
                         value={denomCounts[denom] ?? ''}
                         onChange={(e) => setDenomCounts((prev) => ({ ...prev, [denom]: Math.max(0, Number(e.target.value) || 0) }))}
                         placeholder="0"
-                        className="w-11 border-0 bg-transparent text-right text-xs font-bold tabular-nums focus:outline-none dark:text-neutral-100 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                        className="w-10 border-0 bg-transparent text-right text-xs font-bold tabular-nums focus:outline-none dark:text-neutral-100 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
                       />
                     </label>
                   ))}
-                </div>
-                <div className="px-3 pb-3 flex justify-end">
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    disabled={denomTotal <= 0}
-                    onClick={() => closeForm.setValue('counted', denomTotal, { shouldValidate: true })}
-                  >
-                    Usar {mxn(denomTotal)} como contado
-                  </Button>
                 </div>
               </div>
 
@@ -413,11 +443,14 @@ export function CashPage() {
                 step={0.01}
                 min={0}
                 required
-                helperText="Cuenta billetes y monedas en caja o usa el auxiliar de denominaciones."
+                helperText="Registra el total de billetes y monedas o aplica el auxiliar de denominaciones."
               />
 
-              <div className={`flex justify-between rounded-lg px-3 py-2 text-xs font-semibold ${difference === 0 ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300' : 'bg-amber-50 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300'}`}>
-                <span>Diferencia estimada</span>
+              <div className={`flex items-center justify-between rounded-xl border px-4 py-3 text-sm font-bold ${difference === 0 ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300' : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300'}`}>
+                <span className="flex items-center gap-2">
+                  {difference === 0 ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
+                  {difference === 0 ? 'Cuadre exacto' : difference > 0 ? 'Sobrante detectado' : 'Faltante detectado'}
+                </span>
                 <span className="tabular-nums">{mxn(difference)}</span>
               </div>
 
@@ -437,22 +470,30 @@ export function CashPage() {
             </>
           ) : (
             <>
-              <div className="rounded-2xl border-2 border-primary-200 dark:border-primary-800 bg-gradient-to-br from-neutral-50 to-primary-50/40 dark:from-neutral-800 dark:to-primary-950/20 p-4 space-y-2 text-sm">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-primary-700 dark:text-primary-300 flex items-center gap-1.5">
-                  <ShieldCheck className="h-3.5 w-3.5" /> Resumen para sellar el corte
-                </p>
-                <div className="flex justify-between"><span className="text-neutral-500">Esperado</span><span className="font-semibold tabular-nums">{mxn(expected)}</span></div>
-                <div className="flex justify-between"><span className="text-neutral-500">Contado</span><span className="font-extrabold tabular-nums text-neutral-900 dark:text-neutral-100">{mxn(counted)}</span></div>
-                <div className={`flex justify-between border-t border-neutral-200 dark:border-neutral-700 pt-2 font-bold ${difference === 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
-                  <span>Diferencia</span>
-                  <span className="tabular-nums">{mxn(difference)}</span>
+              <div className="rounded-2xl border-2 border-primary-200 dark:border-primary-800 bg-gradient-to-br from-neutral-50 to-primary-50/50 dark:from-neutral-800 dark:to-primary-950/20 p-5">
+                <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-primary-700 dark:text-primary-300">
+                  <ShieldCheck className="h-4 w-4" /> Resumen para sellar el corte
+                </div>
+                <div className="mt-4 grid grid-cols-3 gap-3 text-center">
+                  <div className="rounded-xl bg-white/80 dark:bg-neutral-900/60 p-3 border border-neutral-200/70 dark:border-neutral-700">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">Esperado</p>
+                    <p className="mt-1 text-lg font-extrabold tabular-nums text-neutral-800 dark:text-neutral-100">{mxn(expected)}</p>
+                  </div>
+                  <div className="rounded-xl bg-white/80 dark:bg-neutral-900/60 p-3 border border-neutral-200/70 dark:border-neutral-700">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">Contado</p>
+                    <p className="mt-1 text-lg font-extrabold tabular-nums text-primary-700 dark:text-primary-300">{mxn(counted)}</p>
+                  </div>
+                  <div className={`rounded-xl p-3 border ${difference === 0 ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30' : 'border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30'}`}>
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">Diferencia</p>
+                    <p className={`mt-1 text-lg font-extrabold tabular-nums ${difference === 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>{mxn(difference)}</p>
+                  </div>
                 </div>
               </div>
 
-              <label className="flex items-start gap-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 p-3 cursor-pointer">
-                <input type="checkbox" checked={expectedAck} onChange={(e) => setExpectedAck(e.target.checked)} className="mt-0.5 h-4 w-4 text-primary-700 rounded cursor-pointer" />
-                <span className="text-xs text-neutral-700 dark:text-neutral-300">
-                  Confirmo que el efectivo esperado de esta caja es <strong>{mxn(expected)}</strong> y que no hay movimientos nuevos pendientes.
+              <label className={`flex items-start gap-3 rounded-xl border p-3.5 cursor-pointer transition-colors ${expectedAck ? 'border-primary-300 bg-primary-50/40 dark:border-primary-700 dark:bg-primary-950/20' : 'border-neutral-200 dark:border-neutral-700'}`}>
+                <input type="checkbox" checked={expectedAck} onChange={(e) => setExpectedAck(e.target.checked)} className="mt-0.5 h-4 w-4 rounded text-primary-700 cursor-pointer" />
+                <span className="text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
+                  Confirmo que el efectivo esperado es <strong>{mxn(expected)}</strong> y que no existen movimientos pendientes por registrar antes del cierre.
                 </span>
               </label>
 
@@ -471,9 +512,9 @@ export function CashPage() {
               )}
 
               {difference !== 0 && (
-                <div className="space-y-2.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/70 dark:bg-amber-950/20 p-3">
+                <div className="space-y-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/70 dark:bg-amber-950/20 p-4">
                   <label className="flex items-start gap-2.5 cursor-pointer">
-                    <input type="checkbox" checked={diffAck} onChange={(e) => setDiffAck(e.target.checked)} className="mt-0.5 h-4 w-4 text-amber-700 rounded cursor-pointer" />
+                    <input type="checkbox" checked={diffAck} onChange={(e) => setDiffAck(e.target.checked)} className="mt-0.5 h-4 w-4 rounded text-amber-700 cursor-pointer" />
                     <span className="text-xs text-amber-900 dark:text-amber-200">
                       Revisé físicamente la caja y acepto la diferencia de <strong>{mxn(difference)}</strong> antes de sellar el corte.
                     </span>
@@ -482,13 +523,16 @@ export function CashPage() {
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
                 <Button type="button" variant="secondary" leftIcon={<ChevronLeft className="h-4 w-4" />} onClick={() => setCloseStep(1)}>
                   Atrás
                 </Button>
-                <Button type="submit" disabled={!canConfirmClose} loading={closeCash.isPending} leftIcon={<Lock className="h-4 w-4" />}>
-                  Sellar y cerrar caja
-                </Button>
+                <div className="flex items-center gap-3">
+                  {!canConfirmClose && <span className="hidden text-[11px] text-neutral-500 sm:inline">Completa las verificaciones para sellar</span>}
+                  <Button type="submit" disabled={!canConfirmClose} loading={closeCash.isPending} leftIcon={<Lock className="h-4 w-4" />}>
+                    Sellar y cerrar caja
+                  </Button>
+                </div>
               </div>
             </>
           )}

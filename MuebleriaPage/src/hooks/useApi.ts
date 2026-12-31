@@ -583,7 +583,18 @@ export function useAnalyzeFurniturePhoto() {
 }
 
 export function useAIAssistant() {
-  return useMutation<{ answer: string; context: Record<string, unknown> }, ApiError, { question: string }>({
+  return useMutation<{
+    answer: string;
+    context: Record<string, unknown>;
+    pending_action?: {
+      type: string;
+      label: string;
+      summary: string;
+      confirm_message: string;
+      action_token: string;
+      payload: Record<string, unknown>;
+    };
+  }, ApiError, { question: string }>({
     mutationFn: (payload) => api.post('/ai/assistant', payload),
   });
 }
