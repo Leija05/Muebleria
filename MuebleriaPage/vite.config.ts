@@ -1,11 +1,14 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 
 const src = path.resolve(__dirname, './src');
 
-export default defineConfig({
-  base: './',
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, __dirname, '');
+  const apiUrl = mode === 'test' ? '' : (env.VITE_API_URL || process.env.VITE_API_URL || '');
+  return {
+    base: './',
   plugins: [react()],
   resolve: {
     alias: {
@@ -47,7 +50,8 @@ export default defineConfig({
       },
     },
   },
-  define: {
-    'import.meta.env.VITE_API_URL': JSON.stringify(process.env.VITE_API_URL || ''),
-  },
+    define: {
+      'import.meta.env.VITE_API_URL': JSON.stringify(apiUrl),
+    },
+  };
 });

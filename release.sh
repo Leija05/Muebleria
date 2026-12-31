@@ -263,7 +263,11 @@ if [[ "$WITH_APK" == true ]]; then
   if command -v flutter >/dev/null 2>&1; then
     log "Compilando APK release de Flutter en MuebleriaMobil..."
     cd "$MOBILE_DIR"
-    flutter build apk --release
+    DART_ENV_ARGS=()
+    if [[ -f "$MOBILE_DIR/.env" ]]; then
+      DART_ENV_ARGS+=("--dart-define-from-file=.env")
+    fi
+    flutter build apk --release "${DART_ENV_ARGS[@]}"
     RAW_APK="$MOBILE_DIR/build/app/outputs/flutter-apk/app-release.apk"
     APK_NAME="NovaFurniture-Mobile-v${TARGET_VERSION}.apk"
     if [[ -f "$RAW_APK" ]]; then
