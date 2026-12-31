@@ -924,3 +924,67 @@ def test_corte_de_caja_requiere_doble_confirmacion_y_ack_de_diferencia(monkeypat
     res = client.post("/api/cash/close", headers=admin_h, json={**base, "confirm_counted": expected + 50, "difference_ack": True})
     assert res.status_code == 200 and res.json()["difference"] == 50
     assert client.post("/api/cash/close", headers=admin_h, json={**base, "confirm_counted": expected + 50, "difference_ack": True}).status_code == 400
+
+
+def test_client_device_code_rastreo_y_solicitud_credito(monkeypatch):
+    store, client, admin_h, _, _, _ = _setup_sale_for_returns(monkeypatch)
+    from app.licenses import add_months, sign_payload
+    from app.util import today
+
+    client_code = "NF-A1B2-C3D4-E5F6-0123"
+    dev = client.get("/api/license/device", params={"slot": "web", "device_code": client_code}).json()
+    assert dev["device_code"] == client_code and dev["activated"] is False
+
+    lic_id = len(store.setdefault("licenses", [])) + 1
+    payload = {
+        "token_id": lic_id,
+        "license_id": "LIC-TEST-CLIENT",
+        "device_code": client_code,
+        "plan_id": "mes",
+        "expires_at": add_months(today(), 1),
+        "max_uses": 2,
+        "allowed_slots": ["web", "mobile"],
+    }
+    store["licenses"].append({"_id": lic_id, **payload, "used_slots": [], "revoked": False})
+    tok = sign_payload(payload)
+    act = client.post("/api/license/activate", json={"token": tok, "slot": "web", "device_code": client_code}).json()
+    assert act["activated"] is True and act["device_code"] == client_code
+
+    # Rastreo de repartidor: sin coordenadas de sucursal no falla y queda activo
+    away = client.post(
+        "/api/driver-location",
+        headers=admin_h,
+        json={"lat": 27.60, "lng": -99.60, "returning_to_branch": False},
+    ).json()
+    assert away["tracking"] is True and away["arrived_at_branch"] is False
+
+    # Con sucursal configurada, al acercarse a menos de 150m se detiene automáticamente
+    client.put("/api/settings", headers=admin_h, json={"branch_lat": 27.5005, "branch_lng": -99.5150})
+    listed = client.get("/api/driver-locations", headers=admin_h).json()
+    assert len(listed["drivers"]) == 1 and listed["drivers"][0]["tracking"] is True
+
+    branch = listed["branch"]
+    arrived = client.post(
+        "/api/driver-location",
+        headers=admin_h,
+        json={"lat": branch["lat"], "lng": branch["lng"], "returning_to_branch": True},
+    ).json()
+    assert arrived["tracking"] is False and arrived["arrived_at_branch"] is True
+
+    # Campos extendidos de solicitud de crédito
+    cust = client.post(
+        "/api/customers",
+        headers=admin_h,
+        json={
+            "name": "María López",
+            "phone": "8671112233",
+            "email": "maria@correo.mx",
+            "spouse_name": "Carlos Ruiz",
+            "personal_refs": [{"name": "Ana", "address": "Centro", "phone": "8672223344", "relation": "Hermana"}],
+            "commercial_refs": [{"company": "Mueblería Norte", "client_time": "2 años", "active_account": "Sí", "paid_account": "No", "authorized_amount": "15000"}],
+        },
+    ).json()
+    assert cust["email"] == "maria@correo.mx"
+    assert cust["spouse_name"] == "Carlos Ruiz"
+    assert len(cust["personal_refs"]) == 1 and len(cust["commercial_refs"]) == 1
+

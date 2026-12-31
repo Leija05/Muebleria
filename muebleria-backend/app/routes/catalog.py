@@ -108,12 +108,49 @@ def list_customers(q: str = "", user: dict[str, Any] = Depends(require_roles("ve
     return [{k: v for k, v in c.items() if k not in hidden} for c in customers]
 
 
+def _clean_credit_application_refs(b: dict[str, Any]) -> dict[str, Any]:
+    extra: dict[str, Any] = {}
+    if isinstance(b.get("personal_refs"), list):
+        refs = []
+        for item in b["personal_refs"][:3]:
+            if isinstance(item, dict):
+                refs.append({
+                    "name": opt(item.get("name")) or "",
+                    "address": opt(item.get("address")) or "",
+                    "phone": opt(item.get("phone")) or "",
+                    "relation": opt(item.get("relation")) or "",
+                })
+        extra["personal_refs"] = refs
+    if isinstance(b.get("commercial_refs"), list):
+        crefs = []
+        for item in b["commercial_refs"][:2]:
+            if isinstance(item, dict):
+                crefs.append({
+                    "company": opt(item.get("company")) or "",
+                    "client_time": opt(item.get("client_time")) or "",
+                    "active_account": opt(item.get("active_account")) or "",
+                    "paid_account": opt(item.get("paid_account")) or "",
+                    "authorized_amount": opt(item.get("authorized_amount")) or "",
+                })
+        extra["commercial_refs"] = crefs
+    if isinstance(b.get("rental_info"), dict):
+        r = b["rental_info"]
+        extra["rental_info"] = {
+            "landlord_name": opt(r.get("landlord_name")) or "",
+            "rent_years": opt(r.get("rent_years")) or "",
+            "rent_amount": opt(r.get("rent_amount")) or "",
+            "landlord_phone": opt(r.get("landlord_phone")) or "",
+        }
+    return extra
+
+
 def _customer_fields(b: dict[str, Any]) -> dict[str, Any]:
     lat_raw = b.get("lat")
     lng_raw = b.get("lng")
     fields: dict[str, Any] = {
         "name": text(b.get("name"), "nombre"),
         "phone": text(b.get("phone"), "teléfono"),
+        "email": opt(b.get("email")),
         "address": opt(b.get("address")),
         "neighborhood": opt(b.get("neighborhood")),
         "city": opt(b.get("city")),
@@ -124,14 +161,28 @@ def _customer_fields(b: dict[str, Any]) -> dict[str, Any]:
         "marital_status": opt(b.get("marital_status")),
         "occupation": opt(b.get("occupation")),
         "workplace": opt(b.get("workplace")),
+        "work_address": opt(b.get("work_address")),
+        "job_position": opt(b.get("job_position")),
         "work_phone": opt(b.get("work_phone")),
         "housing_type": opt(b.get("housing_type")),
         "years_at_address": opt(b.get("years_at_address")),
+        "spouse_name": opt(b.get("spouse_name")),
+        "spouse_address": opt(b.get("spouse_address")),
+        "spouse_phone": opt(b.get("spouse_phone")),
+        "spouse_email": opt(b.get("spouse_email")),
+        "spouse_marital_status": opt(b.get("spouse_marital_status")),
+        "spouse_occupation": opt(b.get("spouse_occupation")),
+        "spouse_company": opt(b.get("spouse_company")),
+        "spouse_work_address": opt(b.get("spouse_work_address")),
+        "spouse_work_phone": opt(b.get("spouse_work_phone")),
+        "spouse_position": opt(b.get("spouse_position")),
+        "spouse_income": opt(b.get("spouse_income")),
         "emergency_contact_name": opt(b.get("emergency_contact_name")),
         "emergency_contact_phone": opt(b.get("emergency_contact_phone")),
         "emergency_contact_relation": opt(b.get("emergency_contact_relation")),
         "credit_officer_name": opt(b.get("credit_officer_name")),
         "credit_notes": opt(b.get("credit_notes")),
+        **_clean_credit_application_refs(b),
     }
     if b.get("monthly_income") not in (None, ""):
         fields["monthly_income"] = num(b.get("monthly_income"), "ingreso mensual", min_val=0)
@@ -194,15 +245,29 @@ async def update_customer_credit(
     if approved:
         update_fields["credit_approved_at"] = datetime.now(timezone.utc)
     for key in (
+        "email",
         "curp",
         "ine_folio",
         "birth_date",
         "marital_status",
         "occupation",
         "workplace",
+        "work_address",
+        "job_position",
         "work_phone",
         "housing_type",
         "years_at_address",
+        "spouse_name",
+        "spouse_address",
+        "spouse_phone",
+        "spouse_email",
+        "spouse_marital_status",
+        "spouse_occupation",
+        "spouse_company",
+        "spouse_work_address",
+        "spouse_work_phone",
+        "spouse_position",
+        "spouse_income",
         "emergency_contact_name",
         "emergency_contact_phone",
         "emergency_contact_relation",
@@ -210,6 +275,7 @@ async def update_customer_credit(
     ):
         if key in b:
             update_fields[key] = opt(b.get(key))
+    update_fields.update(_clean_credit_application_refs(b))
     if "monthly_income" in b:
         update_fields["monthly_income"] = (
             num(b.get("monthly_income"), "ingreso mensual", min_val=0)

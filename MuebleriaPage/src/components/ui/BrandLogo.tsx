@@ -5,7 +5,7 @@ interface BrandLogoProps {
   showText?: boolean;
   subtitle?: string;
   animated?: boolean;
-  tone?: 'dark' | 'light';
+  tone?: 'auto' | 'dark' | 'light';
   className?: string;
   titleClassName?: string;
 }
@@ -23,10 +23,16 @@ export function BrandLogo({
   showText = false,
   subtitle = 'Gestión Mueblera',
   animated = false,
-  tone = 'dark',
+  tone = 'auto',
   className,
   titleClassName,
 }: BrandLogoProps) {
+  const toneClass =
+    tone === 'light'
+      ? 'text-white'
+      : tone === 'dark'
+        ? 'text-neutral-950'
+        : 'text-neutral-950 dark:text-neutral-50';
   return (
     <div className={cn('inline-flex items-center gap-2.5 min-w-0 select-none', className)}>
       <svg
@@ -40,7 +46,7 @@ export function BrandLogo({
         strokeLinejoin="round"
         className={cn(
           'relative shrink-0 aspect-[12/5] w-auto',
-          tone === 'light' ? 'text-white' : 'text-neutral-950 dark:text-neutral-50',
+          toneClass,
           WIDTH_MAP[size],
           animated && 'nova-float'
         )}

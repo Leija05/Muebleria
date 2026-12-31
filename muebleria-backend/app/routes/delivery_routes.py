@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -7,7 +8,7 @@ from fastapi import APIRouter, Depends, Request
 from ..db import by_id, col, find, lookup, out
 from .geo import _haversine_meters, geocode_address, parse_coords, road_distance_matrix
 from .settings import branch_location
-from ..util import fail, num, require_roles
+from ..util import fail, get_current_user, num, require_roles
 
 router = APIRouter()
 
@@ -396,3 +397,121 @@ async def save_delivery_checklist(
         set_fields["ready_at"] = now
     col("deliveries").update_one({"_id": int(delivery_id)}, {"$set": set_fields})
     return {"ok": True, "all_ok": all_ok, "confirmed": confirmed, "can_start_route": confirmed and all_ok, "items": checked}
+
+
+BRANCH_ARRIVAL_RADIUS_M = 150.0
+
+
+@router.post("/driver-location")
+async def update_driver_location(
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("repartidor", "bodega", "vendedor")),
+):
+    b = await request.json()
+    coords = parse_coords({"lat": b.get("lat"), "lng": b.get("lng")})
+    if not coords:
+        fail("Coordenadas GPS no válidas")
+
+    branch = branch_location()
+    has_branch = branch.get("lat") is not None and branch.get("lng") is not None
+    dist_m = (
+        round(_haversine_meters(coords, {"lat": float(branch["lat"]), "lng": float(branch["lng"])}), 1)
+        if has_branch
+        else None
+    )
+    returning = bool(b.get("returning_to_branch"))
+    explicit_arrival = bool(b.get("arrived_at_branch"))
+    arrived = explicit_arrival or (returning and dist_m is not None and dist_m <= BRANCH_ARRIVAL_RADIUS_M)
+    now = datetime.now(timezone.utc)
+    delivery_id = int(b["delivery_id"]) if b.get("delivery_id") is not None else None
+
+    doc = {
+        "user_id": int(user["id"]),
+        "user_name": user.get("name") or "Repartidor",
+        "role": user.get("role") or "repartidor",
+        "lat": coords["lat"],
+        "lng": coords["lng"],
+        "accuracy": float(b["accuracy"]) if b.get("accuracy") is not None else None,
+        "delivery_id": None if arrived else delivery_id,
+        "returning_to_branch": False if arrived else returning,
+        "distance_to_branch_m": dist_m,
+        "tracking": not arrived,
+        "arrived_at_branch": arrived,
+        "stopped_reason": "Llegó a sucursal" if arrived else None,
+        "stopped_at": now if arrived else None,
+        "updated_at": now,
+    }
+    col("driver_locations").update_one(
+        {"_id": int(user["id"])},
+        {"$set": doc},
+        upsert=True,
+    )
+    return {
+        **doc,
+        "updated_at": now.isoformat(),
+        "stopped_at": now.isoformat() if arrived else None,
+    }
+
+
+@router.post("/driver-location/stop")
+async def stop_driver_location(
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("repartidor", "bodega", "vendedor")),
+):
+    try:
+        b = await request.json()
+    except Exception:
+        b = {}
+    now = datetime.now(timezone.utc)
+    reason = str(b.get("reason") or "Llegó a sucursal").strip()[:120]
+    col("driver_locations").update_one(
+        {"_id": int(user["id"])},
+        {
+            "$set": {
+                "user_id": int(user["id"]),
+                "user_name": user.get("name") or "Repartidor",
+                "tracking": False,
+                "arrived_at_branch": True,
+                "returning_to_branch": False,
+                "delivery_id": None,
+                "stopped_reason": reason,
+                "stopped_at": now,
+                "updated_at": now,
+            }
+        },
+        upsert=True,
+    )
+    return {"ok": True, "tracking": False, "stopped_reason": reason}
+
+
+@router.get("/driver-locations")
+def list_driver_locations(user: dict[str, Any] = Depends(get_current_user)):
+    branch = branch_location()
+    rows = find("driver_locations", {}, sort=[("tracking", -1), ("updated_at", -1)], limit=50)
+    delivery_ids = [int(r["delivery_id"]) for r in rows if r.get("delivery_id")]
+    deliveries = lookup("deliveries", delivery_ids) if delivery_ids else {}
+    drivers: list[dict[str, Any]] = []
+    for row in rows:
+        did = row.get("delivery_id")
+        d = deliveries.get(int(did)) if did else None
+        drivers.append(
+            {
+                "user_id": int(row.get("user_id") or row.get("id") or 0),
+                "user_name": row.get("user_name") or "Repartidor",
+                "role": row.get("role") or "repartidor",
+                "lat": row.get("lat"),
+                "lng": row.get("lng"),
+                "accuracy": row.get("accuracy"),
+                "delivery_id": int(did) if did else None,
+                "delivery_customer": d.get("customer") if d else None,
+                "delivery_address": d.get("address") if d else None,
+                "returning_to_branch": bool(row.get("returning_to_branch")),
+                "distance_to_branch_m": row.get("distance_to_branch_m"),
+                "tracking": bool(row.get("tracking")),
+                "arrived_at_branch": bool(row.get("arrived_at_branch")),
+                "stopped_reason": row.get("stopped_reason"),
+                "stopped_at": row.get("stopped_at"),
+                "updated_at": row.get("updated_at"),
+            }
+        )
+    return {"branch": branch, "drivers": drivers}

@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('novaDesktop', {
   isElectron: true,
   print: () => ipcRenderer.invoke('nova:print'),
   getAppInfo: () => ipcRenderer.invoke('nova:app-info'),
+  getDeviceCode: () => ipcRenderer.invoke('nova:device-code'),
   checkUpdates: () => ipcRenderer.invoke('nova:check-updates'),
   downloadUpdate: () => ipcRenderer.invoke('nova:download-update'),
   installUpdate: () => ipcRenderer.invoke('nova:install-update'),

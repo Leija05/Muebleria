@@ -1,5 +1,5 @@
-import { ArrowRight, Laptop, Minus, Plus } from 'lucide-react';
-import { basePrices, conditions, extraComputerPrice, formatMoney, plans } from '../config';
+import { ArrowRight, CheckCircle2, Laptop, Minus, Plus } from 'lucide-react';
+import { basePrices, conditions, extraComputerPrice, formatMoney, implementation, implementationIncludes, plans } from '../config';
 import { Reveal } from './Reveal';
 
 interface InvestmentProps {
@@ -57,6 +57,29 @@ export function Investment({ computers, onChangeComputers, onSelectPlan }: Inves
                   ? `1ª PC incluida · +${formatMoney(extraComputerPrice)} c/adicional`
                   : `+${extraCount} adicional(es): +${formatMoney(extraCost)}`}
               </div>
+            </div>
+          </div>
+        </Reveal>
+
+        <Reveal delay={40}>
+          <div className="impl-box">
+            <div className="impl-head">
+              <div>
+                <span className="mono">¿Qué incluye la implementación ({formatMoney(implementation)})?</span>
+                <h3>Dejamos el sistema operando para tu mueblería desde el día uno</h3>
+              </div>
+              <span className="impl-tag">2 meses de soporte y cambios gratis</span>
+            </div>
+            <div className="impl-grid">
+              {implementationIncludes.map((item) => (
+                <div className="impl-item" key={item.title}>
+                  <CheckCircle2 size={18} className="impl-icon" aria-hidden="true" />
+                  <div>
+                    <strong>{item.title}</strong>
+                    <p>{item.detail}</p>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </Reveal>

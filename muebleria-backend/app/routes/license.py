@@ -78,8 +78,8 @@ def get_license_plans():
 
 
 @router.get("/license/device")
-def get_device_code(slot: str = "web"):
-    identity = device_identity()
+def get_device_code(slot: str = "web", device_code: str | None = None):
+    identity = device_identity(device_code)
     return {
         **identity,
         **_status_for(identity["device_code"], slot if slot in SLOTS else "web"),
@@ -90,8 +90,8 @@ def get_device_code(slot: str = "web"):
 
 
 @router.get("/license/status")
-def get_license_status(slot: str = "web"):
-    identity = device_identity()
+def get_license_status(slot: str = "web", device_code: str | None = None):
+    identity = device_identity(device_code)
     return _status_for(identity["device_code"], slot if slot in SLOTS else "web")
 
 
@@ -103,7 +103,7 @@ async def activate_license(request: Request):
     if slot not in SLOTS:
         fail("Tipo de activación no válido")
 
-    identity = device_identity()
+    identity = device_identity(b.get("device_code"), label=b.get("device_label"))
     device_code = identity["device_code"]
     if payload["device_code"] != device_code:
         fail("Este token fue generado para otra computadora")

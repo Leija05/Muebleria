@@ -1,6 +1,7 @@
 import type { UseQueryOptions } from '@tanstack/react-query';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, type ApiError } from '../lib/api';
+import { resolveClientDeviceCode } from '../lib/licenses';
 import { queryKeys } from '../lib/queryClient';
 import type {
   AlertsSummary,
@@ -17,6 +18,7 @@ import type {
   DeliveryChecklistResponse,
   DeliveryRecord,
   DeliveryRoutesResponse,
+  DriverLocationsResponse,
   PendingPaymentRecord,
   PriceChangeRecord,
   ProductRecord,
@@ -624,17 +626,39 @@ export function useAIRoomLayout() {
   });
 }
 
+export function useDriverLocations(enabled = true) {
+  return useQuery<DriverLocationsResponse, ApiError>({
+    queryKey: ['driver-locations'],
+    queryFn: () => api.get<DriverLocationsResponse>('/driver-locations'),
+    enabled,
+    refetchInterval: enabled ? 6000 : false,
+  });
+}
+
 // ---------- Licencias ----------
 export function useLicenseDevice(slot: 'web' | 'mobile' = 'web') {
-  return useApiQuery<LicenseStatusResponse>(['license', 'device', slot], '/license/device', { slot }, {
+  return useQuery<LicenseStatusResponse, ApiError>({
+    queryKey: ['license', 'device', slot],
+    queryFn: async () => {
+      const device_code = await resolveClientDeviceCode();
+      return api.get<LicenseStatusResponse>('/license/device', { slot, device_code });
+    },
     retry: false,
     refetchOnWindowFocus: true,
   });
 }
 
 export function useActivateLicense() {
+  const queryClient = useQueryClient();
   return useMutation<LicenseStatusResponse, ApiError, { token: string; slot: 'web' | 'mobile' }>({
-    mutationFn: (payload) => api.post('/license/activate', payload),
+    mutationFn: async (payload) => {
+      const device_code = await resolveClientDeviceCode();
+      return api.post('/license/activate', { ...payload, device_code });
+    },
+    onSuccess: (data, variables) => {
+      queryClient.setQueryData(['license', 'device', variables.slot], data);
+      void queryClient.invalidateQueries({ queryKey: ['license', 'device', variables.slot] });
+    },
   });
 }
 

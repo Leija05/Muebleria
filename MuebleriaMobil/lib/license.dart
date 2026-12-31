@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -123,8 +124,23 @@ class LicenseState {
 class LicenseService {
   static const String slot = 'mobile';
   static const String cacheKey = 'nova:license:mobile';
+  static const String deviceCodeKey = 'nova:device_code';
   static const int warningDays = 7;
   static const int maxUses = 2;
+  static final RegExp _devicePattern = RegExp(r'^NF-[0-9A-F]{4}(-[0-9A-F]{4}){3}$');
+
+  static Future<String> getStableDeviceCode() async {
+    final p = await SharedPreferences.getInstance();
+    final existing = p.getString(deviceCodeKey)?.trim().toUpperCase();
+    if (existing != null && _devicePattern.hasMatch(existing)) {
+      return existing;
+    }
+    final rng = Random.secure();
+    final hex = List.generate(16, (_) => rng.nextInt(16).toRadixString(16).toUpperCase()).join();
+    final generated = 'NF-${hex.substring(0, 4)}-${hex.substring(4, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}';
+    await p.setString(deviceCodeKey, generated);
+    return generated;
+  }
 
   static Future<String?> _cachedRaw() async {
     final p = await SharedPreferences.getInstance();
@@ -144,6 +160,9 @@ class LicenseService {
 
   static Future<void> _save(LicenseState state) async {
     final p = await SharedPreferences.getInstance();
+    if (state.deviceCode.isNotEmpty && _devicePattern.hasMatch(state.deviceCode.trim().toUpperCase())) {
+      await p.setString(deviceCodeKey, state.deviceCode.trim().toUpperCase());
+    }
     if (state.needsActivation) {
       await p.remove(cacheKey);
     } else {
@@ -152,8 +171,9 @@ class LicenseService {
   }
 
   static Future<LicenseState> fetchStatus() async {
+    final code = await getStableDeviceCode();
     try {
-      final data = await Api.get('/license/device', {'slot': slot}) as Map<String, dynamic>;
+      final data = await Api.get('/license/device', {'slot': slot, 'device_code': code}) as Map<String, dynamic>;
       final state = LicenseState.fromJson(data);
       await _save(state);
       return state;
@@ -165,9 +185,11 @@ class LicenseService {
   }
 
   static Future<LicenseState> activate(String token) async {
+    final code = await getStableDeviceCode();
     final data = await Api.post('/license/activate', {
       'token': token.trim(),
       'slot': slot,
+      'device_code': code,
     }) as Map<String, dynamic>;
     final state = LicenseState.fromJson(data);
     await _save(state);

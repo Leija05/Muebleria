@@ -1,117 +1,255 @@
 import type { CustomerRecord } from '@lib/types';
 import { BUSINESS } from '../../business';
 import { useSettings } from '@hooks/useApi';
-import { day, mxn } from '@lib/utils/format';
+import { mxn } from '@lib/utils/format';
 
 interface CreditApplicationPrintProps {
-  customer: CustomerRecord;
+  customer?: CustomerRecord | null;
+  blank?: boolean;
 }
 
-export function CreditApplicationPrint({ customer: c }: CreditApplicationPrintProps) {
-  const { data: settings } = useSettings();
-  const bizName = settings?.name ?? BUSINESS.name;
-  const bizAddress = settings?.address ?? BUSINESS.address;
-  const bizCity = settings?.city ?? BUSINESS.city;
-  const bizPhone = settings?.phone ?? BUSINESS.phone;
-  const officer = (c.credit_officer_name ?? c.created_by_name) ?? 'Asesor en turno';
-
-  const row = (label: string, val?: string | number | null) => (
-    <div className="border-b border-neutral-200 py-1.5 flex justify-between gap-4 text-xs">
-      <span className="font-semibold text-neutral-600">{label}</span>
-      <span className="font-medium text-neutral-900 text-right">{val !== undefined && val !== null && String(val).trim() ? String(val) : '__________________________'}</span>
+function LineField({
+  label,
+  value,
+  className = '',
+}: {
+  label: string;
+  value?: string | number | null;
+  className?: string;
+}) {
+  const display = value !== undefined && value !== null && String(value).trim() ? String(value) : '';
+  return (
+    <div className={`min-w-0 flex flex-col justify-end ${className}`}>
+      <div className="min-h-[16px] border-b border-[#64748B] px-0.5 pb-[1px] text-[10px] font-medium text-[#0F172A] leading-tight truncate">
+        {display || '\u00A0'}
+      </div>
+      <span className="mt-[2px] text-[8.2px] font-semibold text-[#475569] leading-none">{label}</span>
     </div>
   );
+}
+
+function PhoneLineField({
+  label,
+  value,
+  className = '',
+}: {
+  label: string;
+  value?: string | null;
+  className?: string;
+}) {
+  const display = value?.trim() ?? '';
+  return (
+    <div className={`min-w-0 flex flex-col justify-end ${className}`}>
+      <div className="min-h-[16px] border-b border-[#64748B] px-0.5 pb-[1px] text-[10px] font-medium text-[#0F172A] leading-tight flex items-end gap-1">
+        {display ? (
+          <span>{display}</span>
+        ) : (
+          <span className="text-[9.5px] text-[#64748B] tracking-wide">
+            (<span className="inline-block w-7" />)
+          </span>
+        )}
+      </div>
+      <span className="mt-[2px] text-[8.2px] font-semibold text-[#475569] leading-none">{label}</span>
+    </div>
+  );
+}
+
+function SectionBand({ title }: { title: string }) {
+  return (
+    <div className="bg-[#F1F5F9] border-y border-[#CBD5E1] px-2 py-[3px] text-[9px] font-extrabold uppercase tracking-[0.08em] text-[#1E293B]">
+      {title}
+    </div>
+  );
+}
+
+export function CreditApplicationPrint({ customer, blank = false }: CreditApplicationPrintProps) {
+  const { data: settings } = useSettings();
+  const bizName = settings?.name ?? BUSINESS.name;
+  const c = blank ? null : (customer ?? null);
+
+  const fullAddress = c
+    ? [c.address, c.neighborhood, c.city].filter(Boolean).join(', ')
+    : '';
+  const housing = (c?.housing_type ?? '').toLowerCase();
+  const isOwner = housing.includes('prop');
+  const isRent = housing.includes('rent');
+  const isOther = Boolean(housing) && !isOwner && !isRent;
+
+  const personalRefs = [0, 1, 2].map((i) => c?.personal_refs?.[i] ?? {});
+  const commercialRefs = [0, 1].map((i) => c?.commercial_refs?.[i] ?? {});
+  const rental = c?.rental_info ?? {};
 
   return (
-    <div className="nova-print-root bg-white text-neutral-900 p-6 sm:p-8 rounded-2xl border border-neutral-200 space-y-5 print:border-0 print:p-0">
-      <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b-2 border-neutral-900">
-        <div className="flex items-center gap-4">
-          <div className="shrink-0 rounded-xl border-2 border-neutral-900 bg-white px-2.5 py-1.5">
-            <img src="/logo-nova.png" alt="Nova Furniture" className="h-16 w-auto object-contain" />
-          </div>
+    <div className="nova-print-root bg-white text-[#0F172A] mx-auto w-full max-w-[216mm] p-3 sm:p-4 rounded-xl border border-neutral-200 print:border-0 print:rounded-none print:p-0 print:max-w-none font-sans">
+      <style>{`@media print { @page { size: letter portrait; margin: 11mm 12mm; } }`}</style>
+
+      {/* Encabezado */}
+      <div className="flex items-end justify-between gap-4 border-b-2 border-[#1E293B] pb-2 mb-2">
+        <div className="flex items-center gap-3 min-w-0">
+          <img
+            src="/logo-nova.png"
+            alt={bizName}
+            className="h-9 w-auto object-contain shrink-0 opacity-90"
+          />
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500">Expediente y Autorización de Crédito</p>
-            <h2 className="text-lg font-extrabold text-neutral-900">{bizName}</h2>
-            <p className="text-xs text-neutral-600">{bizAddress}, {bizCity} · Tel. {bizPhone}</p>
+            <h1 className="text-[16px] font-black tracking-[0.04em] uppercase text-[#1E293B] leading-none">
+              SOLICITUD DE CREDITO
+            </h1>
+            <p className="text-[8.5px] font-medium text-[#64748B] mt-0.5">{bizName}</p>
           </div>
         </div>
-        <div className="text-right text-xs">
-          <span className="inline-block px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider bg-neutral-100 border border-neutral-300">
-            Cliente #{c.id}
-          </span>
-          <p className="font-mono mt-1 text-neutral-600">Fecha: {day((c.credit_approved_at ?? c.created_at) ?? new Date().toISOString())}</p>
-          <p className="text-neutral-600">Tramitó crédito: <strong>{officer}</strong></p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-        <div className="rounded-xl border border-neutral-200 p-4 bg-neutral-50/70">
-          <h3 className="text-xs font-extrabold uppercase tracking-wider text-neutral-800 mb-2">1. Datos del Solicitante</h3>
-          {row('Nombre completo', c.name)}
-          {row('Teléfono principal', c.phone)}
-          {row('CURP', c.curp)}
-          {row('Folio / Clave INE', c.ine_folio)}
-          {row('Fecha nacimiento', c.birth_date)}
-          {row('Estado civil', c.marital_status)}
-          {row('Calle y número', c.address)}
-          {row('Colonia / Ciudad', [c.neighborhood, c.city].filter(Boolean).join(', '))}
-          {row('Tipo vivienda / Antigüedad', [c.housing_type, c.years_at_address].filter(Boolean).join(' · '))}
-          {row('Referencias domicilio', c.references_text)}
-        </div>
-
-        <div className="space-y-4">
-          <div className="rounded-xl border border-neutral-200 p-4 bg-neutral-50/70">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-neutral-800 mb-2">2. Datos Laborales y Línea</h3>
-            {row('Ocupación', c.occupation)}
-            {row('Empresa / Lugar trabajo', c.workplace)}
-            {row('Teléfono trabajo', c.work_phone)}
-            {row('Ingreso mensual aprox.', c.monthly_income ? mxn(c.monthly_income) : null)}
-            {row('Identificación revisada', c.id_checked ? 'Sí, verificada' : 'Pendiente')}
-            {row('Estado del crédito', c.credit_approved ? `APROBADO (${mxn(c.credit_limit)})` : 'En evaluación')}
-            {row('Asesor que sacó el crédito', officer)}
-          </div>
-
-          <div className="rounded-xl border-2 border-neutral-800 p-4 bg-[#fcfaf7]">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-neutral-900 mb-2">
-              3. Persona de Respaldo (si no contesta el titular)
-            </h3>
-            {row('Nombre completo respaldo', c.emergency_contact_name)}
-            {row('Teléfono de contacto', c.emergency_contact_phone)}
-            {row('Parentesco / Relación', c.emergency_contact_relation)}
+        <div className="flex items-end gap-4 shrink-0">
+          {c?.id ? (
+            <div className="text-right">
+              <span className="text-[8px] font-bold uppercase tracking-wider text-[#64748B] block">Folio</span>
+              <span className="text-[10px] font-bold text-[#1E293B]">#{c.id}</span>
+            </div>
+          ) : null}
+          <div className="flex items-end gap-1.5">
+            <span className="text-[9.5px] font-bold text-[#1E293B]">Fecha:</span>
+            <span className="inline-block w-36 border-b border-[#64748B] text-center text-[10px] font-medium pb-[1px]">
+              {c?.created_at ? new Date(c.created_at).toLocaleDateString('es-MX') : '\u00A0'}
+            </span>
           </div>
         </div>
       </div>
 
-      {c.credit_notes && (
-        <div className="rounded-xl border border-neutral-200 p-3 text-xs bg-neutral-50">
-          <strong>Observaciones del expediente:</strong> {c.credit_notes}
+      {/* Sección 1: Datos Generales del Solicitante */}
+      <div className="space-y-1.5 mb-2">
+        <SectionBand title="Sección 1 · Datos Generales del Solicitante" />
+        <div className="px-1 space-y-1.5">
+          <LineField label="Nombre completo" value={c?.name} />
+          <LineField label="Domicilio" value={fullAddress} />
+          <div className="grid grid-cols-3 gap-3">
+            <div className="flex flex-col justify-end">
+              <div className="min-h-[16px] border-b border-[#64748B] flex items-center justify-between px-0.5 text-[9.5px]">
+                <span className="text-[#475569]">Sí / No</span>
+                <span className="font-bold text-[#1E293B]">{c ? (isOwner ? 'X' : '') : ''}</span>
+              </div>
+              <span className="mt-[2px] text-[8.2px] font-semibold text-[#475569] leading-none">¿Es propietario?</span>
+            </div>
+            <div className="flex flex-col justify-end">
+              <div className="min-h-[16px] border-b border-[#64748B] flex items-center justify-between px-0.5 text-[9.5px]">
+                <span className="text-[#475569]">Sí / No</span>
+                <span className="font-bold text-[#1E293B]">{c ? (isRent ? 'X' : '') : ''}</span>
+              </div>
+              <span className="mt-[2px] text-[8.2px] font-semibold text-[#475569] leading-none">¿Renta?</span>
+            </div>
+            <LineField label="Otro" value={isOther ? c?.housing_type : ''} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <PhoneLineField label="Teléfono" value={c?.phone} />
+            <LineField label="Correo electrónico" value={c?.email} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <LineField label="Estado Civil" value={c?.marital_status} />
+            <LineField label="Ocupación" value={c?.occupation} />
+          </div>
+          <LineField label="Nombre de la empresa" value={c?.workplace} />
+          <LineField label="Domicilio del trabajo" value={c?.work_address} />
+          <div className="grid grid-cols-3 gap-3">
+            <PhoneLineField label="Teléfono" value={c?.work_phone} />
+            <LineField label="Puesto" value={c?.job_position} />
+            <LineField
+              label="Salario Mensual Neto $"
+              value={c?.monthly_income ? mxn(c.monthly_income) : ''}
+            />
+          </div>
         </div>
-      )}
-
-      <div className="rounded-xl border border-neutral-200 p-3 text-[11px] leading-relaxed text-neutral-700">
-        El solicitante declara bajo protesta de decir verdad que los datos y domicilio proporcionados son verídicos y autoriza a{' '}
-        <strong>{bizName}</strong> a validar su información y contactar a la persona de respaldo indicada en caso de no localizar al titular en su teléfono principal.
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-12 text-center">
-        <div>
-          <div className="border-t border-neutral-500 pt-2">
-            <p className="text-xs font-bold text-neutral-900">Firma del Cliente Solicitante</p>
-            <p className="text-[10px] text-neutral-500">{c.name}</p>
+      {/* Sección 2: Cónyuge */}
+      <div className="space-y-1.5 mb-2">
+        <SectionBand title="Sección 2 · Cónyuge" />
+        <div className="px-1 space-y-1.5">
+          <LineField label="Nombre completo" value={c?.spouse_name} />
+          <LineField label="Domicilio" value={c?.spouse_address} />
+          <div className="grid grid-cols-2 gap-3">
+            <PhoneLineField label="Teléfono" value={c?.spouse_phone} />
+            <LineField label="Correo electrónico" value={c?.spouse_email} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <LineField label="Estado Civil" value={c?.spouse_marital_status} />
+            <LineField label="Ocupación" value={c?.spouse_occupation} />
+          </div>
+          <LineField label="Nombre de la empresa" value={c?.spouse_company} />
+          <LineField label="Domicilio del trabajo" value={c?.spouse_work_address} />
+          <div className="grid grid-cols-3 gap-3">
+            <PhoneLineField label="Teléfono" value={c?.spouse_work_phone} />
+            <LineField label="Puesto" value={c?.spouse_position} />
+            <LineField label="Salario Mensual Neto $" value={c?.spouse_income} />
           </div>
         </div>
-        <div>
-          <div className="border-t border-neutral-500 pt-2">
-            <p className="text-xs font-bold text-neutral-900">Firma Persona de Respaldo / Aval</p>
-            <p className="text-[10px] text-neutral-500">{c.emergency_contact_name ?? 'Contacto en caso de no localizar'}</p>
+      </div>
+
+      {/* Sección 3: Referencias Personales / Familiares */}
+      <div className="space-y-1.5 mb-2">
+        <SectionBand title="Sección 3 · Referencias Personales / Familiares" />
+        <div className="grid grid-cols-1 gap-1.5 px-1">
+          {personalRefs.map((refItem, idx) => (
+            <div key={idx} className="rounded border border-[#CBD5E1] px-2 py-1 space-y-1">
+              <div className="flex items-end gap-2">
+                <span className="text-[8.5px] font-extrabold text-[#1E293B] pb-3 shrink-0">{idx + 1}.</span>
+                <LineField label="Nombre completo" value={refItem.name} className="flex-1" />
+              </div>
+              <LineField label="Domicilio" value={refItem.address} />
+              <div className="grid grid-cols-2 gap-3">
+                <PhoneLineField label="Teléfono" value={refItem.phone} />
+                <LineField label="Parentesco" value={refItem.relation} />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Arrendamiento */}
+        <div className="px-1 pt-0.5 space-y-1">
+          <LineField label="Arrendador (en caso de rentar casa)" value={rental.landlord_name} />
+          <div className="grid grid-cols-3 gap-3">
+            <div className="min-w-0 flex flex-col justify-end">
+              <div className="min-h-[16px] border-b border-[#64748B] px-0.5 pb-[1px] text-[10px] font-medium text-[#0F172A] flex items-end justify-between">
+                <span>{rental.rent_years ?? '\u00A0'}</span>
+                <span className="text-[9px] text-[#475569]">años</span>
+              </div>
+              <span className="mt-[2px] text-[8.2px] font-semibold text-[#475569] leading-none">Tiempo de renta</span>
+            </div>
+            <LineField label="Monto de renta $" value={rental.rent_amount} />
+            <LineField label="Tel. Arrendador" value={rental.landlord_phone} />
           </div>
         </div>
-        <div>
-          <div className="border-t border-neutral-500 pt-2">
-            <p className="text-xs font-bold text-neutral-900">Asesor que Tramitó el Crédito</p>
-            <p className="text-[10px] text-neutral-500">{officer}</p>
-          </div>
+      </div>
+
+      {/* Sección 4: Referencias Comerciales */}
+      <div className="space-y-1.5 mb-2">
+        <SectionBand title="Sección 4 · Referencias Comerciales" />
+        <div className="grid grid-cols-2 gap-2 px-1">
+          {commercialRefs.map((cref, idx) => (
+            <div key={idx} className="rounded border border-[#CBD5E1] px-2 py-1 space-y-1">
+              <div className="flex items-end gap-1.5">
+                <span className="text-[8.5px] font-extrabold text-[#1E293B] pb-3 shrink-0">{idx + 1}.</span>
+                <LineField label="Empresa" value={cref.company} className="flex-1" />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <LineField label="Tiempo de ser cliente" value={cref.client_time} />
+                <LineField label="¿Cta Activa? (Sí / No)" value={cref.active_account} />
+                <LineField label="Cta Saldada (Sí / No)" value={cref.paid_account} />
+              </div>
+              <LineField label="Monto de crédito autorizado $" value={cref.authorized_amount} />
+            </div>
+          ))}
         </div>
+      </div>
+
+      {/* Cierre: Firma y Nota obligatoria */}
+      <div className="pt-5 flex flex-col items-center">
+        <div className="w-64 border-t border-[#1E293B] pt-1 text-center">
+          <span className="text-[9.5px] font-bold tracking-wide text-[#1E293B]">Firma</span>
+        </div>
+      </div>
+
+      <div className="mt-2 rounded border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1.5 text-center">
+        <p className="text-[8.5px] italic font-semibold text-[#1E293B] leading-snug">
+          Nota: Adjuntar INE del solicitante y cónyuge, comprobante de domicilio reciente (máximo 3 meses) y comprobante de ingresos.
+        </p>
       </div>
     </div>
   );

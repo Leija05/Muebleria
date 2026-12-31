@@ -90,8 +90,13 @@ class _LicenseGateState extends State<LicenseGate> with SingleTickerProviderStat
   }
 
   Future<void> _open(Uri uri) async {
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    try {
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened) {
+        await launchUrl(uri, mode: LaunchMode.platformDefault);
+      }
+    } catch (_) {
+      await launchUrl(uri, mode: LaunchMode.platformDefault);
     }
   }
 
@@ -201,7 +206,15 @@ class _LicenseGateState extends State<LicenseGate> with SingleTickerProviderStat
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const NovaLogo(size: 260),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: scheme.outlineVariant),
+                        ),
+                        child: const NovaLogo(size: 240),
+                      ),
                       const SizedBox(height: 14),
                       Text(
                         'Activa tu licencia',
@@ -273,20 +286,24 @@ class _LicenseGateState extends State<LicenseGate> with SingleTickerProviderStat
                       const SizedBox(height: 16),
                       Wrap(
                         alignment: WrapAlignment.center,
-                        spacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 6,
                         children: [
                           Text('¿No tienes token?', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-                          TextButton(
+                          FilledButton.tonalIcon(
                             onPressed: status == null
                                 ? null
                                 : () => _open(Uri.parse('https://wa.me/${status.whatsapp}?text=${Uri.encodeComponent(status.requestMessage())}')),
-                            child: Text('WhatsApp ${status?.phone ?? ''}'),
+                            icon: const Icon(Icons.chat_rounded, color: Color(0xFF16A34A), size: 17),
+                            label: Text('WhatsApp ${status?.phone ?? ''}'),
                           ),
-                          TextButton(
+                          OutlinedButton.icon(
                             onPressed: status == null
                                 ? null
                                 : () => _open(Uri.parse('mailto:${status.email}?subject=${Uri.encodeComponent('Licencia Nova Furniture')}&body=${Uri.encodeComponent(status.requestMessage())}')),
-                            child: const Text('Correo'),
+                            icon: const Icon(Icons.mail_outline_rounded, size: 17),
+                            label: Text(status?.email ?? 'Correo'),
                           ),
                         ],
                       ),

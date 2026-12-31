@@ -10,7 +10,7 @@ import {
   type LicenseSlot,
 } from '@lib/licenses';
 import type { LicenseStatusResponse } from '@lib/types';
-import { AlertTriangle, Check, Copy, KeyRound, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Check, Copy, KeyRound, Mail, MessageCircle, RefreshCw } from 'lucide-react';
 import { RenewalModal } from './RenewalModal';
 
 interface CachedLicense {
@@ -125,13 +125,13 @@ export function LicenseGate({ children, slot = 'web' }: LicenseGateProps) {
 
   if (!status) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-neutral-950 text-white p-6">
-        <BrandLogo size="xl" tone="light" />
-        <p className="text-sm text-neutral-300">Verificando licencia...</p>
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#f7f4ef] text-neutral-900 dark:bg-[#191512] dark:text-white p-6">
+        <BrandLogo size="xl" tone="auto" />
+        <p className="text-sm text-neutral-600 dark:text-neutral-300">Verificando licencia...</p>
         <button
           type="button"
           onClick={() => void deviceQuery.refetch()}
-          className="px-4 py-2 rounded-lg bg-white text-neutral-900 text-sm font-medium inline-flex items-center gap-2"
+          className="px-4 py-2 rounded-lg bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-sm font-medium inline-flex items-center gap-2"
         >
           <RefreshCw className="h-4 w-4" /> Reintentar
         </button>
@@ -139,7 +139,7 @@ export function LicenseGate({ children, slot = 'web' }: LicenseGateProps) {
     );
   }
 
-  if (status.activated) {
+  if (status.activated && !celebration) {
     return (
       <>
         {(status.warning || status.expired) && (
@@ -175,37 +175,37 @@ export function LicenseGate({ children, slot = 'web' }: LicenseGateProps) {
   const mailUrl = `mailto:${contact.email}?subject=${encodeURIComponent('Licencia Nova Furniture')}&body=${encodeURIComponent(buildLicenseRequestMessage(status.device_code))}`;
 
   return (
-    <div className="min-h-screen bg-[#191512] flex items-center justify-center p-4 sm:p-8">
-      <div className="w-full max-w-md rounded-3xl bg-white text-neutral-900 p-7 sm:p-9 shadow-2xl space-y-6 animate-[novaFadeIn_.35s_ease]">
+    <div className="min-h-screen bg-[#f5efe8] dark:bg-[#161210] flex items-center justify-center p-4 sm:p-8 transition-colors">
+      <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#221c18] text-neutral-900 dark:text-neutral-100 border border-neutral-200 dark:border-neutral-800 p-7 sm:p-9 shadow-2xl space-y-6 animate-[novaFadeIn_.35s_ease]">
         <div className="flex flex-col items-center text-center">
-          <div className="w-full max-w-[300px] rounded-2xl bg-white border border-neutral-200 p-3 shadow-sm">
-            <BrandLogo size="xl" className="w-full justify-center" />
+          <div className="w-full max-w-[300px] rounded-2xl bg-[#fbf8f4] dark:bg-[#181310] border border-neutral-200 dark:border-neutral-800 p-3.5 shadow-sm">
+            <BrandLogo size="xl" tone="auto" className="w-full justify-center" />
           </div>
           <h1 className="text-xl font-extrabold tracking-tight mt-5">Activa tu licencia</h1>
-          <p className="text-sm text-neutral-500 mt-1">
+          <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-1">
             Un solo token para web/escritorio y app móvil en esta computadora.
           </p>
         </div>
 
-        <div className="rounded-2xl border-2 border-neutral-900 bg-neutral-50 p-4 space-y-1.5">
+        <div className="rounded-2xl border-2 border-neutral-900 dark:border-neutral-700 bg-neutral-50 dark:bg-[#191411] p-4 space-y-1.5">
           <div className="flex items-center justify-between">
-            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500">Código de tu computadora</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">Código de tu computadora</p>
             <button
               type="button"
               onClick={() => void copyCode()}
-              className="text-xs font-semibold text-[#b4532a] inline-flex items-center gap-1"
+              className="text-xs font-semibold text-[#b4532a] dark:text-[#e3865e] inline-flex items-center gap-1"
             >
               {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
               {copied ? 'Copiado' : 'Copiar'}
             </button>
           </div>
-          <p className="font-mono text-lg sm:text-xl font-extrabold tracking-[0.06em] select-all break-all" data-testid="device-code">
+          <p className="font-mono text-lg sm:text-xl font-extrabold tracking-[0.06em] select-all break-all text-neutral-950 dark:text-white" data-testid="device-code">
             {status.device_code}
           </p>
         </div>
 
         <form onSubmit={(e) => void handleActivate(e)} className="space-y-3">
-          <label htmlFor="license-token" className="block text-xs font-bold uppercase tracking-[0.14em] text-neutral-600">
+          <label htmlFor="license-token" className="block text-xs font-bold uppercase tracking-[0.14em] text-neutral-600 dark:text-neutral-400">
             Token del desarrollador
           </label>
           <input
@@ -216,33 +216,44 @@ export function LicenseGate({ children, slot = 'web' }: LicenseGateProps) {
             value={token}
             onChange={(e) => setToken(e.target.value)}
             placeholder="NF1.eyJ..."
-            className="w-full px-4 py-3 rounded-xl border border-neutral-300 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+            className="w-full px-4 py-3 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#191411] text-neutral-900 dark:text-neutral-100 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-[#b4532a]"
           />
           <button
             type="submit"
             disabled={activate.isPending}
-            className="w-full py-3 rounded-xl bg-neutral-900 text-white text-sm font-bold inline-flex items-center justify-center gap-2 hover:bg-[#b4532a] transition-colors disabled:opacity-50"
+            className="w-full py-3 rounded-xl bg-neutral-900 dark:bg-[#b4532a] text-white text-sm font-bold inline-flex items-center justify-center gap-2 hover:bg-[#b4532a] dark:hover:bg-[#c86237] transition-colors disabled:opacity-50"
           >
             <KeyRound className="h-4 w-4" />
             {activate.isPending ? 'Activando...' : 'Activar licencia'}
           </button>
-          {error && <p role="alert" className="text-sm text-red-700 font-medium text-center">{error}</p>}
+          {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400 font-medium text-center">{error}</p>}
         </form>
 
-        <div className="pt-4 border-t border-neutral-200 flex flex-wrap items-center justify-center gap-3 text-xs text-neutral-600">
-          <span>¿No tienes token?</span>
-          <a href={whatsappUrl} target="_blank" rel="noreferrer" className="font-bold text-emerald-700 underline">
+        <div className="pt-4 border-t border-neutral-200 dark:border-neutral-800 flex flex-wrap items-center justify-center gap-2.5 text-xs text-neutral-600 dark:text-neutral-400">
+          <span className="w-full text-center">¿No tienes token?</span>
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-3 py-1.5 font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors"
+          >
+            <MessageCircle className="h-3.5 w-3.5" />
             WhatsApp {contact.phone}
           </a>
-          <span>·</span>
-          <a href={mailUrl} className="font-bold text-neutral-900 underline">{contact.email}</a>
+          <a
+            href={mailUrl}
+            className="inline-flex items-center gap-1.5 rounded-full bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 px-3 py-1.5 font-bold text-neutral-900 dark:text-neutral-100 hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors"
+          >
+            <Mail className="h-3.5 w-3.5" />
+            {contact.email}
+          </a>
         </div>
       </div>
 
       {celebration && (
         <SuccessCelebration
           title="¡Licencia activada!"
-          detail={celebration ?? undefined}
+          detail={celebration}
           onDone={() => setCelebration(null)}
         />
       )}

@@ -103,6 +103,36 @@ class GeoService {
     });
   }
 
+  static Future<Map<String, dynamic>?> sendDriverLocation(
+    RoutePoint point, {
+    int? deliveryId,
+    bool returningToBranch = false,
+  }) async {
+    try {
+      return await Api.postMap('/driver-location', {
+        'lat': point.lat,
+        'lng': point.lng,
+        if (point.accuracy != null) 'accuracy': point.accuracy,
+        if (deliveryId != null) 'delivery_id': deliveryId,
+        'returning_to_branch': returningToBranch,
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> stopDriverLocation({String reason = 'Llegó a sucursal'}) async {
+    try {
+      await Api.postMap('/driver-location/stop', {'reason': reason});
+    } catch (_) {
+      // Silenciar error si ya no hay conexión al terminar
+    }
+  }
+
+  static double distanceMeters(RoutePoint a, RoutePoint b) {
+    return Geolocator.distanceBetween(a.lat, a.lng, b.lat, b.lng);
+  }
+
   static Future<RouteResult?> shortestRoute(RoutePoint from, RoutePoint to) async {
     try {
       final data = await Api.getMap('/geo/route', {

@@ -28,6 +28,80 @@ export function licenseCacheKey(slot: LicenseSlot): string {
   return `nova:license:${slot}`;
 }
 
+const DEVICE_STORAGE_KEY = 'nova:device_code';
+const DEVICE_COOKIE_KEY = 'nova_device_code';
+const DEVICE_CODE_PATTERN = /^NF-[0-9A-F]{4}(-[0-9A-F]{4}){3}$/;
+
+let cachedClientDeviceCode: string | null = null;
+
+function readDeviceCookie(): string | null {
+  if (typeof document === 'undefined') return null;
+  const parts = document.cookie ? document.cookie.split('; ') : [];
+  for (const part of parts) {
+    if (part.startsWith(`${DEVICE_COOKIE_KEY}=`)) {
+      const value = decodeURIComponent(part.slice(DEVICE_COOKIE_KEY.length + 1)).trim().toUpperCase();
+      if (DEVICE_CODE_PATTERN.test(value)) return value;
+    }
+  }
+  return null;
+}
+
+function persistClientDeviceCode(code: string) {
+  cachedClientDeviceCode = code;
+  try {
+    localStorage.setItem(DEVICE_STORAGE_KEY, code);
+  } catch {
+    // almacenamiento local no disponible
+  }
+  try {
+    if (typeof document !== 'undefined') {
+      document.cookie = `${DEVICE_COOKIE_KEY}=${encodeURIComponent(code)}; path=/; max-age=315360000; SameSite=Lax`;
+    }
+  } catch {
+    // cookie no disponible
+  }
+}
+
+export async function resolveClientDeviceCode(): Promise<string> {
+  if (cachedClientDeviceCode && DEVICE_CODE_PATTERN.test(cachedClientDeviceCode)) {
+    return cachedClientDeviceCode;
+  }
+
+  try {
+    const desktopInfo = await window.novaDesktop?.getDeviceCode?.();
+    const hardwareCode = desktopInfo?.device_code?.trim().toUpperCase();
+    if (hardwareCode && DEVICE_CODE_PATTERN.test(hardwareCode)) {
+      persistClientDeviceCode(hardwareCode);
+      return hardwareCode;
+    }
+  } catch {
+    // entorno web estándar
+  }
+
+  try {
+    const stored = localStorage.getItem(DEVICE_STORAGE_KEY)?.trim().toUpperCase();
+    if (stored && DEVICE_CODE_PATTERN.test(stored)) {
+      persistClientDeviceCode(stored);
+      return stored;
+    }
+  } catch {
+    // continuar con cookie
+  }
+
+  const fromCookie = readDeviceCookie();
+  if (fromCookie) {
+    persistClientDeviceCode(fromCookie);
+    return fromCookie;
+  }
+
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  const generated = `NF-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}`;
+  persistClientDeviceCode(generated);
+  return generated;
+}
+
 export function daysUntilLicense(expiresAt: string): number {
   const expiry = new Date(`${expiresAt.slice(0, 10)}T00:00:00`);
   const now = new Date();

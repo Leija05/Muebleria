@@ -1,6 +1,8 @@
+import { useRef, useState } from 'react';
 import type { ProductRecord } from '@lib/types';
 import { formatPriceShort, groupProductsForPriceList, type PriceCategoryKey } from '@lib/utils/priceList';
 import { day } from '@lib/utils/format';
+import { Move, Scaling } from 'lucide-react';
 
 interface PrintPriceListProps {
   products: ProductRecord[];
@@ -77,23 +79,208 @@ export function PrintPriceTag({ product }: PrintPriceTagProps) {
   );
 }
 
-interface PrintPriceTagsProps {
-  products: ProductRecord[];
+export interface PriceTagLayout {
+  id: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fontScale: number;
 }
 
-export function PrintPriceTags({ products }: PrintPriceTagsProps) {
-  return (
-    <div className="nova-print-root nova-print-sheet bg-white text-neutral-900">
-      <div className="nova-price-tags-grid">
-        {products.map((product) => (
-          <div key={product.id} className="nova-price-tag-item flex flex-col items-center justify-center text-center border border-dashed border-neutral-400 rounded-lg px-3 py-2">
-            <div className="rounded-lg border-2 border-neutral-900 bg-white px-2 py-0.5">
-              <img src="/logo-nova.png" alt="Nova Furniture" className="h-16 w-auto object-contain" />
+const SHEET_WIDTH = 720;
+
+export function buildAutoTagLayouts(products: ProductRecord[]): Record<number, PriceTagLayout> {
+  const count = products.length;
+  const cols = count <= 1 ? 1 : count <= 4 ? 2 : 3;
+  const gap = 14;
+  const padding = 14;
+  const colW = Math.floor((SHEET_WIDTH - padding * 2 - gap * (cols - 1)) / cols);
+  const rowH = count === 1 ? 300 : cols === 2 ? 210 : 175;
+  const defaultScale = count === 1 ? 1.55 : cols === 2 ? 1.1 : 0.92;
+  const map: Record<number, PriceTagLayout> = {};
+  products.forEach((p, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    map[p.id] = {
+      id: p.id,
+      x: padding + col * (colW + gap),
+      y: padding + row * (rowH + gap),
+      width: colW,
+      height: rowH,
+      fontScale: defaultScale,
+    };
+  });
+  return map;
+}
+
+interface PrintPriceTagsProps {
+  products: ProductRecord[];
+  editable?: boolean;
+  layouts?: Record<number, PriceTagLayout>;
+  selectedTagId?: number | null;
+  onSelectTag?: (id: number) => void;
+  onChangeLayout?: (id: number, patch: Partial<PriceTagLayout>) => void;
+}
+
+export function PrintPriceTags({
+  products,
+  editable = false,
+  layouts,
+  selectedTagId = null,
+  onSelectTag,
+  onChangeLayout,
+}: PrintPriceTagsProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [dragging, setDragging] = useState<{
+    id: number;
+    mode: 'move' | 'resize';
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    origW: number;
+    origH: number;
+  } | null>(null);
+
+  if (!editable || !layouts || !onChangeLayout) {
+    return (
+      <div className="nova-print-root nova-print-sheet bg-white text-neutral-900">
+        <div className="nova-price-tags-grid">
+          {products.map((product) => (
+            <div key={product.id} className="nova-price-tag-item flex flex-col items-center justify-center text-center border border-dashed border-neutral-400 rounded-lg px-3 py-2">
+              <div className="rounded-lg border-2 border-neutral-900 bg-white px-2 py-0.5">
+                <img src="/logo-nova.png" alt="Nova Furniture" className="h-16 w-auto object-contain" />
+              </div>
+              <p className="text-[26pt] leading-none font-black tabular-nums mt-2">{formatPriceShort(product.price_cash)}</p>
+              <p className="text-[11pt] font-bold uppercase tracking-[0.04em] mt-2">{product.name}</p>
             </div>
-            <p className="text-[26pt] leading-none font-black tabular-nums mt-2">{formatPriceShort(product.price_cash)}</p>
-            <p className="text-[11pt] font-bold uppercase tracking-[0.04em] mt-2">{product.name}</p>
-          </div>
-        ))}
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const fallbackLayouts = buildAutoTagLayouts(products);
+  const maxBottom = products.reduce((max, p) => {
+    const item = layouts[p.id] ?? fallbackLayouts[p.id];
+    if (!item) return max;
+    return Math.max(max, item.y + item.height + 24);
+  }, 560);
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragging) return;
+    const dx = e.clientX - dragging.startX;
+    const dy = e.clientY - dragging.startY;
+    if (dragging.mode === 'move') {
+      const nextX = Math.max(4, Math.min(SHEET_WIDTH - dragging.origW - 4, Math.round(dragging.origX + dx)));
+      const nextY = Math.max(4, Math.round(dragging.origY + dy));
+      onChangeLayout(dragging.id, { x: nextX, y: nextY });
+    } else {
+      const nextW = Math.max(135, Math.min(SHEET_WIDTH - dragging.origX - 8, Math.round(dragging.origW + dx)));
+      const nextH = Math.max(115, Math.min(540, Math.round(dragging.origH + dy)));
+      onChangeLayout(dragging.id, { width: nextW, height: nextH });
+    }
+  };
+
+  const stopDrag = () => {
+    if (dragging) setDragging(null);
+  };
+
+  return (
+    <div className="nova-print-root nova-print-sheet bg-white text-neutral-900 rounded-xl border border-neutral-300 shadow-sm overflow-x-auto print:border-0 print:shadow-none print:overflow-visible">
+      <div
+        ref={containerRef}
+        onPointerMove={handlePointerMove}
+        onPointerUp={stopDrag}
+        onPointerCancel={stopDrag}
+        style={{ width: `${SHEET_WIDTH}px`, minHeight: `${Math.max(560, maxBottom)}px` }}
+        className="relative mx-auto bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] print:bg-none select-none touch-none"
+      >
+        {products.map((product) => {
+          const lay = layouts[product.id] ?? fallbackLayouts[product.id]!;
+          const isSelected = selectedTagId === product.id;
+          const logoH = Math.round(Math.max(28, Math.min(92, lay.height * 0.24 * lay.fontScale)));
+          const priceSize = Math.round(Math.max(18, Math.min(54, Math.min(lay.width * 0.145, lay.height * 0.2) * lay.fontScale)));
+          const titleSize = Math.round(Math.max(10, Math.min(20, lay.width * 0.052 * lay.fontScale)));
+
+          return (
+            <div
+              key={product.id}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onSelectTag?.(product.id);
+                setDragging({
+                  id: product.id,
+                  mode: 'move',
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  origX: lay.x,
+                  origY: lay.y,
+                  origW: lay.width,
+                  origH: lay.height,
+                });
+              }}
+              style={{
+                left: `${lay.x}px`,
+                top: `${lay.y}px`,
+                width: `${lay.width}px`,
+                height: `${lay.height}px`,
+              }}
+              className={`absolute flex flex-col items-center justify-center text-center rounded-lg px-2.5 py-2 cursor-move transition-shadow ${
+                isSelected
+                  ? 'border-2 border-[#b4532a] ring-2 ring-[#b4532a]/25 bg-white shadow-md print:border print:border-dashed print:border-neutral-400 print:ring-0 print:shadow-none'
+                  : 'border border-dashed border-neutral-400 bg-white/95 hover:border-neutral-700'
+              }`}
+            >
+              <span className="print-hidden absolute top-1 left-1.5 inline-flex items-center gap-1 rounded bg-neutral-100 px-1.5 py-0.5 text-[9px] font-bold text-neutral-500 pointer-events-none">
+                <Move className="h-2.5 w-2.5" /> Mover
+              </span>
+              <div className="rounded-lg border-2 border-neutral-900 bg-white px-2 py-0.5 pointer-events-none">
+                <img
+                  src="/logo-nova.png"
+                  alt="Nova Furniture"
+                  style={{ height: `${logoH}px` }}
+                  className="w-auto object-contain"
+                />
+              </div>
+              <p
+                style={{ fontSize: `${priceSize}px` }}
+                className="leading-none font-black tabular-nums mt-2 pointer-events-none"
+              >
+                {formatPriceShort(product.price_cash)}
+              </p>
+              <p
+                style={{ fontSize: `${titleSize}px` }}
+                className="font-bold uppercase tracking-[0.04em] mt-1.5 line-clamp-2 pointer-events-none"
+              >
+                {product.name}
+              </p>
+              <button
+                type="button"
+                aria-label={`Cambiar tamaño de etiqueta ${product.name}`}
+                title="Arrastra para cambiar tamaño"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onSelectTag?.(product.id);
+                  setDragging({
+                    id: product.id,
+                    mode: 'resize',
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origX: lay.x,
+                    origY: lay.y,
+                    origW: lay.width,
+                    origH: lay.height,
+                  });
+                }}
+                className="print-hidden absolute bottom-1 right-1 h-6 w-6 rounded-md bg-[#b4532a] text-white grid place-items-center cursor-nwse-resize shadow-sm hover:bg-[#933e23]"
+              >
+                <Scaling className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

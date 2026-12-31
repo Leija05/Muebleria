@@ -62,22 +62,40 @@ class _RenewalSheetState extends State<_RenewalSheet> {
     return lines.join('\n');
   }
 
-  Future<void> _send(bool whatsapp) async {
-    if (_selectedId == null) {
+  Future<void> _launchUri(Uri uri, String label) async {
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok) {
+        final fallback = await launchUrl(uri, mode: LaunchMode.platformDefault);
+        if (!fallback && mounted) {
+          toast(context, 'No se pudo abrir $label', error: true);
+        }
+      }
+    } catch (_) {
+      try {
+        final fallback = await launchUrl(uri, mode: LaunchMode.platformDefault);
+        if (!fallback && mounted) {
+          toast(context, 'No se pudo abrir $label', error: true);
+        }
+      } catch (_) {
+        if (mounted) toast(context, 'No se pudo abrir $label', error: true);
+      }
+    }
+  }
+
+  Future<void> _send(bool whatsapp, {bool requirePlan = true}) async {
+    if (requirePlan && _selectedId == null) {
       toast(context, 'Selecciona 1 licencia para continuar', error: true);
       return;
     }
-    final encoded = Uri.encodeComponent(_message);
+    final text = _selectedId != null
+        ? _message
+        : 'Hola, quiero renovar la licencia de Nova Furniture.\nCódigo de dispositivo: ${widget.status.deviceCode}';
+    final encoded = Uri.encodeComponent(text);
     final uri = whatsapp
         ? Uri.parse('https://wa.me/${widget.status.whatsapp}?text=$encoded')
         : Uri.parse('mailto:${widget.status.email}?subject=${Uri.encodeComponent('Renovación de licencia Nova Furniture')}&body=$encoded');
-    try {
-      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-        throw Exception('No se pudo abrir la aplicación');
-      }
-    } catch (_) {
-      if (mounted) toast(context, 'No se pudo abrir ${whatsapp ? 'WhatsApp' : 'el correo'}', error: true);
-    }
+    await _launchUri(uri, whatsapp ? 'WhatsApp' : 'el correo');
   }
 
   void _selectOne(LicensePlan plan) {
@@ -252,7 +270,7 @@ class _RenewalSheetState extends State<_RenewalSheet> {
               Expanded(
                 child: FilledButton.icon(
                   onPressed: _selectedId == null ? null : () => _send(true),
-                  icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                  icon: const Icon(Icons.chat_rounded, size: 18),
                   label: const Text('WhatsApp'),
                 ),
               ),
@@ -260,11 +278,37 @@ class _RenewalSheetState extends State<_RenewalSheet> {
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: _selectedId == null ? null : () => _send(false),
-                  icon: const Icon(Icons.mail_outline, size: 18),
+                  icon: const Icon(Icons.mail_rounded, size: 18),
                   label: const Text('Correo'),
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: scheme.outlineVariant),
+            ),
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                ActionChip(
+                  avatar: const Icon(Icons.chat_rounded, color: Color(0xFF16A34A), size: 17),
+                  label: Text(widget.status.phone, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                  onPressed: () => _send(true, requirePlan: false),
+                ),
+                ActionChip(
+                  avatar: Icon(Icons.mail_outline_rounded, color: AppColors.brand, size: 17),
+                  label: Text(widget.status.email, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                  onPressed: () => _send(false, requirePlan: false),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 6),
           TextButton.icon(

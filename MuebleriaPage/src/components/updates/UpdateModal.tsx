@@ -2,8 +2,6 @@ import { useEffect, useState } from 'react';
 import {
   ArrowDownToLine,
   CheckCircle2,
-  ExternalLink,
-  GitBranch,
   RefreshCw,
   RotateCcw,
   Rocket,
@@ -29,8 +27,9 @@ declare global {
   interface Window {
     novaDesktop?: {
       isElectron: boolean;
-      getAppInfo: () => Promise<{ isElectron: boolean; version: string; platform: string; repo: string }>;
-      checkUpdates: () => Promise<{ delegatedToWeb?: boolean; ok?: boolean; version?: string; repo?: string; error?: string }>;
+      getAppInfo: () => Promise<{ isElectron: boolean; version: string; platform: string; device_code?: string }>;
+      getDeviceCode?: () => Promise<{ device_code: string; device_label?: string }>;
+      checkUpdates: () => Promise<{ delegatedToWeb?: boolean; ok?: boolean; version?: string; error?: string }>;
       downloadUpdate: () => Promise<{ ok: boolean }>;
       installUpdate: () => void;
       print?: () => Promise<void> | void;
@@ -40,7 +39,7 @@ declare global {
 }
 
 export const CURRENT_APP_VERSION = '2.0.0';
-export const GITHUB_REPO = 'Leija05/Muebleria';
+const GITHUB_REPO = 'Leija05/Muebleria';
 
 function compareVersions(a: string, b: string): number {
   const pa = a.replace(/^v/i, '').split('.').map((n) => Number(n) || 0);
@@ -207,12 +206,10 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false }: UpdateModa
         {/* Header */}
         <div className="relative flex items-center justify-between px-6 pt-5 pb-3 border-b border-white/10">
           <div className="flex items-center gap-2.5">
-            <BrandLogo size="sm" />
+            <BrandLogo size="sm" tone="light" />
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary-300">GitHub Auto-Updater</p>
-              <p className="text-xs text-neutral-400 flex items-center gap-1">
-                <GitBranch className="h-3 w-3" /> {GITHUB_REPO}
-              </p>
+              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary-300">Actualizador del Sistema</p>
+              <p className="text-xs text-neutral-400">Nova Furniture · v{appVersion}</p>
             </div>
           </div>
           <button
@@ -263,7 +260,7 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false }: UpdateModa
                 : isAvailable
                   ? '¡Nueva versión disponible!'
                   : isDownloading
-                    ? 'Descargando paquete desde GitHub'
+                    ? 'Descargando actualización'
                     : isDownloaded
                       ? 'Actualización lista para instalar'
                       : state.status === 'error'
@@ -275,7 +272,7 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false }: UpdateModa
               {isAvailable || isDownloading || isDownloaded
                 ? state.releaseName ?? `Nova Furniture v${state.version}`
                 : isChecking
-                  ? 'Verificando GitHub Releases...'
+                  ? 'Verificando actualizaciones disponibles...'
                   : `Nova Furniture v${appVersion}`}
             </h2>
 
@@ -327,16 +324,6 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false }: UpdateModa
 
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
-            {state.releaseUrl && (
-              <a
-                href={state.releaseUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="mr-auto inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-300 hover:text-white"
-              >
-                Ver en GitHub <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-            )}
             <Button type="button" variant="ghost" className="text-neutral-300 hover:text-white hover:bg-white/10" onClick={onClose}>
               Cerrar
             </Button>

@@ -15,8 +15,8 @@ import {
   TabsTrigger,
   toastHelpers,
 } from '@components/ui';
-import { CURRENT_APP_VERSION, GITHUB_REPO, UpdateModal } from '@components/updates/UpdateModal';
-import { useSeedDemo, useSettings, useTestAI, useUpdateSettings } from '@hooks/useApi';
+import { CURRENT_APP_VERSION, UpdateModal } from '@components/updates/UpdateModal';
+import { useSettings, useTestAI, useUpdateSettings } from '@hooks/useApi';
 import type { AIProviderStatus, BusinessSettings } from '@lib/types';
 import {
   BrainCircuit,
@@ -25,14 +25,12 @@ import {
   Eye,
   EyeOff,
   FileText,
-  GitBranch,
   KeyRound,
   MonitorDown,
   Rocket,
   Save,
   ShieldAlert,
   Sliders,
-  Sparkles,
   Trash2,
   Zap,
 } from 'lucide-react';
@@ -84,7 +82,6 @@ const PROVIDER_CARDS: {
 export function SettingsPage() {
   const { data: settings, isLoading } = useSettings();
   const updateSettings = useUpdateSettings();
-  const seedDemo = useSeedDemo();
   const testAI = useTestAI();
 
   const [tab, setTab] = useState('ia');
@@ -102,7 +99,6 @@ export function SettingsPage() {
   });
   const [testingProvider, setTestingProvider] = useState<AIProviderKey | 'auto' | null>(null);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
-  const [updateDemoMode, setUpdateDemoMode] = useState(false);
 
   const form = useForm<BusinessSettings>();
 
@@ -205,15 +201,6 @@ export function SettingsPage() {
     }
   };
 
-  const handleSeedDemo = async () => {
-    try {
-      const res = await seedDemo.mutateAsync();
-      toastHelpers.success(`Catálogo demo listo: ${res.products_created} muebles 3D y ${res.customers_created} clientes nuevos`);
-    } catch (err) {
-      toastHelpers.error(err instanceof Error ? err.message : 'Error al cargar datos demo');
-    }
-  };
-
   const statusBadge = (info?: AIProviderStatus) => {
     if (!info?.configured) {
       return (
@@ -254,21 +241,9 @@ export function SettingsPage() {
               type="button"
               variant="outline"
               leftIcon={<Rocket className="h-4 w-4" />}
-              onClick={() => {
-                setUpdateDemoMode(false);
-                setUpdateModalOpen(true);
-              }}
+              onClick={() => setUpdateModalOpen(true)}
             >
               Buscar actualizaciones
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              leftIcon={<Sparkles className="h-4 w-4" />}
-              onClick={() => void handleSeedDemo()}
-              loading={seedDemo.isPending}
-            >
-              Cargar catálogo demo 3D
             </Button>
           </div>
         }
@@ -292,7 +267,7 @@ export function SettingsPage() {
                 <Sliders className="mr-2 inline h-4 w-4" /> Reglas y Contratos
               </TabsTrigger>
               <TabsTrigger value="desktop">
-                <MonitorDown className="mr-2 inline h-4 w-4" /> Escritorio &amp; GitHub
+                <MonitorDown className="mr-2 inline h-4 w-4" /> Actualizaciones
               </TabsTrigger>
             </TabsList>
 
@@ -564,14 +539,14 @@ export function SettingsPage() {
                 <div className="nova-gradient-hero p-6 text-white rounded-2xl">
                   <div className="flex flex-wrap items-center justify-between gap-4">
                     <div className="flex items-center gap-4">
-                      <BrandLogo size="xl" animated />
+                      <BrandLogo size="xl" tone="light" animated />
                       <div>
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-200">
-                          <GitBranch className="h-3.5 w-3.5" /> {GITHUB_REPO}
+                          Actualización del sistema
                         </span>
-                        <h3 className="mt-2 text-2xl font-extrabold tracking-tight">Nova Furniture Desktop (.exe)</h3>
+                        <h3 className="mt-2 text-2xl font-extrabold tracking-tight">Nova Furniture · Escritorio</h3>
                         <p className="text-xs text-neutral-200 mt-0.5">
-                          Versión v{CURRENT_APP_VERSION} · Soporte nativo Electron + instalador Windows y actualizaciones automáticas desde GitHub Releases.
+                          Versión instalada v{CURRENT_APP_VERSION} · Mantén tu sistema al día con mejoras de velocidad, visor 3D y funciones nuevas.
                         </p>
                       </div>
                     </div>
@@ -580,43 +555,25 @@ export function SettingsPage() {
                         type="button"
                         variant="secondary"
                         leftIcon={<Rocket className="h-4 w-4 text-primary-700" />}
-                        onClick={() => {
-                          setUpdateDemoMode(false);
-                          setUpdateModalOpen(true);
-                        }}
+                        onClick={() => setUpdateModalOpen(true)}
                       >
-                        Buscar en GitHub
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="border-white/30 text-white hover:bg-white/10"
-                        leftIcon={<Sparkles className="h-4 w-4" />}
-                        onClick={() => {
-                          setUpdateDemoMode(true);
-                          setUpdateModalOpen(true);
-                        }}
-                      >
-                        Vista previa de actualización
+                        Buscar actualizaciones
                       </Button>
                     </div>
                   </div>
                 </div>
-                <CardContent className="pt-5 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-                  <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 p-3.5">
-                    <p className="font-bold text-neutral-900 dark:text-neutral-100">Compilar instalador .exe</p>
-                    <p className="mt-1 font-mono text-primary-700 dark:text-primary-300">npm run electron:exe</p>
-                    <p className="mt-1 text-neutral-500">Genera instalador NSIS y ejecutable portátil en dist-electron/.</p>
+                <CardContent className="pt-5 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                  <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 p-4">
+                    <p className="font-bold text-neutral-900 dark:text-neutral-100">Instalación automática</p>
+                    <p className="mt-1 text-neutral-500">
+                      Cuando haya una versión nueva disponible podrás descargarla e instalarla directamente desde aquí sin perder tus datos.
+                    </p>
                   </div>
-                  <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 p-3.5">
-                    <p className="font-bold text-neutral-900 dark:text-neutral-100">Publicar Release en GitHub</p>
-                    <p className="mt-1 font-mono text-primary-700 dark:text-primary-300">npm run electron:publish</p>
-                    <p className="mt-1 text-neutral-500">Sube el .exe y latest.yml a GitHub Releases para auto-actualizar.</p>
-                  </div>
-                  <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 p-3.5">
-                    <p className="font-bold text-neutral-900 dark:text-neutral-100">Motor Python Integrado</p>
-                    <p className="mt-1 font-mono text-emerald-700 dark:text-emerald-400">FastAPI + MongoDB</p>
-                    <p className="mt-1 text-neutral-500">Al abrir la app de escritorio, verifica e inicia la API local en el puerto 8000.</p>
+                  <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 p-4">
+                    <p className="font-bold text-neutral-900 dark:text-neutral-100">Respaldo y compatibilidad</p>
+                    <p className="mt-1 text-neutral-500">
+                      Todas las actualizaciones conservan tu catálogo, clientes, créditos, contratos y licencia activa.
+                    </p>
                   </div>
                 </CardContent>
               </Card>
@@ -634,7 +591,6 @@ export function SettingsPage() {
       <UpdateModal
         isOpen={updateModalOpen}
         onClose={() => setUpdateModalOpen(false)}
-        demoTrigger={updateDemoMode}
       />
     </div>
   );

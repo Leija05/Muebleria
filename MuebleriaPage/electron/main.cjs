@@ -1,7 +1,9 @@
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
-const { spawn } = require('node:child_process');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const { spawn, execFileSync } = require('node:child_process');
 const { createConnection } = require('node:net');
 
 let autoUpdater = null;
@@ -66,7 +68,7 @@ function configureUpdater() {
   });
 
   autoUpdater.on('checking-for-update', () => {
-    emitUpdate({ status: 'checking', message: 'Consultando lanzamientos en GitHub...' });
+    emitUpdate({ status: 'checking', message: 'Buscando actualizaciones disponibles...' });
   });
 
   autoUpdater.on('update-available', (info) => {
@@ -110,20 +112,80 @@ function configureUpdater() {
   autoUpdater.on('error', (err) => {
     emitUpdate({
       status: 'error',
-      message: err?.message || 'No se pudo comprobar actualizaciones en GitHub.',
+      message: err?.message || 'No se pudo comprobar actualizaciones.',
     });
   });
 }
 
+function readWindowsMachineGuid() {
+  if (process.platform !== 'win32') return '';
+  try {
+    const out = execFileSync(
+      'reg',
+      ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'],
+      { encoding: 'utf-8', windowsHide: true, timeout: 2500 }
+    );
+    const match = /MachineGuid\s+REG_SZ\s+([^\r\n]+)/i.exec(out);
+    return match ? match[1].trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+function getPersistentDeviceCode() {
+  const filePath = path.join(app.getPath('userData'), 'nova-device.json');
+  try {
+    if (fs.existsSync(filePath)) {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+      if (parsed && typeof parsed.device_code === 'string' && /^NF-[0-9A-F]{4}(-[0-9A-F]{4}){3}$/.test(parsed.device_code)) {
+        return parsed.device_code;
+      }
+    }
+  } catch {
+    // regenera de forma determinista con hardware
+  }
+
+  const machineGuid = readWindowsMachineGuid();
+  const netIfaces = os.networkInterfaces();
+  const macs = Object.values(netIfaces)
+    .flat()
+    .filter((n) => n && !n.internal && n.mac && n.mac !== '00:00:00:00:00:00')
+    .map((n) => n.mac)
+    .sort()
+    .join(',');
+  const seed = [
+    machineGuid,
+    os.hostname(),
+    os.platform(),
+    os.arch(),
+    os.cpus()?.[0]?.model || '',
+    macs,
+  ].join('|');
+  const hex = crypto.createHash('sha256').update(seed).digest('hex').slice(0, 16).toUpperCase();
+  const code = `NF-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}`;
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify({ device_code: code, machine: os.hostname() }), 'utf-8');
+  } catch {
+    // almacenamiento opcional
+  }
+  return code;
+}
+
 function createWindow() {
-  const iconPath = path.resolve(__dirname, '../build/icon.png');
+  const candidateIcons = [
+    path.resolve(__dirname, '../build/icon.png'),
+    path.resolve(__dirname, '../public/icon.png'),
+    path.resolve(process.resourcesPath || '', 'build/icon.png'),
+  ];
+  const iconPath = candidateIcons.find((p) => fs.existsSync(p));
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 880,
     minWidth: 1024,
     minHeight: 680,
     title: 'Nova Furniture · Escritorio',
-    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    icon: iconPath,
     backgroundColor: '#1c1a18',
     autoHideMenuBar: true,
     show: false,
@@ -133,6 +195,9 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
+  if (iconPath && typeof mainWindow.setIcon === 'function') {
+    mainWindow.setIcon(iconPath);
+  }
 
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
@@ -170,13 +235,18 @@ ipcMain.handle('nova:app-info', () => ({
   isElectron: true,
   version: app.getVersion(),
   platform: process.platform,
-  repo: `${GITHUB_OWNER}/${GITHUB_REPO}`,
+  device_code: getPersistentDeviceCode(),
+}));
+
+ipcMain.handle('nova:device-code', () => ({
+  device_code: getPersistentDeviceCode(),
+  device_label: os.hostname(),
 }));
 
 ipcMain.handle('nova:check-updates', async () => {
   if (!app.isPackaged || !autoUpdater) {
-    emitUpdate({ status: 'checking', message: 'Consultando GitHub Releases...' });
-    return { delegatedToWeb: true, version: app.getVersion(), repo: `${GITHUB_OWNER}/${GITHUB_REPO}` };
+    emitUpdate({ status: 'checking', message: 'Buscando actualizaciones disponibles...' });
+    return { delegatedToWeb: true, version: app.getVersion() };
   }
   try {
     await autoUpdater.checkForUpdates();

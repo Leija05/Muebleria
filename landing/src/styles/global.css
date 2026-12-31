@@ -944,6 +944,97 @@ a {
 
 .invest-note {
   margin-top: 20px;
+}
+
+.impl-box {
+  margin-top: 28px;
+  padding: 24px 26px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line-strong);
+  background: linear-gradient(135deg, rgba(180, 83, 42, 0.06), rgba(217, 164, 88, 0.08));
+}
+
+.impl-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.impl-head .mono {
+  color: var(--accent);
+}
+
+.impl-head h3 {
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, 2.2vw, 1.65rem);
+  font-weight: 400;
+  margin-top: 4px;
+}
+
+.impl-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fffaf4;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.impl-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+.impl-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface, rgba(255, 250, 244, 0.72));
+  border: 1px solid var(--line);
+}
+
+.impl-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.impl-item strong {
+  display: block;
+  font-size: 0.92rem;
+  margin-bottom: 2px;
+}
+
+.impl-item p {
+  font-size: 0.82rem;
+  color: var(--soft);
+  line-height: 1.45;
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .impl-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .impl-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.invest-note {
+  margin-top: 20px;
   color: var(--faint);
   font-size: 0.8rem;
 }

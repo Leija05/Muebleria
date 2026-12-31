@@ -11,12 +11,12 @@ import {
   type Column,
 } from '@components/ui';
 import { PageHeader } from '@components/layout';
-import { useDeliveries, useUpdateDeliveryStatus } from '@hooks/useApi';
+import { useDeliveries, useDriverLocations, useUpdateDeliveryStatus } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
 import { day, formatFolio, mxn } from '@lib/utils/format';
 import type { DeliveryRecord } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
-import { MapPin, Printer, Truck, Check, XCircle, Phone, Eye, ClipboardCheck, PackageCheck, Route, List, Lock } from 'lucide-react';
+import { MapPin, Printer, Truck, Check, XCircle, Phone, Eye, ClipboardCheck, PackageCheck, Route, List, Lock, Radio, RefreshCw, ExternalLink } from 'lucide-react';
 import { SignatureCapture } from '@components/deliveries/SignatureCapture';
 import { DeliveryChecklistModal } from '@components/deliveries/DeliveryChecklistModal';
 import { DeliveryRoutesPanel } from './DeliveryRoutesPanel';
@@ -39,10 +39,11 @@ export function DeliveriesPage() {
 
   const [date, setDate] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const [activeTab, setActiveTab] = useState<'list' | 'routes'>('list');
+  const [activeTab, setActiveTab] = useState<'list' | 'routes' | 'tracking'>('list');
   const [checklistTarget, setChecklistTarget] = useState<DeliveryRecord | null>(null);
 
   const { data: deliveries = [], isLoading } = useDeliveries(date || undefined);
+  const { data: liveTracking, refetch: refetchTracking, isFetching: trackingFetching } = useDriverLocations(true);
   const updateStatus = useUpdateDeliveryStatus();
 
   const [deliverTarget, setDeliverTarget] = useState<DeliveryRecord | null>(null);
@@ -372,6 +373,23 @@ export function DeliveriesPage() {
           >
             <Route className="h-4 w-4" /> Rutas optimizadas
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('tracking')}
+            aria-pressed={activeTab === 'tracking'}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors ${
+              activeTab === 'tracking'
+                ? 'bg-white dark:bg-neutral-900 text-primary-800 dark:text-primary-300 shadow-sm'
+                : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100'
+            }`}
+          >
+            <Radio className="h-4 w-4" /> Rastreo en vivo
+            {(liveTracking?.drivers.filter((d) => d.tracking).length ?? 0) > 0 && (
+              <span className="ml-1 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                {liveTracking?.drivers.filter((d) => d.tracking).length}
+              </span>
+            )}
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -424,13 +442,126 @@ export function DeliveriesPage() {
             />
           </CardContent>
         </Card>
-      ) : (
+      ) : activeTab === 'routes' ? (
         <DeliveryRoutesPanel
           date={date || undefined}
           canOperate={canOperate}
           deliveries={deliveries}
           onOpenChecklist={(d) => setChecklistTarget(d)}
         />
+      ) : (
+        <Card>
+          <CardContent className="space-y-4 pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+                  <Radio className="h-4 w-4 text-emerald-600" />
+                  Ubicación en vivo de repartidores
+                </h2>
+                <p className="text-xs text-neutral-500">
+                  Se activa automáticamente cuando el repartidor inicia una ruta de entrega y se detiene al llegar a la sucursal.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${trackingFetching ? 'animate-spin' : ''}`} />}
+                onClick={() => void refetchTracking()}
+              >
+                Actualizar GPS
+              </Button>
+            </div>
+
+            {(!liveTracking?.drivers || liveTracking.drivers.length === 0) ? (
+              <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-700 p-8 text-center text-sm text-neutral-500">
+                Ningún repartidor ha compartido ubicación todavía. El rastreo comienza al pulsar <strong>Iniciar ruta</strong> en la app móvil.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {liveTracking.drivers.map((driver) => {
+                  const hasCoords = typeof driver.lat === 'number' && typeof driver.lng === 'number';
+                  const mapsUrl = hasCoords ? `https://www.google.com/maps?q=${driver.lat},${driver.lng}` : null;
+                  const distText =
+                    typeof driver.distance_to_branch_m === 'number'
+                      ? driver.distance_to_branch_m >= 1000
+                        ? `${(driver.distance_to_branch_m / 1000).toFixed(2)} km`
+                        : `${Math.round(driver.distance_to_branch_m)} m`
+                      : '—';
+                  return (
+                    <div
+                      key={driver.user_id}
+                      className={`rounded-2xl border p-4 space-y-3 transition-colors ${
+                        driver.tracking
+                          ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20'
+                          : 'border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-900/40'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+                            <Truck className="h-4 w-4 text-primary-700" />
+                            {driver.user_name}
+                          </p>
+                          <p className="text-xs text-neutral-500 mt-0.5">
+                            {driver.tracking
+                              ? driver.returning_to_branch
+                                ? 'Regresando a sucursal'
+                                : driver.delivery_id
+                                  ? `En ruta · Entrega #${driver.delivery_id}${driver.delivery_customer ? ` (${driver.delivery_customer})` : ''}`
+                                  : 'En ruta'
+                              : driver.stopped_reason ?? 'En sucursal (rastreo detenido)'}
+                          </p>
+                        </div>
+                        <Badge variant={driver.tracking ? 'success' : 'neutral'} size="sm" dot>
+                          {driver.tracking ? 'En vivo' : 'Detenido'}
+                        </Badge>
+                      </div>
+
+                      {driver.delivery_address && driver.tracking && (
+                        <p className="text-xs text-neutral-600 dark:text-neutral-300 flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5 shrink-0 text-primary-700" />
+                          <span className="truncate">{driver.delivery_address}</span>
+                        </p>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-2 text-xs rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800 p-2.5">
+                        <div>
+                          <span className="text-neutral-500 block text-[10px] uppercase font-bold">Distancia a sucursal</span>
+                          <span className="font-semibold text-neutral-900 dark:text-neutral-100">{distText}</span>
+                        </div>
+                        <div>
+                          <span className="text-neutral-500 block text-[10px] uppercase font-bold">Último reporte</span>
+                          <span className="font-semibold text-neutral-900 dark:text-neutral-100">
+                            {driver.updated_at ? new Date(driver.updated_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {hasCoords && (
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-mono text-neutral-500">
+                            {driver.lat!.toFixed(5)}, {driver.lng!.toFixed(5)}
+                          </span>
+                          {mapsUrl && (
+                            <a
+                              href={mapsUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 font-semibold text-primary-700 dark:text-primary-400 hover:underline"
+                            >
+                              Ver en mapa <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
       )}
 
       {/* Modal confirmar entrega */}

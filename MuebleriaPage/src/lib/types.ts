@@ -23,10 +23,33 @@ export interface UserRecord {
   active: boolean;
 }
 
+export interface CreditPersonalRef {
+  name?: string;
+  address?: string;
+  phone?: string;
+  relation?: string;
+}
+
+export interface CreditCommercialRef {
+  company?: string;
+  client_time?: string;
+  active_account?: string;
+  paid_account?: string;
+  authorized_amount?: string;
+}
+
+export interface CreditRentalInfo {
+  landlord_name?: string;
+  rent_years?: string;
+  rent_amount?: string;
+  landlord_phone?: string;
+}
+
 export interface CustomerRecord {
   id: number;
   name: string;
   phone: string;
+  email?: string | null;
   address?: string | null;
   neighborhood?: string | null;
   city?: string | null;
@@ -37,10 +60,26 @@ export interface CustomerRecord {
   marital_status?: string | null;
   occupation?: string | null;
   workplace?: string | null;
+  work_address?: string | null;
+  job_position?: string | null;
   work_phone?: string | null;
   monthly_income?: number | null;
   housing_type?: string | null;
   years_at_address?: string | null;
+  spouse_name?: string | null;
+  spouse_address?: string | null;
+  spouse_phone?: string | null;
+  spouse_email?: string | null;
+  spouse_marital_status?: string | null;
+  spouse_occupation?: string | null;
+  spouse_company?: string | null;
+  spouse_work_address?: string | null;
+  spouse_work_phone?: string | null;
+  spouse_position?: string | null;
+  spouse_income?: string | null;
+  personal_refs?: CreditPersonalRef[] | null;
+  rental_info?: CreditRentalInfo | null;
+  commercial_refs?: CreditCommercialRef[] | null;
   emergency_contact_name?: string | null;
   emergency_contact_phone?: string | null;
   emergency_contact_relation?: string | null;
@@ -684,4 +723,28 @@ export interface ReportsResponse {
     low_stock_count: number;
     out_of_stock_count: number;
   };
+}
+
+export interface DriverLocationRecord {
+  user_id: number;
+  user_name: string;
+  role: string;
+  lat: number | null;
+  lng: number | null;
+  accuracy?: number | null;
+  delivery_id?: number | null;
+  delivery_customer?: string | null;
+  delivery_address?: string | null;
+  returning_to_branch: boolean;
+  distance_to_branch_m?: number | null;
+  tracking: boolean;
+  arrived_at_branch?: boolean;
+  stopped_reason?: string | null;
+  stopped_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface DriverLocationsResponse {
+  branch: { lat: number; lng: number; address?: string };
+  drivers: DriverLocationRecord[];
 }

@@ -30,6 +30,15 @@ export const basePrices = [
   { label: 'Renta mensual', value: monthlyRent, detail: 'Uso continuo del sistema' },
 ] as const;
 
+export const implementationIncludes = [
+  { title: 'Instalación completa', detail: 'Configuración en computadoras de tienda, escritorio Windows y app móvil.' },
+  { title: 'Adaptar catálogo a la app', detail: 'Carga de tus muebles, precios de contado/crédito y modelos 3D listos.' },
+  { title: 'Tu logotipo y marca', detail: 'Integración del logotipo de tu mueblería en pantallas, tickets y PDFs.' },
+  { title: 'Clientes y usuarios', detail: 'Registro inicial de clientes, saldos y cuentas por rol para tu equipo.' },
+  { title: 'Capacitación práctica', detail: 'Recorrido completo para vendedores, cobradores, bodega y repartidores.' },
+  { title: '2 meses gratis de soporte y cambios', detail: 'Acompañamiento, ajustes y mejoras en la app sin costo los primeros 2 meses.' },
+] as const;
+
 export const plans = [
   {
     id: 'mes',
@@ -141,9 +150,9 @@ export const extras = [
 ] as const;
 
 export const startSteps = [
-  { title: 'Ajustamos Mobiko a tu negocio', text: 'Usuarios, catálogo, precios y formas de pago.' },
-  { title: 'Probamos tus flujos', text: 'Ventas, cobranza y entregas con datos de ejemplo.' },
-  { title: 'Arrancas con capacitación', text: 'Recorrido por puesto y acompañamiento inicial.' },
+  { title: 'Instalamos y cargamos tu catálogo', text: 'Adaptamos productos, logotipo, clientes y usuarios.' },
+  { title: 'Capacitamos a todo tu equipo', text: 'Práctica en vivo con ventas, cobranza, crédito y entregas.' },
+  { title: '2 meses de soporte y cambios gratis', text: 'Acompañamiento directo y ajustes a la app sin costo inicial.' },
 ] as const;
 
 export const faqs = [

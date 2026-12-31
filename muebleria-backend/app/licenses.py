@@ -87,8 +87,15 @@ def normalize_device_code(value: Any) -> str:
     return "NF-" + "-".join(body[i : i + 4] for i in range(0, 16, 4))
 
 
-def device_identity() -> dict[str, str]:
-    """Identidad persistente y estable de esta computadora."""
+def device_identity(provided_code: str | None = None, *, label: str | None = None) -> dict[str, str]:
+    """Identidad persistente y estable de esta computadora o dispositivo."""
+    if provided_code and str(provided_code).strip():
+        code = normalize_device_code(provided_code)
+        return {
+            "device_code": code,
+            "device_label": str(label or platform.node() or "Computadora").strip()[:80],
+        }
+
     if _DEVICE_FILE.exists():
         try:
             stored = json.loads(_DEVICE_FILE.read_text(encoding="utf-8"))

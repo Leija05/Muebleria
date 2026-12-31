@@ -21,7 +21,7 @@ import { RoomPlanner3D, type PlacedRoomItem } from '@components/three/RoomPlanne
 import { inferShape3D, resolveDimensionsCm } from '@components/three/furnitureBuilder';
 import { checkRoomItemIssues } from '@components/three/software3DRenderer';
 import { analyzePhotoLocally } from '@components/three/photoTo3D';
-import { useAnalyzeFurniturePhoto, useProducts, useSeedDemo, useSettings, useUpdateProduct } from '@hooks/useApi';
+import { useAnalyzeFurniturePhoto, useProducts, useSettings, useUpdateProduct } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
 import { mxn } from '@lib/utils/format';
 import { formatProductWhatsApp } from '@lib/utils/whatsapp';
@@ -117,7 +117,6 @@ export function Showroom3DPage() {
   const { data: settings } = useSettings();
   const updateProduct = useUpdateProduct();
   const analyzePhoto = useAnalyzeFurniturePhoto();
-  const seedDemo = useSeedDemo();
 
   const [tab, setTab] = useState('visor');
   const [search, setSearch] = useState('');
@@ -260,15 +259,6 @@ export function Showroom3DPage() {
     }
   };
 
-  const handleSeedDemo = async () => {
-    try {
-      const res = await seedDemo.mutateAsync();
-      toastHelpers.success(`Catálogo listo: ${res.products_created} muebles 3D y ${res.customers_created} clientes agregados`);
-    } catch (err) {
-      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo cargar el catálogo demo');
-    }
-  };
-
   const addProductToRoom = (product: ProductRecord) => {
     const uid = `${product.id}-${Date.now()}`;
     const offset = (roomItems.length % 4) * 0.55 - 0.7;
@@ -344,11 +334,6 @@ export function Showroom3DPage() {
             <Button type="button" variant="outline" size="sm" onClick={() => navigate('/productos')}>
               Catálogo en tabla
             </Button>
-            {isAdmin && (
-              <Button type="button" variant="outline" size="sm" leftIcon={<Sparkles className="h-4 w-4" />} onClick={() => void handleSeedDemo()} loading={seedDemo.isPending}>
-                Cargar catálogo demo 3D
-              </Button>
-            )}
           </div>
         }
       />
@@ -358,14 +343,9 @@ export function Showroom3DPage() {
           <EmptyState
             icon={Box}
             title="Aún no hay muebles en el inventario"
-            description="Carga el catálogo demo con 8 muebles 3D y medidas reales, o da de alta tus productos en Inventario."
+            description="Da de alta tus muebles en Inventario o genera un modelo 3D desde una foto para visualizarlos aquí."
             action={
               <div className="flex flex-wrap justify-center gap-2">
-                {isAdmin && (
-                  <Button type="button" leftIcon={<Sparkles className="h-4 w-4" />} onClick={() => void handleSeedDemo()} loading={seedDemo.isPending}>
-                    Cargar catálogo demo 3D
-                  </Button>
-                )}
                 <Button type="button" variant="outline" onClick={() => navigate('/productos')}>
                   Ir a Inventario
                 </Button>

@@ -1,8 +1,13 @@
-import { useMemo, useState } from 'react';
-import { PrintPriceList, PrintPriceTag, PrintPriceTags } from '@components/print/PrintPriceList';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  PrintPriceList,
+  PrintPriceTags,
+  buildAutoTagLayouts,
+  type PriceTagLayout,
+} from '@components/print/PrintPriceList';
 import { useProducts } from '@hooks/useApi';
 import { downloadCsv, mxn } from '@lib/utils/format';
-import { Download, Printer, Tag } from 'lucide-react';
+import { Download, LayoutGrid, Printer, Tag } from 'lucide-react';
 import { printCleanSheet } from '@lib/utils/print';
 
 export function PriceListPage() {
@@ -10,6 +15,8 @@ export function PriceListPage() {
   const [mode, setMode] = useState<'list' | 'tags'>('list');
   const [selectedIds, setSelectedIds] = useState<Record<number, boolean>>({});
   const [tagQuery, setTagQuery] = useState('');
+  const [tagLayouts, setTagLayouts] = useState<Record<number, PriceTagLayout>>({});
+  const [activeTagId, setActiveTagId] = useState<number | null>(null);
 
   const chosen = useMemo(() => products.filter((p) => selectedIds[p.id]), [products, selectedIds]);
   const visibleForPicker = useMemo(() => {
@@ -41,7 +48,37 @@ export function PriceListPage() {
     );
   };
 
-  const printableTags = mode === 'tags' ? (chosen.length > 0 ? chosen : products.slice(0, 10)) : [];
+  const printableTags = useMemo(
+    () => (mode === 'tags' ? (chosen.length > 0 ? chosen : products.slice(0, 10)) : []),
+    [mode, chosen, products]
+  );
+
+  useEffect(() => {
+    if (printableTags.length === 0) return;
+    setTagLayouts((prev) => {
+      const auto = buildAutoTagLayouts(printableTags);
+      const next: Record<number, PriceTagLayout> = {};
+      printableTags.forEach((p) => {
+        next[p.id] = prev[p.id] ?? auto[p.id]!;
+      });
+      return next;
+    });
+  }, [printableTags]);
+
+  const handleAutoArrange = () => {
+    setTagLayouts(buildAutoTagLayouts(printableTags));
+  };
+
+  const handleUpdateTag = (id: number, patch: Partial<PriceTagLayout>) => {
+    setTagLayouts((prev) => {
+      const cur = prev[id];
+      if (!cur) return prev;
+      return { ...prev, [id]: { ...cur, ...patch } };
+    });
+  };
+
+  const activeLayout = activeTagId ? tagLayouts[activeTagId] : null;
+  const activeProduct = activeTagId ? printableTags.find((p) => p.id === activeTagId) ?? null : null;
 
   return (
     <div className="space-y-5">
@@ -115,16 +152,75 @@ export function PriceListPage() {
               ))}
             </div>
             <p className="text-[11px] text-neutral-500">
-              Se acomodan varias etiquetas por hoja para optimizar espacio. Si eliges una sola, se imprime a tamaño grande.
+              Las etiquetas se acomodan automáticamente. Puedes arrastrar cualquiera para moverla y usar la esquina inferior derecha o los controles para redimensionarla.
             </p>
           </div>
 
-          <div className="lg:col-span-2">
-            {printableTags.length === 1 ? (
-              <PrintPriceTag product={printableTags[0]!} />
-            ) : (
-              <PrintPriceTags products={printableTags} />
-            )}
+          <div className="lg:col-span-2 space-y-3">
+            <div className="print-hidden rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleAutoArrange}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 inline-flex items-center gap-1.5"
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" /> Reacomodar automático
+                </button>
+                <span className="text-xs text-neutral-500">
+                  {activeProduct
+                    ? `Editando: ${activeProduct.name}`
+                    : 'Haz clic en una etiqueta para ajustar su tamaño'}
+                </span>
+              </div>
+
+              {activeLayout && (
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <label className="inline-flex items-center gap-1.5 font-medium">
+                    Ancho:
+                    <input
+                      type="range"
+                      min={135}
+                      max={680}
+                      value={activeLayout.width}
+                      onChange={(e) => handleUpdateTag(activeLayout.id, { width: Number(e.target.value) })}
+                    />
+                    <span className="font-mono w-11">{activeLayout.width}px</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 font-medium">
+                    Alto:
+                    <input
+                      type="range"
+                      min={115}
+                      max={520}
+                      value={activeLayout.height}
+                      onChange={(e) => handleUpdateTag(activeLayout.id, { height: Number(e.target.value) })}
+                    />
+                    <span className="font-mono w-11">{activeLayout.height}px</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 font-medium">
+                    Texto:
+                    <input
+                      type="range"
+                      min={0.6}
+                      max={1.8}
+                      step={0.05}
+                      value={activeLayout.fontScale}
+                      onChange={(e) => handleUpdateTag(activeLayout.id, { fontScale: Number(e.target.value) })}
+                    />
+                    <span className="font-mono w-10">{activeLayout.fontScale.toFixed(1)}x</span>
+                  </label>
+                </div>
+              )}
+            </div>
+
+            <PrintPriceTags
+              products={printableTags}
+              editable
+              layouts={tagLayouts}
+              selectedTagId={activeTagId}
+              onSelectTag={(id) => setActiveTagId(id)}
+              onChangeLayout={handleUpdateTag}
+            />
           </div>
         </div>
       ) : (

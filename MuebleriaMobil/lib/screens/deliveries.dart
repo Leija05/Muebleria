@@ -27,6 +27,12 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
   String _status = 'abiertas';
   Future<List<Delivery>>? _future;
   Timer? _refreshTimer;
+  StreamSubscription<RoutePoint>? _trackingSub;
+  bool _trackingActive = false;
+  bool _returningToBranch = false;
+  int? _trackingDeliveryId;
+  double? _branchDistanceM;
+  DateTime? _lastLocationSent;
 
   @override
   void initState() {
@@ -39,8 +45,87 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
 
   @override
   void dispose() {
+    _trackingSub?.cancel();
     _refreshTimer?.cancel();
     super.dispose();
+  }
+
+  Future<void> _pushDriverPoint(
+    RoutePoint point, {
+    int? deliveryId,
+    bool returningToBranch = false,
+  }) async {
+    final res = await GeoService.sendDriverLocation(
+      point,
+      deliveryId: deliveryId,
+      returningToBranch: returningToBranch,
+    );
+    if (!mounted || res == null) return;
+    final arrived = res['arrived_at_branch'] == true || res['tracking'] == false;
+    final dist = (res['distance_to_branch_m'] as num?)?.toDouble();
+    setState(() {
+      _branchDistanceM = dist;
+    });
+    if (arrived && _trackingActive) {
+      await _stopLiveTracking(notifyServer: false);
+      if (mounted) {
+        toast(context, 'Llegaste a sucursal · Rastreo detenido automáticamente');
+      }
+    }
+  }
+
+  Future<void> _beginLiveTracking({
+    int? deliveryId,
+    bool returningToBranch = false,
+    RoutePoint? initialPoint,
+  }) async {
+    await _trackingSub?.cancel();
+    setState(() {
+      _trackingActive = true;
+      _returningToBranch = returningToBranch;
+      _trackingDeliveryId = deliveryId;
+      _lastLocationSent = null;
+    });
+
+    final seed = initialPoint ?? await GeoService.currentPosition();
+    if (seed != null) {
+      _lastLocationSent = DateTime.now();
+      await _pushDriverPoint(
+        seed,
+        deliveryId: deliveryId,
+        returningToBranch: returningToBranch,
+      );
+    }
+
+    if (!mounted || !_trackingActive) return;
+    _trackingSub = GeoService.positionStream().listen((point) {
+      final now = DateTime.now();
+      if (_lastLocationSent != null &&
+          now.difference(_lastLocationSent!).inSeconds < 5) {
+        return;
+      }
+      _lastLocationSent = now;
+      _pushDriverPoint(
+        point,
+        deliveryId: _trackingDeliveryId,
+        returningToBranch: _returningToBranch,
+      );
+    });
+  }
+
+  Future<void> _stopLiveTracking({bool notifyServer = true}) async {
+    await _trackingSub?.cancel();
+    _trackingSub = null;
+    if (notifyServer) {
+      await GeoService.stopDriverLocation(reason: 'Llegó a sucursal');
+    }
+    if (mounted) {
+      setState(() {
+        _trackingActive = false;
+        _returningToBranch = false;
+        _trackingDeliveryId = null;
+      });
+    }
   }
 
   Future<void> _reload() async {
@@ -147,10 +232,12 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
   Future<void> _startRoute(Delivery d) async {
     final gps = await GeoService.currentPosition();
     if (!await _changeStatus(d, 'en_ruta', gps: gps)) return;
+    await _beginLiveTracking(deliveryId: d.id, returningToBranch: false, initialPoint: gps);
     await _openDirections(d);
   }
 
   Future<void> _goToBranch(Delivery d) async {
+    await _beginLiveTracking(returningToBranch: true);
     final branch = GeoService.parse(d.branchLat, d.branchLng);
     final address = d.branchAddress ?? '';
     final ok = await GeoService.openDirections(null, branch, address);
@@ -829,6 +916,45 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                 ),
               ),
               const SizedBox(height: 12),
+              if (_trackingActive) ...[
+                AppCard(
+                  child: Row(
+                    children: [
+                      const Icon(Icons.my_location_rounded, color: AppColors.brand, size: 22),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _returningToBranch
+                                  ? 'Regresando a sucursal · Rastreo activo'
+                                  : 'En ruta · Entrega #${_trackingDeliveryId ?? ''}',
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                            ),
+                            Text(
+                              _branchDistanceM != null
+                                  ? 'Distancia a sucursal: ${GeoService.formatDistance(_branchDistanceM!.round())} (se detiene al llegar)'
+                                  : 'Compartiendo ubicación en vivo con sucursal',
+                              style: TextStyle(fontSize: 11.5, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.tonalIcon(
+                        onPressed: () async {
+                          await _stopLiveTracking(notifyServer: true);
+                          if (mounted) toast(context, 'Rastreo detenido en sucursal');
+                        },
+                        icon: const Icon(Icons.storefront_rounded, size: 17),
+                        label: const Text('Llegué'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               SectionHeader(
                 title: 'Entregas',
                 subtitle: '$pending pendientes · ${rows.length} mostradas',
