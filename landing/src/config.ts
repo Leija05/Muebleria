@@ -74,6 +74,7 @@ export const simPlans = [
 
 export const highlights = [
   { value: '104', label: 'Abonos por venta a crédito' },
+  { value: 'TODO', label: 'Todo tu personal usa el sistema' },
   { value: '3D', label: 'Muestra y vende cada espacio' },
   { value: 'GPS', label: 'Entregas con firma y foto' },
 ] as const;
