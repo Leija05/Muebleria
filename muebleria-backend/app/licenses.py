@@ -183,6 +183,18 @@ def verify_token(token: str) -> dict[str, Any]:
     if not isinstance(slots, list) or not slots or any(s not in SLOTS for s in slots):
         fail("El token de licencia no es válido")
     payload["allowed_slots"] = [s for s in SLOTS if s in slots]
+    raw_web = payload.get("web_max_uses")
+    raw_mob = payload.get("mobile_max_uses")
+    payload["web_max_uses"] = (
+        max(0, int(raw_web))
+        if raw_web is not None
+        else (payload["computers_count"] if "web" in payload["allowed_slots"] else 0)
+    )
+    payload["mobile_max_uses"] = (
+        max(0, int(raw_mob))
+        if raw_mob is not None
+        else (1 if "mobile" in payload["allowed_slots"] else 0)
+    )
     return payload
 
 

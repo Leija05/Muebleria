@@ -104,7 +104,7 @@ describe('Lista de precios imprimible', () => {
     expect(screen.getByText('$12,900')).toBeInTheDocument();
     expect(screen.queryByText(/Costo/i)).not.toBeInTheDocument();
     expect(screen.queryByText('Salas')).not.toBeInTheDocument();
-    expect(screen.getByAltText('Nova Furniture')).toHaveClass('h-28');
+    expect(screen.getByRole('img', { name: 'Nova Furniture' })).toHaveClass('h-24');
   });
 
   it('muestra varias etiquetas de muebles en una sola hoja y usa logo SVG en la interfaz', () => {

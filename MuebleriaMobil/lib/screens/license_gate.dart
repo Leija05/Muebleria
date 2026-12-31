@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
@@ -222,54 +221,19 @@ class _LicenseGateState extends State<LicenseGate> with SingleTickerProviderStat
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Un solo token para web/escritorio y app móvil en esta computadora.',
+                        'Ingresa el token de activación generado para tu sucursal desde la computadora principal.',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
                       ),
                       const SizedBox(height: 18),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: scheme.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: scheme.outlineVariant, width: 1.5),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text('CÓDIGO DE TU COMPUTADORA', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: scheme.onSurfaceVariant)),
-                                TextButton.icon(
-                                  onPressed: () {
-                                    final code = status?.deviceCode ?? '';
-                                    if (code.isNotEmpty) {
-                                      Clipboard.setData(ClipboardData(text: code));
-                                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Código copiado')));
-                                    }
-                                  },
-                                  icon: const Icon(Icons.copy, size: 15),
-                                  label: const Text('Copiar'),
-                                ),
-                              ],
-                            ),
-                            SelectableText(
-                              status?.deviceCode ?? '—',
-                              style: const TextStyle(fontFamily: 'monospace', fontSize: 19, fontWeight: FontWeight.bold),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
                       TextField(
                         controller: _tokenController,
                         autocorrect: false,
                         enableSuggestions: false,
                         decoration: const InputDecoration(
-                          labelText: 'Token del desarrollador',
+                          labelText: 'Token de activación',
                           hintText: 'NF1.eyJ...',
+                          prefixIcon: Icon(Icons.vpn_key_outlined),
                           border: OutlineInputBorder(),
                         ),
                       ),
@@ -294,14 +258,16 @@ class _LicenseGateState extends State<LicenseGate> with SingleTickerProviderStat
                           FilledButton.tonalIcon(
                             onPressed: status == null
                                 ? null
-                                : () => _open(Uri.parse('https://wa.me/${status.whatsapp}?text=${Uri.encodeComponent(status.requestMessage())}')),
+                                : () => _open(Uri.parse(
+                                    'https://wa.me/${status.whatsapp}?text=${Uri.encodeComponent('Hola, necesito activar la app móvil de Nova Furniture con el token de mi mueblería.')}')),
                             icon: const Icon(Icons.chat_rounded, color: Color(0xFF16A34A), size: 17),
                             label: Text('WhatsApp ${status?.phone ?? ''}'),
                           ),
                           OutlinedButton.icon(
                             onPressed: status == null
                                 ? null
-                                : () => _open(Uri.parse('mailto:${status.email}?subject=${Uri.encodeComponent('Licencia Nova Furniture')}&body=${Uri.encodeComponent(status.requestMessage())}')),
+                                : () => _open(Uri.parse(
+                                    'mailto:${status.email}?subject=${Uri.encodeComponent('Token App Móvil Nova Furniture')}&body=${Uri.encodeComponent('Hola, necesito activar la app móvil con el token de mi sucursal.')}')),
                             icon: const Icon(Icons.mail_outline_rounded, size: 17),
                             label: Text(status?.email ?? 'Correo'),
                           ),

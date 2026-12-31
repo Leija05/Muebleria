@@ -990,19 +990,22 @@ def test_client_device_code_rastreo_y_solicitud_credito(monkeypatch):
 
 
 def test_deduccion_descuento_contado_20_porciento_y_groq_fallback(monkeypatch):
-    store, client, admin_h, customer_id, _, _ = _setup_sale_for_returns(monkeypatch)
+    store, client, admin_h, _, cust, _ = _setup_sale_for_returns(monkeypatch)
+    customer_id = cust["id"]
     # Producto sin costo expuesto pero margen > 20%: deduce 20% de descuento contado
     prod_ok = client.post(
         "/api/products",
         headers=admin_h,
-        json={"sku": "DESC-20", "name": "Sofá Elegante", "cost": 6000, "price_cash": 10000, "price_credit": 12000, "stock": 5},
+        json={"sku": "DESC-20", "name": "Sofá Elegante", "cost": 6000, "price_cash": 10000, "price_credit": 12000, "min_stock": 0},
     ).json()
+    client.post(f"/api/products/{prod_ok['id']}/adjust", headers=admin_h, json={"qty": 5, "reason": "compra"})
     # Producto con margen ajustado (solo 10%)
     prod_low = client.post(
         "/api/products",
         headers=admin_h,
-        json={"sku": "DESC-10", "name": "Banco Básico", "cost": 900, "price_cash": 1000, "price_credit": 1200, "stock": 5},
+        json={"sku": "DESC-10", "name": "Banco Básico", "cost": 900, "price_cash": 1000, "price_credit": 1200, "min_stock": 0},
     ).json()
+    client.post(f"/api/products/{prod_low['id']}/adjust", headers=admin_h, json={"qty": 5, "reason": "compra"})
 
     seller = client.post(
         "/api/users",
@@ -1031,7 +1034,9 @@ def test_deduccion_descuento_contado_20_porciento_y_groq_fallback(monkeypatch):
             "items": [{"product_id": prod_ok["id"], "qty": 1}],
         },
     )
-    assert ok_cash.status_code == 200 and ok_cash.json()["total"] == 8000
+    assert ok_cash.status_code == 200
+    ok_detail = client.get(f"/api/sales/{ok_cash.json()['id']}", headers=vend_h).json()
+    assert ok_detail["total"] == 8000
 
     # Crédito con 20% rechazado para vendedor
     bad_credit = client.post(
@@ -1072,5 +1077,68 @@ def test_deduccion_descuento_contado_20_porciento_y_groq_fallback(monkeypatch):
         want_json=False,
     )
     assert res == "OK" and "dyn-groq-ok" in seen_models
+
+
+def test_licencias_multiuso_independiente_pc_y_movil(monkeypatch):
+    store = _install_fake_db(monkeypatch)
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "generador-licencias"))
+    import generate_token
+
+    client = _make_client()
+    pc1 = "NF-1111-1111-1111-1111"
+    pc2 = "NF-2222-2222-2222-2222"
+    pc3 = "NF-3333-3333-3333-3333"
+    mob1 = "NF-AAAA-0000-0000-0001"
+    mob2 = "NF-AAAA-0000-0000-0002"
+    mob3 = "NF-AAAA-0000-0000-0003"
+
+    lic_id = len(store.setdefault("licenses", [])) + 1
+    issued = generate_token.build_token(
+        pc1,
+        "anio",
+        computers_count=2,
+        mobile_uses=2,
+        save=False,
+        token_id=lic_id,
+    )
+    tok = issued["token"]
+    store["licenses"].append(
+        {
+            "_id": lic_id,
+            "token_id": lic_id,
+            "device_code": pc1,
+            "plan_id": "anio",
+            "expires_at": issued["expires_at"],
+            "computers_count": 2,
+            "web_max_uses": 2,
+            "mobile_max_uses": 2,
+            "max_uses": 2,
+            "allowed_slots": ["web", "mobile"],
+            "used_slots": [],
+            "used_web_devices": [],
+            "used_mobile_devices": [],
+            "revoked": False,
+        }
+    )
+
+    # 2 computadoras distintas permitidas; la 3ra se bloquea
+    r_pc1 = client.post("/api/license/activate", json={"token": tok, "slot": "web", "device_code": pc1})
+    r_pc2 = client.post("/api/license/activate", json={"token": tok, "slot": "web", "device_code": pc2})
+    r_pc3 = client.post("/api/license/activate", json={"token": tok, "slot": "web", "device_code": pc3})
+    assert r_pc1.status_code == 200 and r_pc1.json()["web_uses"] == 1
+    assert r_pc2.status_code == 200 and r_pc2.json()["web_uses"] == 2
+    assert r_pc3.status_code == 400
+
+    # En móvil NO necesita coincidir con pc1; acepta 2 dispositivos móviles y bloquea el 3ro
+    r_m1 = client.post("/api/license/activate", json={"token": tok, "slot": "mobile", "device_code": mob1})
+    r_m2 = client.post("/api/license/activate", json={"token": tok, "slot": "mobile", "device_code": mob2})
+    r_m3 = client.post("/api/license/activate", json={"token": tok, "slot": "mobile", "device_code": mob3})
+    assert r_m1.status_code == 200 and r_m1.json()["mobile_uses"] == 1
+    assert r_m2.status_code == 200 and r_m2.json()["mobile_uses"] == 2
+    assert r_m3.status_code == 400
+
 
 

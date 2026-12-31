@@ -53,6 +53,10 @@ def _status_for(device_code: str, slot: str) -> dict[str, Any]:
         activation.get("expires_at"),
         expired_token=revoked,
     )
+    web_devices = list(lic_out.get("used_web_devices") or []) if lic_out else []
+    mob_devices = list(lic_out.get("used_mobile_devices") or []) if lic_out else []
+    web_max = int(lic_out.get("web_max_uses") or lic_out.get("computers_count") or 1) if lic_out else 1
+    mob_max = int(lic_out.get("mobile_max_uses") or (1 if "mobile" in (lic_out.get("allowed_slots") or []) else 0)) if lic_out else 1
     return {
         **status,
         "device_code": device_code,
@@ -62,6 +66,10 @@ def _status_for(device_code: str, slot: str) -> dict[str, Any]:
         "token_id": activation.get("token_id"),
         "uses": len(lic_out.get("used_slots", [])) if lic_out else None,
         "max_uses": lic_out.get("max_uses") if lic_out else None,
+        "web_uses": len(web_devices),
+        "web_max_uses": web_max,
+        "mobile_uses": len(mob_devices),
+        "mobile_max_uses": mob_max,
         "computers_count": int(lic_out.get("computers_count") or activation.get("computers_count") or 1) if lic_out else 1,
         "customer": lic_out.get("customer") if lic_out else None,
     }
@@ -105,8 +113,9 @@ async def activate_license(request: Request):
 
     identity = device_identity(b.get("device_code"), label=b.get("device_label"))
     device_code = identity["device_code"]
-    if payload["device_code"] != device_code:
-        fail("Este token fue generado para otra computadora")
+
+    web_max_limit = int(payload.get("web_max_uses") or 0)
+    mob_max_limit = int(payload.get("mobile_max_uses") or 0)
 
     def _run(session):
         lic_doc = col("licenses").find_one({"_id": int(payload["token_id"])}, session=session)
@@ -123,19 +132,54 @@ async def activate_license(request: Request):
         if slot not in allowed:
             fail(f"Este token no permite activaciones de tipo {slot}")
 
+        eff_web_max = int(lic_doc.get("web_max_uses") if lic_doc.get("web_max_uses") is not None else web_max_limit)
+        eff_mob_max = int(lic_doc.get("mobile_max_uses") if lic_doc.get("mobile_max_uses") is not None else mob_max_limit)
+
+        if slot == "web":
+            if eff_web_max <= 0:
+                fail("Este token no permite activaciones en Web / Escritorio")
+            if eff_web_max == 1 and payload["device_code"] != device_code:
+                fail("Este token fue generado para otra computadora")
+        else:
+            if eff_mob_max <= 0:
+                fail("Este token no permite activaciones en app móvil")
+
         used_slots = [s for s in lic_doc.get("used_slots", []) if s in allowed]
+        used_web_devices = [str(x) for x in (lic_doc.get("used_web_devices") or []) if x]
+        used_mob_devices = [str(x) for x in (lic_doc.get("used_mobile_devices") or []) if x]
+
         already = col("license_activations").find_one(
             {"token_id": int(payload["token_id"]), "slot": slot, "device_code": device_code},
             session=session,
         )
         if not already:
-            other_slots = [s for s in used_slots if s != slot]
-            if len(other_slots) >= int(payload["max_uses"]):
-                fail("Este token ya alcanzó el máximo de usos permitidos")
-            used_slots = list(dict.fromkeys([*used_slots, slot]))
+            if slot == "web":
+                if device_code not in used_web_devices and len(used_web_devices) >= eff_web_max:
+                    fail(f"Este token ya alcanzó el máximo de {eff_web_max} computadora(s) permitida(s)")
+                if device_code not in used_web_devices:
+                    used_web_devices.append(device_code)
+            else:
+                if device_code not in used_mob_devices and len(used_mob_devices) >= eff_mob_max:
+                    fail(f"Este token ya alcanzó el máximo de {eff_mob_max} dispositivo(s) móvil(es) permitido(s)")
+                if device_code not in used_mob_devices:
+                    used_mob_devices.append(device_code)
+
+            if slot not in used_slots:
+                other_slots = [s for s in used_slots if s != slot]
+                if len(other_slots) >= int(payload["max_uses"]):
+                    fail("Este token ya alcanzó el máximo de usos permitidos")
+                used_slots = list(dict.fromkeys([*used_slots, slot]))
+
             col("licenses").update_one(
                 {"_id": int(payload["token_id"])},
-                {"$set": {"used_slots": used_slots, "last_used_at": datetime.now(timezone.utc)}},
+                {
+                    "$set": {
+                        "used_slots": used_slots,
+                        "used_web_devices": used_web_devices,
+                        "used_mobile_devices": used_mob_devices,
+                        "last_used_at": datetime.now(timezone.utc),
+                    }
+                },
                 session=session,
             )
 

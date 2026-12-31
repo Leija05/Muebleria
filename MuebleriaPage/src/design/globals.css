@@ -807,8 +807,8 @@
 
 .nova-draw-strokes path,
 .nova-draw-strokes rect {
-  stroke-dasharray: 950;
-  stroke-dashoffset: 950;
+  stroke-dasharray: 1200;
+  stroke-dashoffset: 1200;
   animation: novaStrokeDraw 1.9s cubic-bezier(0.35, 0.05, 0.25, 1) forwards;
 }
 .nova-draw-sofa path { animation-delay: 0.05s; }

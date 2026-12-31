@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -24,7 +23,6 @@ class SplashLoader extends StatefulWidget {
 class _SplashLoaderState extends State<SplashLoader> with TickerProviderStateMixin {
   late final AnimationController _drawCtrl;
   late final AnimationController _glowCtrl;
-  late final AnimationController _orbitCtrl;
   bool _drawn = false;
   bool _serverReady = false;
   bool _ready = false;
@@ -37,7 +35,7 @@ class _SplashLoaderState extends State<SplashLoader> with TickerProviderStateMix
     _ready = widget.skip;
     _drawCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2100),
+      duration: const Duration(milliseconds: 2200),
     )..addStatusListener((status) {
         if (status == AnimationStatus.completed && mounted) {
           setState(() => _drawn = true);
@@ -46,16 +44,11 @@ class _SplashLoaderState extends State<SplashLoader> with TickerProviderStateMix
       });
     _glowCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1300),
-    );
-    _orbitCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 12),
+      duration: const Duration(milliseconds: 1400),
     );
 
     if (!widget.skip) {
       _drawCtrl.forward();
-      _orbitCtrl.repeat();
       _secTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() => _elapsedSec++);
       });
@@ -91,7 +84,6 @@ class _SplashLoaderState extends State<SplashLoader> with TickerProviderStateMix
     _secTimer?.cancel();
     _drawCtrl.dispose();
     _glowCtrl.dispose();
-    _orbitCtrl.dispose();
     super.dispose();
   }
 
@@ -99,134 +91,113 @@ class _SplashLoaderState extends State<SplashLoader> with TickerProviderStateMix
   Widget build(BuildContext context) {
     if (_ready) return widget.child;
 
+    final logoWidth = (MediaQuery.sizeOf(context).width - 48).clamp(280.0, 480.0);
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Stack(
         fit: StackFit.expand,
         children: [
           BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
             child: Container(
               decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Color(0xD817120F), Color(0xCC211914), Color(0xE0120E0C)],
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
+                gradient: RadialGradient(
+                  center: Alignment.center,
+                  radius: 1.05,
+                  colors: [
+                    Color(0x7A381C0F),
+                    Color(0xE0130E0B),
+                    Color(0xF20B0806),
+                  ],
+                  stops: [0.0, 0.6, 1.0],
                 ),
               ),
             ),
           ),
           Center(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 28),
+              padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(
-                    width: 320,
-                    height: 184,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        AnimatedBuilder(
-                          animation: _orbitCtrl,
-                          builder: (context, _) {
-                            final angle = _orbitCtrl.value * 2 * math.pi;
-                            return Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                Transform.rotate(
-                                  angle: angle,
-                                  child: Container(
-                                    width: 176,
-                                    height: 176,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      border: Border.all(color: Colors.amber.withValues(alpha: 0.14), width: 1),
-                                    ),
-                                  ),
-                                ),
-                                Transform.rotate(
-                                  angle: -angle * 1.4,
-                                  child: Container(
-                                    width: 138,
-                                    height: 138,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      border: Border.all(color: const Color(0xFFB4532A).withValues(alpha: 0.28), width: 1.2),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            );
-                          },
+                  AnimatedBuilder(
+                    animation: Listenable.merge([_drawCtrl, _glowCtrl]),
+                    builder: (context, _) {
+                      final glowAlpha = _drawn ? (0.24 + 0.22 * _glowCtrl.value) : 0.08 * _drawCtrl.value;
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Color.fromRGBO(246, 173, 85, glowAlpha),
+                              blurRadius: 76,
+                              spreadRadius: 10,
+                            ),
+                          ],
                         ),
-                        AnimatedBuilder(
-                          animation: Listenable.merge([_drawCtrl, _glowCtrl]),
-                          builder: (context, _) {
-                            return CustomPaint(
-                              size: const Size(310, 130),
-                              painter: _NovaSvgDrawPainter(
-                                progress: Curves.easeInOutCubic.transform(_drawCtrl.value),
-                                glow: _drawn ? (0.45 + 0.55 * _glowCtrl.value) : 0.0,
-                              ),
-                            );
-                          },
+                        child: CustomPaint(
+                          size: Size(logoWidth, logoWidth * 500 / 1200),
+                          painter: _NovaSvgDrawPainter(
+                            progress: Curves.easeInOutCubic.transform(_drawCtrl.value),
+                            glow: _drawn ? (0.45 + 0.55 * _glowCtrl.value) : 0.0,
+                          ),
                         ),
-                      ],
-                    ),
+                      );
+                    },
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 16),
                   AnimatedOpacity(
-                    duration: const Duration(milliseconds: 450),
+                    duration: const Duration(milliseconds: 500),
                     opacity: _drawn ? 1.0 : 0.78,
                     child: Column(
                       children: [
                         Text(
                           _serverReady
-                              ? 'SISTEMA CONECTADO'
+                              ? 'BIENVENIDO'
                               : _drawn
-                                  ? 'INICIANDO SISTEMA...'
-                                  : 'PREPARANDO ESPACIO...',
+                                  ? 'INICIANDO SISTEMA'
+                                  : 'TRAZANDO IDENTIDAD',
                           style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 15,
+                            color: Color(0xFFFEF3C7),
+                            fontSize: 14.5,
                             fontWeight: FontWeight.w800,
-                            letterSpacing: 1.8,
+                            letterSpacing: 3.1,
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _elapsedSec >= 4 && !_serverReady
-                              ? 'Activando servicios en la nube (${_elapsedSec}s), un momento...'
-                              : 'Cargando módulos, catálogo 3D y licencias',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: Colors.white70, fontSize: 12),
-                        ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 10),
                         SizedBox(
-                          width: 210,
+                          width: 176,
+                          height: 2.5,
                           child: ClipRRect(
                             borderRadius: const BorderRadius.all(Radius.circular(99)),
-                            child: LinearProgressIndicator(
-                              value: _serverReady ? 1.0 : null,
-                              minHeight: 4,
-                              backgroundColor: Colors.white12,
-                              color: _serverReady ? const Color(0xFF34D399) : const Color(0xFFF6AD55),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Container(color: Colors.white12),
+                                FractionallySizedBox(
+                                  alignment: Alignment.centerLeft,
+                                  widthFactor: _serverReady ? 1.0 : _drawn ? 0.76 : 0.38,
+                                  child: Container(
+                                    decoration: const BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: [Color(0xFFB4532A), Color(0xFFF6AD55), Color(0xFFFFE5AE)],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                        const SizedBox(height: 14),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          alignment: WrapAlignment.center,
-                          children: [
-                            _BootChip(label: 'Identidad', active: !_drawn, done: _drawn),
-                            _BootChip(label: 'Nube y BD', active: _drawn && !_serverReady, done: _serverReady),
-                            _BootChip(label: 'Listo', active: false, done: _serverReady),
-                          ],
-                        ),
+                        if (_elapsedSec >= 5 && !_serverReady) ...[
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Conectando servicios en la nube...',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white60, fontSize: 11),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -399,12 +370,17 @@ class _NovaSvgDrawPainter extends CustomPainter {
     canvas.translate((size.width - 1200 * s) / 2, (size.height - 500 * s) / 2);
     canvas.scale(s, s);
 
+    final shader = const LinearGradient(
+      colors: [Color(0xFFFFFAF4), Color(0xFFFFE1B0), Color(0xFFF6AD55)],
+      stops: [0.0, 0.52, 1.0],
+    ).createShader(const Rect.fromLTRB(95, 120, 1100, 360));
+
     for (final group in _groups) {
       final t = ((progress - group.startAt) / (group.endAt - group.startAt)).clamp(0.0, 1.0);
       if (t <= 0) continue;
 
       final mainPaint = Paint()
-        ..color = Colors.white
+        ..shader = shader
         ..style = PaintingStyle.stroke
         ..strokeWidth = group.strokeWidth
         ..strokeCap = StrokeCap.round
@@ -422,11 +398,30 @@ class _NovaSvgDrawPainter extends CustomPainter {
 
       for (final path in group.paths) {
         final partial = Path();
+        Offset? tipPos;
         for (final metric in path.computeMetrics()) {
-          partial.addPath(metric.extractPath(0, metric.length * t), Offset.zero);
+          final len = metric.length * t;
+          partial.addPath(metric.extractPath(0, len), Offset.zero);
+          if (t > 0.02 && t < 0.98) {
+            tipPos = metric.getTangentForOffset(len)?.position;
+          }
         }
         if (glowPaint != null) canvas.drawPath(partial, glowPaint);
         canvas.drawPath(partial, mainPaint);
+        if (tipPos != null) {
+          canvas.drawCircle(
+            tipPos,
+            group.strokeWidth * 0.9,
+            Paint()
+              ..color = const Color(0xFFF6AD55)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+          );
+          canvas.drawCircle(
+            tipPos,
+            group.strokeWidth * 0.45,
+            Paint()..color = const Color(0xFFFFF8E1),
+          );
+        }
       }
     }
 
@@ -436,47 +431,4 @@ class _NovaSvgDrawPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _NovaSvgDrawPainter old) =>
       old.progress != progress || old.glow != glow;
-}
-
-class _BootChip extends StatelessWidget {
-  final String label;
-  final bool active;
-  final bool done;
-
-  const _BootChip({
-    required this.label,
-    required this.active,
-    required this.done,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final bg = done
-        ? const Color(0xFF10B981).withValues(alpha: 0.18)
-        : active
-            ? const Color(0xFFF6AD55).withValues(alpha: 0.18)
-            : Colors.white.withValues(alpha: 0.06);
-    final border = done
-        ? const Color(0xFF34D399).withValues(alpha: 0.5)
-        : active
-            ? const Color(0xFFF6AD55).withValues(alpha: 0.55)
-            : Colors.white12;
-    final fg = done
-        ? const Color(0xFFA7F3D0)
-        : active
-            ? const Color(0xFFFDE68A)
-            : Colors.white54;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: border),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(color: fg, fontSize: 10.5, fontWeight: FontWeight.w700),
-      ),
-    );
-  }
 }
