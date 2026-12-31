@@ -12,11 +12,10 @@ import {
   TabsTrigger,
   TabsContent,
   EmptyState,
-  KpiCard,
   toastHelpers,
 } from '@components/ui';
 import { Furniture3DViewer } from '@components/three/Furniture3DViewer';
-import { Warehouse3DScene } from '@components/three/Warehouse3DScene';
+import { FurnitureComparator3D } from '@components/three/FurnitureComparator3D';
 import { RoomPlanner3D, type PlacedRoomItem } from '@components/three/RoomPlanner3D';
 import { inferShape3D, resolveDimensionsCm } from '@components/three/furnitureBuilder';
 import { checkRoomItemIssues } from '@components/three/software3DRenderer';
@@ -29,7 +28,7 @@ import type { ProductRecord } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
 import {
   Box,
-  Warehouse,
+  ArrowLeftRight,
   LayoutGrid,
   ShoppingCart,
   Share2,
@@ -43,9 +42,7 @@ import {
   Copy,
   AlertTriangle,
   CheckCircle2,
-  Package,
   CreditCard,
-  Layers,
 } from 'lucide-react';
 import { cn } from '@lib/utils/cn';
 
@@ -161,15 +158,6 @@ export function Showroom3DPage() {
 
   const activeShape = activeProduct ? inferShape3D(activeProduct) : 'sofa';
   const activeDims = activeProduct ? resolveDimensionsCm(activeProduct, activeShape) : { widthCm: 200, heightCm: 85, depthCm: 90 };
-
-  const warehouseStats = useMemo(() => {
-    return {
-      totalSkus: products.length,
-      totalStock: products.reduce((s, p) => s + p.stock, 0),
-      totalReserved: products.reduce((s, p) => s + p.reserved, 0),
-      lowCount: products.filter((p) => p.stock < p.min_stock).length,
-    };
-  }, [products]);
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -328,7 +316,7 @@ export function Showroom3DPage() {
     <div className="space-y-6">
       <PageHeader
         title="Showroom & Inventario 3D"
-        description="Visor de muebles a escala con medidas y foto real, almacén interactivo por zonas y simulador de espacios"
+        description="Visor de muebles a escala con medidas y foto real, comparador 3D con acabados y simulador de espacios"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => navigate('/productos')}>
@@ -360,9 +348,9 @@ export function Showroom3DPage() {
               <Box className="h-4 w-4" />
               Visor 3D + Foto + Medidas
             </TabsTrigger>
-            <TabsTrigger value="almacen" className="flex items-center gap-2">
-              <Warehouse className="h-4 w-4" />
-              Almacén 3D ({products.length})
+            <TabsTrigger value="comparador" className="flex items-center gap-2">
+              <ArrowLeftRight className="h-4 w-4" />
+              Comparador 3D ({products.length})
             </TabsTrigger>
             <TabsTrigger value="simulador" className="flex items-center gap-2">
               <LayoutGrid className="h-4 w-4" />
@@ -595,55 +583,24 @@ export function Showroom3DPage() {
             </div>
           </TabsContent>
 
-          {/* TAB 2: Almacén 3D Interactivo */}
-          <TabsContent value="almacen" className="space-y-4">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <KpiCard label="Modelos en piso" value={warehouseStats.totalSkus} icon={Box} tone="primary" />
-              <KpiCard label="Existencia física" value={warehouseStats.totalStock} icon={Package} tone="success" />
-              <KpiCard label="Piezas apartadas" value={warehouseStats.totalReserved} icon={Layers} tone="info" />
-              <KpiCard label="Stock bajo mínimo" value={warehouseStats.lowCount} icon={AlertTriangle} tone={warehouseStats.lowCount > 0 ? 'warning' : 'neutral'} />
-            </div>
-
-            <Warehouse3DScene
+          {/* TAB 2: Comparador & Personalizador 3D */}
+          <TabsContent value="comparador" className="space-y-4">
+            <FurnitureComparator3D
               products={products}
-              selectedId={activeProduct?.id ?? null}
-              onSelectProduct={(prod) => setSelectedId(prod.id)}
+              initialProductId={activeProduct?.id ?? null}
+              storeName={settings?.name ?? 'Mueblería'}
+              onInspectProduct={(prod) => {
+                setSelectedId(prod.id);
+                setTab('visor');
+              }}
+              onAddToRoom={(prod) => {
+                addProductToRoom(prod);
+                setTab('simulador');
+              }}
+              onSellProduct={(prod) =>
+                navigate('/nueva-venta', { state: { prefillItems: [{ product: prod, qty: 1 }] } })
+              }
             />
-
-            {activeProduct && (
-              <Card>
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <div className="h-12 w-12 rounded-xl bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center overflow-hidden">
-                      {activeProduct.image_url ? (
-                        <img src={activeProduct.image_url} alt={activeProduct.name} className="h-full w-full object-cover" />
-                      ) : (
-                        <Warehouse className="h-6 w-6 text-primary-700 dark:text-primary-300" />
-                      )}
-                    </div>
-                    <div>
-                      <p className="font-bold text-neutral-900 dark:text-neutral-100">{activeProduct.name}</p>
-                      <p className="text-xs text-neutral-500">
-                        {activeProduct.sku} · {activeProduct.zone ?? 'Bodega general'} · Stock: {activeProduct.stock} · Apartado: {activeProduct.reserved} · Disponible: {activeProduct.available}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button type="button" variant="outline" size="sm" onClick={() => setTab('visor')}>
-                      Inspeccionar en 3D + Medidas
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      leftIcon={<ShoppingCart className="h-4 w-4" />}
-                      onClick={() => navigate('/nueva-venta', { state: { prefillItems: [{ product: activeProduct, qty: 1 }] } })}
-                    >
-                      Vender
-                    </Button>
-                  </div>
-                </div>
-              </Card>
-            )}
           </TabsContent>
 
           {/* TAB 3: Simulador de Espacio (Room Planner 3D) */}

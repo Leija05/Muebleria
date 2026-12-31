@@ -1,7 +1,7 @@
 // Main 3D Components
 export { Furniture3DViewer } from './Furniture3DViewer';
 export { Furniture3DViewerEnhanced } from './Furniture3DViewerEnhanced';
-export { Warehouse3DScene } from './Warehouse3DScene';
+export { FurnitureComparator3D } from './FurnitureComparator3D';
 export { RoomPlanner3D } from './RoomPlanner3D';
 
 // Core Engine & Z-Buffer HD Rasterizer

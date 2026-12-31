@@ -14,14 +14,47 @@ export interface LicensePlanInfo {
   name: string;
   months: number;
   price: number;
+  renewal_price?: number;
+  renewal_name?: string;
   includes: string;
+  renewal_includes?: string;
   detail: string;
 }
 
 export const LICENSE_PLANS = [
-  { id: 'mes', name: 'Primer mes', months: 1, price: 12097, includes: 'Implementación, nube y 1 renta', detail: 'Arranque inmediato con backend y BD incluidos' },
-  { id: 'trimestre', name: 'Primer trimestre', months: 3, price: 19291, includes: 'Implementación, nube y 3 rentas', detail: '$2,000 de descuento incluidos' },
-  { id: 'anio', name: 'Primer año', months: 12, price: 59164, includes: 'Implementación, nube y 12 rentas', detail: 'Precio fijo + $3,500 de descuento' },
+  {
+    id: 'mes',
+    name: 'Primer mes',
+    months: 1,
+    price: 12097,
+    renewal_price: 4597,
+    renewal_name: 'Renovación mensual',
+    includes: 'Implementación, nube y 1 renta',
+    renewal_includes: '1 mes de licencia y nube',
+    detail: 'Arranque inmediato con backend y BD incluidos',
+  },
+  {
+    id: 'trimestre',
+    name: 'Primer trimestre',
+    months: 3,
+    price: 19291,
+    renewal_price: 11791,
+    renewal_name: 'Renovación trimestral',
+    includes: 'Implementación, nube y 3 rentas',
+    renewal_includes: '3 meses con $2,000 de descuento',
+    detail: '$2,000 de descuento incluidos',
+  },
+  {
+    id: 'anio',
+    name: 'Primer año',
+    months: 12,
+    price: 59164,
+    renewal_price: 51664,
+    renewal_name: 'Renovación anual',
+    includes: 'Implementación, nube y 12 rentas',
+    renewal_includes: '12 meses con $3,500 de descuento',
+    detail: 'Precio fijo + $3,500 de descuento',
+  },
 ] as const;
 
 export function licenseCacheKey(slot: LicenseSlot): string {

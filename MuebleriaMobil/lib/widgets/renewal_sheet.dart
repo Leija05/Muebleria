@@ -8,7 +8,7 @@ import '../license.dart';
 
 Future<void> showRenewalSheet(BuildContext context, LicenseState status) async {
   final paidPlans = status.plans
-      .where((p) => p.price > 0 && p.id != 'personalizado')
+      .where((p) => p.renewalPrice > 0 && p.id != 'personalizado')
       .toList();
   await showModalBottomSheet<void>(
     context: context,
@@ -55,7 +55,7 @@ class _RenewalSheetState extends State<_RenewalSheet> {
       '',
       'Licencia seleccionada:',
       ...chosen.map((p) =>
-          '- ${p.name} · ${_money(p.price)} (${p.months} mes${p.months == 1 ? '' : 'es'})'),
+          '- ${p.renewalName} · ${_money(p.renewalPrice)} (${p.months} mes${p.months == 1 ? '' : 'es'})'),
       '',
       '¿Me compartes los pasos y el token para activarla?',
     ];
@@ -209,12 +209,12 @@ class _RenewalSheetState extends State<_RenewalSheet> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(plan.name,
+                                  Text(plan.renewalName,
                                       style: const TextStyle(
                                           fontSize: 14.5, fontWeight: FontWeight.w800)),
-                                  if (plan.includes.isNotEmpty) ...[
+                                  if (plan.renewalIncludes.isNotEmpty) ...[
                                     const SizedBox(height: 2),
-                                    Text(plan.includes,
+                                    Text(plan.renewalIncludes,
                                         style: TextStyle(
                                             fontSize: 11.5, color: scheme.onSurfaceVariant)),
                                   ],
@@ -229,7 +229,7 @@ class _RenewalSheetState extends State<_RenewalSheet> {
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              _money(plan.price),
+                              _money(plan.renewalPrice),
                               style: const TextStyle(
                                   fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.brand),
                             ),

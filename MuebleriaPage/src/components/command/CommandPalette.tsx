@@ -127,13 +127,13 @@ export function CommandPalette({ isOpen, onOpenChange }: CommandPaletteProps) {
       {
         id: 'showroom-3d',
         label: 'Showroom & Inventario 3D',
-        description: 'Modelos 3D con medidas, foto, almacén 3D y simulador',
+        description: 'Modelos 3D con medidas, foto, comparador 3D y simulador',
         icon: <Box className="h-4 w-4" />,
         shortcut: '3',
         path: '/inventario-3d',
         action: () => navigate('/inventario-3d'),
         section: 'Operaciones',
-        keywords: ['3d', 'medidas', 'showroom', 'almacen', 'simulador', 'foto'],
+        keywords: ['3d', 'medidas', 'showroom', 'comparador', 'simulador', 'foto'],
       },
       {
         id: 'purchases',

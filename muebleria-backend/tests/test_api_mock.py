@@ -1140,5 +1140,70 @@ def test_licencias_multiuso_independiente_pc_y_movil(monkeypatch):
     assert r_m2.status_code == 200 and r_m2.json()["mobile_uses"] == 2
     assert r_m3.status_code == 400
 
+    # Validar precios con/sin implementación, descuento, normalización y verificación HMAC en generador
+    renewal = generate_token.build_token(
+        "nf1111222233334444",
+        "mes",
+        computers_count=2,
+        mobile_uses=3,
+        include_implementation=False,
+        discount_amount=500,
+        customer="Mueblería Central",
+        save=False,
+        token_id=99,
+    )
+    assert renewal["device_code"] == "NF-1111-2222-3333-4444"
+    assert renewal["total_price"] == generate_token.MONTHLY_RENT + generate_token.EXTRA_COMPUTER_PRICE - 500
+    assert "Mueblería Central" in renewal["delivery_message"]
+    decoded = generate_token.verify_token(renewal["token"])
+    assert decoded["valid"] is True and decoded["payload"]["mobile_max_uses"] == 3
+
+
+def test_offline_token_auto_registers_and_plans_expose_renewal_price(monkeypatch):
+    store = _install_fake_db(monkeypatch)
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "generador-licencias"))
+    import generate_token
+
+    client = _make_client()
+    plans_res = client.get("/api/license/plans")
+    assert plans_res.status_code == 200
+    plans = {p["id"]: p for p in plans_res.json()["plans"]}
+    assert plans["mes"]["price"] == 12097
+    assert plans["mes"]["renewal_price"] == 4597
+    assert plans["anio"]["renewal_price"] == 51664
+
+    pc = "NF-AAAA-BBBB-CCCC-DDDD"
+    offline = generate_token.build_token(
+        pc,
+        "trimestre",
+        computers_count=2,
+        mobile_uses=1,
+        include_implementation=False,
+        save=False,
+        token_id=0,
+    )
+    assert len(store.get("licenses", [])) == 0
+
+    # Pegar token con saltos de línea o espacios (como desde WhatsApp) también activa sin error
+    wrapped = f"  {offline['token'][:20]}\n{offline['token'][20:]}  "
+    act_web = client.post("/api/license/activate", json={"token": wrapped, "slot": "web", "device_code": pc})
+    assert act_web.status_code == 200
+    assert act_web.json()["activated"] is True
+    assert act_web.json()["web_uses"] == 1
+    assert len(store.get("licenses", [])) == 1
+
+    # Ahora revocamos esa licencia auto-registrada y validamos que bloquee un segundo dispositivo
+    store["licenses"][0]["revoked"] = True
+    act_blocked = client.post(
+        "/api/license/activate",
+        json={"token": offline["token"], "slot": "mobile", "device_code": "NF-9999-8888-7777-6666"},
+    )
+    assert act_blocked.status_code == 400
+
+
+
 
 

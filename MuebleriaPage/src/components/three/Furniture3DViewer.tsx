@@ -174,22 +174,25 @@ export function Furniture3DViewer({
       rafId = requestAnimationFrame(spin);
     }
 
-    const resizeObserver = new ResizeObserver(() => {
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const cw = container.clientWidth || 640;
-      const ch = container.clientHeight || 420;
-      canvas.width = Math.round(cw * dpr);
-      canvas.height = Math.round(ch * dpr);
-      canvas.dataset.cw = String(cw);
-      canvas.dataset.ch = String(ch);
-      draw(false);
-    });
-    resizeObserver.observe(container);
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            const dpr = Math.min(2, window.devicePixelRatio || 1);
+            const cw = container.clientWidth || 640;
+            const ch = container.clientHeight || 420;
+            canvas.width = Math.round(cw * dpr);
+            canvas.height = Math.round(ch * dpr);
+            canvas.dataset.cw = String(cw);
+            canvas.dataset.ch = String(ch);
+            draw(false);
+          })
+        : null;
+    resizeObserver?.observe(container);
 
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
-      resizeObserver.disconnect();
+      resizeObserver?.disconnect();
       canvas.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);

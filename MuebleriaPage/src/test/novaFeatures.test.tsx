@@ -5,6 +5,8 @@ import { PrintPriceList, PrintPriceTags } from '@components/print/PrintPriceList
 import { BrandLogo } from '@components/ui/BrandLogo';
 import { PrintDocs } from '@components/print/PrintDocs';
 import { LicenseGate } from '@components/license/LicenseGate';
+import { RenewalModal } from '@components/license/RenewalModal';
+import { FurnitureComparator3D } from '@components/three/FurnitureComparator3D';
 import {
   classifyPriceCategory,
   formatPriceShort,
@@ -228,5 +230,69 @@ describe('Puerta de licencias', () => {
     expect(screen.getByText('APP PROTEGIDA')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Tu licencia vence en 5 día(s).'));
     expect(daysUntilLicense(expires)).toBe(5);
+  });
+
+  it('muestra precios de renovación sin implementación en el modal de renovar', () => {
+    render(
+      <RenewalModal
+        open
+        onClose={vi.fn()}
+        status={{
+          activated: true,
+          expired: false,
+          warning: true,
+          warning_message: 'Vence pronto',
+          days_remaining: 4,
+          expires_at: '2027-01-10',
+          device_code: 'NF-1111-2222-3333-4444',
+          slot: 'web',
+          contact: LICENSE_CONTACT,
+        }}
+      />
+    );
+    expect(screen.getByText('Renovación mensual')).toBeInTheDocument();
+    expect(screen.getByText('$4,597')).toBeInTheDocument();
+    expect(screen.queryByText('$12,097')).not.toBeInTheDocument();
+  });
+});
+
+describe('Comparador 3D de muebles', () => {
+  it('compara medidas reales, contado y abono quincenal de dos muebles', () => {
+    const p1 = product({
+      id: 1,
+      sku: 'SOFA-A',
+      name: 'Sofá Aurora 3P',
+      category: 'sala',
+      price_cash: 10000,
+      price_credit: 12000,
+      max_cash_discount_pct: 20,
+      width_cm: 220,
+      height_cm: 85,
+      depth_cm: 95,
+      available: 4,
+    });
+    const p2 = product({
+      id: 2,
+      sku: 'SOFA-B',
+      name: 'Sofá Milán 2P',
+      category: 'sala',
+      price_cash: 8000,
+      price_credit: 9600,
+      width_cm: 180,
+      height_cm: 82,
+      depth_cm: 90,
+      available: 2,
+    });
+    render(
+      <FurnitureComparator3D
+        products={[p1, p2]}
+        onInspectProduct={vi.fn()}
+        onAddToRoom={vi.fn()}
+        onSellProduct={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Comparador & Personalizador 3D en piso')).toBeInTheDocument();
+    expect(screen.getByText(/Sofá Aurora 3P es 40 cm más ancho/i)).toBeInTheDocument();
+    expect(screen.getByText(/Con -20%: \$8,000\.00/i)).toBeInTheDocument();
   });
 });

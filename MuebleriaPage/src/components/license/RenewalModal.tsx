@@ -21,7 +21,7 @@ function formatMoney(value: number): string {
 export function RenewalModal({ open, onClose, status }: RenewalModalProps) {
   const plans = useMemo<LicensePlanInfo[]>(() => {
     const source = status.plans?.length ? status.plans : LICENSE_PLANS;
-    return source.filter((p) => Number(p.price) > 0 && p.id !== 'personalizado');
+    return source.filter((p) => Number(p.renewal_price ?? p.price) > 0 && p.id !== 'personalizado');
   }, [status.plans]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -37,7 +37,8 @@ export function RenewalModal({ open, onClose, status }: RenewalModalProps) {
     '',
     'Licencia seleccionada para renovar:',
     ...chosen.map(
-      (p) => `- ${p.name} · ${formatMoney(p.price)} (${p.months} mes${p.months === 1 ? '' : 'es'})`,
+      (p) =>
+        `- ${p.renewal_name ?? p.name} · ${formatMoney(p.renewal_price ?? p.price)} (${p.months} mes${p.months === 1 ? '' : 'es'})`,
     ),
     '',
     '¿Me compartes los pasos y el token para activarla?',
@@ -73,7 +74,8 @@ export function RenewalModal({ open, onClose, status }: RenewalModalProps) {
       <div className="space-y-4">
         <div className="rounded-xl border border-primary-200 dark:border-primary-800 bg-primary-50/50 dark:bg-primary-950/20 px-4 py-3 text-xs text-primary-900 dark:text-primary-200 flex items-center justify-between gap-3">
           <span className="flex items-center gap-2 font-semibold">
-            <RefreshCw className="h-4 w-4" /> {chosen[0] ? `Seleccionada: ${chosen[0].name}` : 'Elige 1 licencia para renovar'}
+            <RefreshCw className="h-4 w-4" />{' '}
+            {chosen[0] ? `Seleccionada: ${chosen[0].renewal_name ?? chosen[0].name}` : 'Elige 1 licencia para renovar'}
           </span>
           <span className="font-mono text-[11px] opacity-80">{status.device_code}</span>
         </div>
@@ -81,6 +83,9 @@ export function RenewalModal({ open, onClose, status }: RenewalModalProps) {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {plans.map((plan) => {
             const active = selectedId === plan.id;
+            const renewalPrice = plan.renewal_price ?? plan.price;
+            const renewalName = plan.renewal_name ?? plan.name;
+            const renewalIncludes = plan.renewal_includes ?? plan.includes;
             return (
               <button
                 key={plan.id}
@@ -103,13 +108,13 @@ export function RenewalModal({ open, onClose, status }: RenewalModalProps) {
                   {active && <Check className="h-3 w-3" />}
                 </span>
                 <p className="text-sm font-extrabold text-neutral-900 dark:text-neutral-100 pr-6">
-                  {plan.name}
+                  {renewalName}
                 </p>
                 <p className="mt-1 text-lg font-black tabular-nums text-primary-700 dark:text-primary-300">
-                  {formatMoney(plan.price)}
+                  {formatMoney(renewalPrice)}
                 </p>
                 <p className="mt-2 text-[11px] text-neutral-600 dark:text-neutral-400">
-                  {plan.includes}
+                  {renewalIncludes}
                 </p>
                 {plan.detail && (
                   <p className="mt-1 text-[11px] font-medium text-primary-700 dark:text-primary-400">

@@ -10,7 +10,10 @@ class LicensePlan {
   final String name;
   final int months;
   final int price;
+  final int renewalPrice;
+  final String renewalName;
   final String includes;
+  final String renewalIncludes;
   final String detail;
 
   const LicensePlan({
@@ -18,18 +21,29 @@ class LicensePlan {
     required this.name,
     required this.months,
     required this.price,
+    required this.renewalPrice,
+    required this.renewalName,
     required this.includes,
+    required this.renewalIncludes,
     required this.detail,
   });
 
-  factory LicensePlan.fromJson(Map<String, dynamic> json) => LicensePlan(
-        id: '${json['id'] ?? ''}',
-        name: '${json['name'] ?? ''}',
-        months: (json['months'] as num?)?.toInt() ?? 1,
-        price: (json['price'] as num?)?.toInt() ?? 0,
-        includes: '${json['includes'] ?? ''}',
-        detail: '${json['detail'] ?? ''}',
-      );
+  factory LicensePlan.fromJson(Map<String, dynamic> json) {
+    final name = '${json['name'] ?? ''}';
+    final price = (json['price'] as num?)?.toInt() ?? 0;
+    final includes = '${json['includes'] ?? ''}';
+    return LicensePlan(
+      id: '${json['id'] ?? ''}',
+      name: name,
+      months: (json['months'] as num?)?.toInt() ?? 1,
+      price: price,
+      renewalPrice: (json['renewal_price'] as num?)?.toInt() ?? price,
+      renewalName: '${json['renewal_name'] ?? name}',
+      includes: includes,
+      renewalIncludes: '${json['renewal_includes'] ?? includes}',
+      detail: '${json['detail'] ?? ''}',
+    );
+  }
 }
 
 class LicenseState {

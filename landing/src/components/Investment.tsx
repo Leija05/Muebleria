@@ -1,4 +1,4 @@
-import { ArrowRight, CheckCircle2, Laptop, Minus, Plus } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Cloud, Laptop, Minus, Plus, ShieldCheck } from 'lucide-react';
 import { basePrices, conditions, extraComputerPrice, formatMoney, implementation, implementationIncludes, plans } from '../config';
 import { Reveal } from './Reveal';
 
@@ -80,6 +80,23 @@ export function Investment({ computers, onChangeComputers, onSelectPlan }: Inves
                   </div>
                 </div>
               ))}
+            </div>
+            <div className="cloud-banner">
+              <div className="cloud-banner-left">
+                <span className="cloud-icon-pill" aria-hidden="true">
+                  <Cloud size={18} />
+                </span>
+                <div>
+                  <strong>Infraestructura en la nube incluida en tu renta</strong>
+                  <p>
+                    Backend dedicado y base de datos respaldada incluidos: sincronización en tiempo real entre sucursales, tienda web, escritorio y app móvil sin comprar servidores.
+                  </p>
+                </div>
+              </div>
+              <span className="cloud-badge mono">
+                <ShieldCheck size={14} aria-hidden="true" />
+                Respaldo automático 24/7
+              </span>
             </div>
           </div>
         </Reveal>

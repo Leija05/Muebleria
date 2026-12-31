@@ -1,4 +1,4 @@
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Cloud } from 'lucide-react';
 import { Simulator } from './Simulator';
 
 export function Hero() {
@@ -14,7 +14,7 @@ export function Hero() {
           </div>
           <h1>Vende más muebles. Cobra con orden.</h1>
           <p className="hero-sub">
-            Ventas a crédito, cobranza, entregas con evidencia, showroom 3D e IA en un solo sistema.
+            Ventas a crédito, cobranza, entregas con GPS y evidencia, comparador y showroom 3D e IA con backend y base de datos en la nube incluidos.
           </p>
           <div className="hero-actions">
             <a className="btn btn-gold" href="#inversion">
@@ -25,9 +25,15 @@ export function Hero() {
               Ver por qué Mobiko
             </a>
           </div>
-          <div className="mono hero-caption">
-            <span className="spark" aria-hidden="true" />
-            Web · Celular · Escritorio
+          <div className="hero-pills">
+            <span className="hero-pill mono">
+              <Cloud size={14} aria-hidden="true" />
+              Backend y BD en la nube incluidos
+            </span>
+            <span className="hero-pill mono">
+              <span className="spark" aria-hidden="true" />
+              Web · Celular · Escritorio
+            </span>
           </div>
         </div>
 

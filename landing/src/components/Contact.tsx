@@ -120,6 +120,9 @@ export function Contact({ computers, onChangeComputers, selectedPlanId, onChange
             <div className="contact-total-pill mono">
               Total con {computers} PC{computers === 1 ? '' : 's'}: <strong>{formatMoney(totalWithComputers)}</strong>
             </div>
+            <p className="contact-reassure mono">
+              Incluye implementación, logotipo, catálogo 3D, capacitación y backend + base de datos en la nube.
+            </p>
             <div className="field">
               <label className="mono" htmlFor="device-code">Código de computadora (si ya lo tienes)</label>
               <input id="device-code" type="text" value={deviceCode} onChange={(e) => setDeviceCode(e.target.value)} placeholder="NF-XXXX-XXXX-XXXX-XXXX" />

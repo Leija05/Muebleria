@@ -37,10 +37,13 @@ ACTION_LABELS = {
 }
 
 CUSTOMER_EXTRA_TEXT_FIELDS = (
+    "email",
     "curp",
     "ine_folio",
     "occupation",
     "workplace",
+    "work_address",
+    "job_position",
     "work_phone",
     "emergency_contact_name",
     "emergency_contact_phone",

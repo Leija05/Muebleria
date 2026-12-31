@@ -7,6 +7,7 @@ import hmac
 import json
 import os
 import platform
+import re
 import uuid
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -38,7 +39,10 @@ LICENSE_PLANS: dict[str, dict[str, Any]] = {
         "name": "Primer mes",
         "months": 1,
         "price": IMPLEMENTATION_PRICE + MONTHLY_RENT,
+        "renewal_price": MONTHLY_RENT,
+        "renewal_name": "Renovación mensual",
         "includes": "Implementación y 1 renta",
+        "renewal_includes": "1 mes de licencia y nube",
         "detail": "Arranque inmediato",
     },
     "trimestre": {
@@ -46,7 +50,10 @@ LICENSE_PLANS: dict[str, dict[str, Any]] = {
         "name": "Primer trimestre",
         "months": 3,
         "price": IMPLEMENTATION_PRICE + MONTHLY_RENT * 3 - QUARTER_DISCOUNT,
+        "renewal_price": MONTHLY_RENT * 3 - QUARTER_DISCOUNT,
+        "renewal_name": "Renovación trimestral",
         "includes": "Implementación y 3 rentas",
+        "renewal_includes": "3 meses con $2,000 de descuento",
         "detail": "2 meses con $2,000 de descuento",
     },
     "anio": {
@@ -54,7 +61,10 @@ LICENSE_PLANS: dict[str, dict[str, Any]] = {
         "name": "Primer año",
         "months": 12,
         "price": IMPLEMENTATION_PRICE + MONTHLY_RENT * 12 - YEAR_DISCOUNT,
+        "renewal_price": MONTHLY_RENT * 12 - YEAR_DISCOUNT,
+        "renewal_name": "Renovación anual",
         "includes": "Implementación y 12 rentas",
+        "renewal_includes": "12 meses con $3,500 de descuento",
         "detail": "Precio fijo durante todo el año",
     },
     "personalizado": {
@@ -62,7 +72,10 @@ LICENSE_PLANS: dict[str, dict[str, Any]] = {
         "name": "Personalizado",
         "months": 1,
         "price": 0,
+        "renewal_price": 0,
+        "renewal_name": "Renovación a medida",
         "includes": "Plazo definido por el desarrollador",
+        "renewal_includes": "Plazo definido por el desarrollador",
         "detail": "Pruebas, renovación o plazo a medida",
     },
 }
@@ -153,7 +166,8 @@ def sign_payload(payload: dict[str, Any]) -> str:
 
 
 def verify_token(token: str) -> dict[str, Any]:
-    parts = str(token or "").strip().split(".")
+    cleaned = re.sub(r"\s+", "", str(token or ""))
+    parts = cleaned.split(".")
     if len(parts) != 3 or parts[0] != LICENSE_PREFIX:
         fail("El token de licencia no es válido")
     body, given_sig = parts[1], parts[2]
@@ -171,12 +185,8 @@ def verify_token(token: str) -> dict[str, Any]:
     try:
         payload["device_code"] = normalize_device_code(payload.get("device_code"))
         valid_date(payload.get("expires_at"), "vencimiento")
-        int(payload["token_id"])
-        int(payload["max_uses"])
-        if payload.get("computers_count") is not None:
-            payload["computers_count"] = max(1, int(payload["computers_count"]))
-        else:
-            payload["computers_count"] = 1
+        payload["token_id"] = int(payload.get("token_id") or 0)
+        payload["computers_count"] = max(1, int(payload.get("computers_count") or 1))
     except Exception:
         fail("El token de licencia no es válido")
     slots = payload.get("allowed_slots")
@@ -195,6 +205,14 @@ def verify_token(token: str) -> dict[str, Any]:
         if raw_mob is not None
         else (1 if "mobile" in payload["allowed_slots"] else 0)
     )
+    if payload["web_max_uses"] + payload["mobile_max_uses"] < 1:
+        fail("El token de licencia no tiene equipos habilitados")
+    try:
+        payload["max_uses"] = max(1, int(payload.get("max_uses") or len(payload["allowed_slots"])))
+    except Exception:
+        payload["max_uses"] = max(1, len(payload["allowed_slots"]))
+    payload["v"] = int(payload.get("v") or 1)
+    payload["include_implementation"] = bool(payload.get("include_implementation", True))
     return payload
 
 

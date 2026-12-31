@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -106,7 +108,8 @@ def get_license_status(slot: str = "web", device_code: str | None = None):
 @router.post("/license/activate")
 async def activate_license(request: Request):
     b = await request.json()
-    payload = verify_token(b.get("token"))
+    raw_token = re.sub(r"\s+", "", str(b.get("token") or ""))
+    payload = verify_token(raw_token)
     slot = b.get("slot") or "web"
     if slot not in SLOTS:
         fail("Tipo de activación no válido")
@@ -116,14 +119,12 @@ async def activate_license(request: Request):
 
     web_max_limit = int(payload.get("web_max_uses") or 0)
     mob_max_limit = int(payload.get("mobile_max_uses") or 0)
+    effective_token_id = int(payload.get("token_id") or 0)
+    if effective_token_id <= 0:
+        # Tokens firmados offline o sin id numérico reciben un identificador determinista único
+        effective_token_id = int(hashlib.sha256(raw_token.encode("utf-8")).hexdigest()[:12], 16)
 
     def _run(session):
-        lic_doc = col("licenses").find_one({"_id": int(payload["token_id"])}, session=session)
-        if not lic_doc:
-            fail("La licencia no existe")
-        if lic_doc.get("revoked"):
-            fail("Esta licencia fue revocada")
-
         expires_at = valid_date(payload["expires_at"], "vencimiento")
         if days_until(expires_at) < 0:
             fail("El token de licencia ya venció")
@@ -131,6 +132,38 @@ async def activate_license(request: Request):
         allowed = payload["allowed_slots"]
         if slot not in allowed:
             fail(f"Este token no permite activaciones de tipo {slot}")
+
+        lic_doc = col("licenses").find_one({"_id": effective_token_id}, session=session)
+        if not lic_doc:
+            # Auto-registra tokens criptográficamente válidos (HMAC verificado) emitidos en modo offline o en otra BD
+            now_init = datetime.now(timezone.utc)
+            plan_meta = LICENSE_PLANS.get(str(payload.get("plan_id") or ""), {})
+            new_lic = {
+                "_id": effective_token_id,
+                "token_id": effective_token_id,
+                "device_code": payload["device_code"],
+                "plan_id": payload.get("plan_id") or payload.get("license_id") or "personalizado",
+                "plan_name": plan_meta.get("name") or payload.get("plan_id") or "Personalizado",
+                "include_implementation": bool(payload.get("include_implementation", True)),
+                "computers_count": int(payload.get("computers_count") or 1),
+                "web_max_uses": web_max_limit,
+                "mobile_max_uses": mob_max_limit,
+                "max_uses": int(payload["max_uses"]),
+                "allowed_slots": allowed,
+                "expires_at": expires_at,
+                "customer": payload.get("customer"),
+                "used_slots": [],
+                "used_web_devices": [],
+                "used_mobile_devices": [],
+                "revoked": False,
+                "auto_registered": True,
+                "created_at": now_init,
+            }
+            col("licenses").insert_one(new_lic, session=session)
+            lic_doc = new_lic
+
+        if lic_doc.get("revoked"):
+            fail("Esta licencia fue revocada")
 
         eff_web_max = int(lic_doc.get("web_max_uses") if lic_doc.get("web_max_uses") is not None else web_max_limit)
         eff_mob_max = int(lic_doc.get("mobile_max_uses") if lic_doc.get("mobile_max_uses") is not None else mob_max_limit)
@@ -149,7 +182,7 @@ async def activate_license(request: Request):
         used_mob_devices = [str(x) for x in (lic_doc.get("used_mobile_devices") or []) if x]
 
         already = col("license_activations").find_one(
-            {"token_id": int(payload["token_id"]), "slot": slot, "device_code": device_code},
+            {"token_id": effective_token_id, "slot": slot, "device_code": device_code},
             session=session,
         )
         if not already:
@@ -171,7 +204,7 @@ async def activate_license(request: Request):
                 used_slots = list(dict.fromkeys([*used_slots, slot]))
 
             col("licenses").update_one(
-                {"_id": int(payload["token_id"])},
+                {"_id": effective_token_id},
                 {
                     "$set": {
                         "used_slots": used_slots,
@@ -185,7 +218,7 @@ async def activate_license(request: Request):
 
         now = datetime.now(timezone.utc)
         col("license_activations").update_many(
-            {"device_code": device_code, "slot": slot, "active": True, "token_id": {"$ne": int(payload["token_id"])}},
+            {"device_code": device_code, "slot": slot, "active": True, "token_id": {"$ne": effective_token_id}},
             {"$set": {"active": False, "deactivated_at": now}},
             session=session,
         )
@@ -206,7 +239,7 @@ async def activate_license(request: Request):
             insert(
                 "license_activations",
                 {
-                    "token_id": int(payload["token_id"]),
+                    "token_id": effective_token_id,
                     "license_id": payload.get("license_id"),
                     "plan_id": payload.get("plan_id"),
                     "computers_count": int(payload.get("computers_count") or 1),
