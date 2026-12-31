@@ -18,7 +18,7 @@ export const images = {
 } as const;
 
 export const implementation = 7500;
-export const monthlyRent = 4297;
+export const monthlyRent = 4597;
 export const quarterDiscount = 2000;
 export const yearDiscount = 3500;
 export const extraComputerPrice = 1800;
@@ -27,16 +27,16 @@ export const formatMoney = (amount: number) => `$${amount.toLocaleString('es-MX'
 
 export const basePrices = [
   { label: 'Implementación', value: implementation, detail: 'Pago único al iniciar' },
-  { label: 'Renta mensual', value: monthlyRent, detail: 'Uso continuo del sistema' },
+  { label: 'Renta mensual', value: monthlyRent, detail: 'Sistema + backend y base de datos en la nube' },
 ] as const;
 
 export const implementationIncludes = [
   { title: 'Instalación completa', detail: 'Configuración en computadoras de tienda, escritorio Windows y app móvil.' },
+  { title: 'Backend y base de datos en la nube', detail: 'Servidor dedicado y base de datos respaldada incluidos para sincronizar tus sucursales al instante.' },
   { title: 'Adaptar catálogo a la app', detail: 'Carga de tus muebles, precios de contado/crédito y modelos 3D listos.' },
   { title: 'Tu logotipo y marca', detail: 'Integración del logotipo de tu mueblería en pantallas, tickets y PDFs.' },
   { title: 'Clientes y usuarios', detail: 'Registro inicial de clientes, saldos y cuentas por rol para tu equipo.' },
-  { title: 'Capacitación práctica', detail: 'Recorrido completo para vendedores, cobradores, bodega y repartidores.' },
-  { title: '2 meses gratis de soporte y cambios', detail: 'Acompañamiento, ajustes y mejoras en la app sin costo los primeros 2 meses.' },
+  { title: 'Capacitación y 2 meses gratis', detail: 'Capacitación por puesto más soporte y cambios en la app gratis los primeros 2 meses.' },
 ] as const;
 
 export const plans = [
@@ -130,22 +130,22 @@ export const screens = [
   {
     name: 'Escritorio Windows',
     where: 'En tu negocio',
-    text: 'Aplicación de escritorio con backend local integrado y actualizaciones automáticas.',
+    text: 'Aplicación de escritorio con acceso directo, impresión PDF y actualizaciones automáticas.',
   },
 ] as const;
 
 export const extras = [
   {
+    title: 'Backend y base de datos en la nube',
+    text: 'Tu operación siempre en línea: servidor backend y base de datos administrados con respaldos automáticos, sin comprar servidores ni pagar mantenimiento aparte.',
+  },
+  {
     title: 'Showroom 3D e IA',
     text: 'Convierte una foto del mueble en modelo 3D, arma el espacio con el cliente y cotiza desde el simulador.',
   },
   {
-    title: 'Documentos listos',
-    text: 'Nota de venta, contrato de crédito, pagaré, recibo y garantía imprimibles con tu folio.',
-  },
-  {
-    title: 'Datos protegidos',
-    text: 'Acceso por rol, cifrado de contraseñas, bitácora de movimientos y respaldo de tu información.',
+    title: 'Documentos PDF originales',
+    text: 'Nota de venta, solicitud de crédito, pagaré, recibo y etiquetas imprimibles con tu logotipo.',
   },
 ] as const;
 

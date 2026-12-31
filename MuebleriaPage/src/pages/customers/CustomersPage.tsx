@@ -32,7 +32,7 @@ import type { CustomerRecord } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
 import { Plus, Edit, ShieldCheck, Phone, Eye, MessageCircle, CreditCard, Wallet, AlertTriangle, Printer, FileText } from 'lucide-react';
 import { CreditApplicationPrint } from '@components/print/CreditApplicationPrint';
-import { printCleanSheet } from '@lib/utils/print';
+import { exportStructuredPdf, printCleanSheet } from '@lib/utils/print';
 
 interface CustomerFormValues {
   name: string;
@@ -190,7 +190,12 @@ export function CustomersPage() {
 
   const openEditModal = (customer: CustomerRecord) => {
     setEditingCustomer(customer);
-    setShowExtendedCreditFields(Boolean(customer.spouse_name || customer.personal_refs?.length || customer.commercial_refs?.length));
+    const hasExtendedCredit = Boolean(
+      (customer.spouse_name ?? '').trim() !== '' ||
+      (customer.personal_refs?.length ?? 0) > 0 ||
+      (customer.commercial_refs?.length ?? 0) > 0
+    );
+    setShowExtendedCreditFields(hasExtendedCredit);
     const pr = customer.personal_refs ?? [];
     const cr = customer.commercial_refs ?? [];
     const r = customer.rental_info ?? {};
@@ -761,7 +766,7 @@ export function CustomersPage() {
         title="Solicitud de Crédito (Imprimible / PDF 1 hoja)"
         size="xl"
       >
-        {(printCreditCustomer || printBlankCredit) && (
+        {(printCreditCustomer != null || printBlankCredit) && (
           <div className="space-y-4">
             <div className="flex flex-wrap justify-between items-center gap-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -779,16 +784,25 @@ export function CustomersPage() {
                   </Button>
                 )}
               </div>
-              <Button type="button" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()}>
-                Imprimir / Guardar PDF
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  leftIcon={<Printer className="h-4 w-4" />}
+                  onClick={() => void exportStructuredPdf(printBlankCredit ? 'solicitud-credito-en-blanco.pdf' : `solicitud-credito-${printCreditCustomer?.id ?? 'cliente'}.pdf`)}
+                >
+                  Guardar PDF
+                </Button>
+                <Button type="button" variant="outline" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()}>
+                  Imprimir
+                </Button>
+              </div>
             </div>
             <CreditApplicationPrint customer={printCreditCustomer} blank={printBlankCredit} />
           </div>
         )}
       </Modal>
     </div>
-    {(printCreditCustomer || printBlankCredit) && (
+    {(printCreditCustomer != null || printBlankCredit) && (
       <div className="hidden print:block">
         <CreditApplicationPrint customer={printCreditCustomer} blank={printBlankCredit} />
       </div>

@@ -19,9 +19,9 @@ export interface LicensePlanInfo {
 }
 
 export const LICENSE_PLANS = [
-  { id: 'mes', name: 'Primer mes', months: 1, price: 11797, includes: 'Implementación y 1 renta', detail: 'Arranque inmediato' },
-  { id: 'trimestre', name: 'Primer trimestre', months: 3, price: 10591, includes: 'Implementación y 3 rentas', detail: '2 meses con $2,000 de descuento' },
-  { id: 'anio', name: 'Primer año', months: 12, price: 53064, includes: 'Implementación y 12 rentas', detail: 'Precio fijo durante todo el año' },
+  { id: 'mes', name: 'Primer mes', months: 1, price: 12097, includes: 'Implementación, nube y 1 renta', detail: 'Arranque inmediato con backend y BD incluidos' },
+  { id: 'trimestre', name: 'Primer trimestre', months: 3, price: 19291, includes: 'Implementación, nube y 3 rentas', detail: '$2,000 de descuento incluidos' },
+  { id: 'anio', name: 'Primer año', months: 12, price: 59164, includes: 'Implementación, nube y 12 rentas', detail: 'Precio fijo + $3,500 de descuento' },
 ] as const;
 
 export function licenseCacheKey(slot: LicenseSlot): string {

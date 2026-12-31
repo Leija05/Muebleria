@@ -33,8 +33,18 @@ MATERIALS = ["madera", "tela", "piel", "metal", "vidrio", "ceramica", "mixto"]
 PROVIDER_DEFAULTS = {
     "groq": {
         "envKey": "GROQ_API_KEY",
-        "textModel": "llama-3.3-70b-versatile",
+        "textModel": "llama-3.1-8b-instant",
         "visionModel": "meta-llama/llama-4-scout-17b-16e-instruct",
+        "fallbackTextModels": [
+            "llama-3.3-70b-versatile",
+            "meta-llama/llama-4-scout-17b-16e-instruct",
+            "openai/gpt-oss-20b",
+            "qwen/qwen3-32b",
+            "gemma2-9b-it",
+        ],
+        "fallbackVisionModels": [
+            "meta-llama/llama-4-maverick-17b-128e-instruct",
+        ],
         "label": "Groq",
     },
     "cohere": {
@@ -130,6 +140,70 @@ def _extract_json(raw: Any) -> Any:
         fail("No se pudo interpretar la respuesta de la IA")
 
 
+def _groq_available_models(client: httpx.Client, api_key: str, *, needs_vision: bool) -> list[str]:
+    try:
+        res = client.get(
+            "https://api.groq.com/openai/v1/models",
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=10.0,
+        )
+        if not res.is_success:
+            return []
+        raw = (res.json() or {}).get("data") or []
+        ids = [str(m.get("id") or "").strip() for m in raw if isinstance(m, dict) and m.get("id")]
+    except Exception:
+        return []
+
+    excluded = ("whisper", "tts", "guard", "prompt-guard", "distil-whisper", "safeguard", "orpheus")
+    chat_ids = [mid for mid in ids if not any(ex in mid.lower() for ex in excluded)]
+    if needs_vision:
+        vision = [mid for mid in chat_ids if "vision" in mid.lower() or "llama-4" in mid.lower()]
+        return vision or chat_ids
+
+    preferred = [
+        "llama-3.1-8b-instant",
+        "llama-3.3-70b-versatile",
+        "meta-llama/llama-4-scout-17b-16e-instruct",
+        "openai/gpt-oss-20b",
+        "openai/gpt-oss-120b",
+        "qwen/qwen3-32b",
+    ]
+    ordered = [m for m in preferred if m in chat_ids]
+    ordered.extend([m for m in chat_ids if m not in ordered])
+    return ordered
+
+
+def _call_openai_compat(
+    client: httpx.Client,
+    *,
+    url: str,
+    api_key: str,
+    label: str,
+    model: str,
+    content_oai: list[dict[str, Any]],
+    want_json: bool,
+    allow_json_format: bool,
+) -> tuple[bool, str]:
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": [{"role": "user", "content": content_oai}],
+        "temperature": 0.1 if want_json else 0.6,
+    }
+    if want_json and allow_json_format:
+        payload["response_format"] = {"type": "json_object"}
+    res = client.post(
+        url,
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+        json=payload,
+    )
+    data = res.json() if res.content else {}
+    if not res.is_success:
+        msg = str((data.get("error") or {}).get("message") or f"{label} ({res.status_code})")
+        return False, msg
+    out_text = str((((data.get("choices") or [{}])[0]).get("message") or {}).get("content") or "")
+    return True, out_text
+
+
 def _call_single_provider(
     cfg: dict[str, str],
     *,
@@ -184,22 +258,52 @@ def _call_single_provider(
             content_oai: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
             for img in image_data_urls:
                 content_oai.append({"type": "image_url", "image_url": {"url": img}})
-            payload: dict[str, Any] = {
-                "model": model,
-                "messages": [{"role": "user", "content": content_oai}],
-                "temperature": 0.1 if want_json else 0.6,
-            }
-            if want_json and prov == "openai":
-                payload["response_format"] = {"type": "json_object"}
-            res = client.post(
-                url,
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-                json=payload,
-            )
-            data = res.json() if res.content else {}
-            if not res.is_success:
-                fail((data.get("error") or {}).get("message") or f"{cfg['label']} ({res.status_code})")
-            out_text = str((((data.get("choices") or [{}])[0]).get("message") or {}).get("content") or "")
+
+            needs_vision = bool(image_data_urls)
+            models_to_try = [model]
+            if prov == "groq":
+                fb_key = "fallbackVisionModels" if needs_vision else "fallbackTextModels"
+                for fb in PROVIDER_DEFAULTS["groq"].get(fb_key, []):
+                    if fb not in models_to_try:
+                        models_to_try.append(str(fb))
+
+            out_text = ""
+            last_err = ""
+            tried: set[str] = set()
+            idx = 0
+            fetched_groq_models = False
+            while idx < len(models_to_try):
+                candidate_model = models_to_try[idx]
+                idx += 1
+                if candidate_model in tried:
+                    continue
+                tried.add(candidate_model)
+                ok, result_or_err = _call_openai_compat(
+                    client,
+                    url=url,
+                    api_key=api_key,
+                    label=cfg["label"],
+                    model=candidate_model,
+                    content_oai=content_oai,
+                    want_json=want_json,
+                    allow_json_format=(prov == "openai"),
+                )
+                if ok and result_or_err:
+                    cfg["model"] = candidate_model
+                    out_text = result_or_err
+                    break
+                last_err = result_or_err
+                if prov == "groq":
+                    err_low = result_or_err.lower()
+                    if not fetched_groq_models and any(
+                        tok in err_low for tok in ("does not exist", "not found", "access", "decommissioned", "invalid model")
+                    ):
+                        fetched_groq_models = True
+                        for dyn in _groq_available_models(client, api_key, needs_vision=needs_vision):
+                            if dyn not in tried and dyn not in models_to_try:
+                                models_to_try.append(dyn)
+            if not out_text and last_err:
+                fail(last_err)
 
     if not out_text:
         fail(f"{cfg['label']} no devolvió contenido")

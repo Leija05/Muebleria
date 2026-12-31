@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@components/ui/Button';
 import { BrandLogo } from '@components/ui/BrandLogo';
+import { CURRENT_APP_VERSION, GITHUB_REPO, compareVersions } from '@lib/utils/version';
 
 export interface DesktopUpdatePayload {
   status: 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'up-to-date' | 'error';
@@ -33,33 +34,22 @@ declare global {
       downloadUpdate: () => Promise<{ ok: boolean }>;
       installUpdate: () => void;
       print?: () => Promise<void> | void;
+      savePdf?: (suggestedName?: string) => Promise<{ ok: boolean; canceled?: boolean; filePath?: string }>;
       onUpdateEvent: (callback: (payload: DesktopUpdatePayload) => void) => () => void;
     };
   }
-}
-
-export const CURRENT_APP_VERSION = '2.0.0';
-const GITHUB_REPO = 'Leija05/Muebleria';
-
-function compareVersions(a: string, b: string): number {
-  const pa = a.replace(/^v/i, '').split('.').map((n) => Number(n) || 0);
-  const pb = b.replace(/^v/i, '').split('.').map((n) => Number(n) || 0);
-  for (let i = 0; i < 3; i++) {
-    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  return 0;
 }
 
 interface UpdateModalProps {
   isOpen: boolean;
   onClose: () => void;
   demoTrigger?: boolean;
+  initialUpdate?: DesktopUpdatePayload | null;
 }
 
-export function UpdateModal({ isOpen, onClose, demoTrigger = false }: UpdateModalProps) {
+export function UpdateModal({ isOpen, onClose, demoTrigger = false, initialUpdate = null }: UpdateModalProps) {
   const [appVersion, setAppVersion] = useState(CURRENT_APP_VERSION);
-  const [state, setState] = useState<DesktopUpdatePayload>({ status: 'idle' });
+  const [state, setState] = useState<DesktopUpdatePayload>(initialUpdate ?? { status: 'idle' });
 
   useEffect(() => {
     if (window.novaDesktop) {
@@ -123,6 +113,10 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false }: UpdateModa
 
   useEffect(() => {
     if (!isOpen) return;
+    if (initialUpdate && (initialUpdate.status === 'available' || initialUpdate.status === 'downloaded')) {
+      setState(initialUpdate);
+      return;
+    }
     if (demoTrigger) {
       setState({
         status: 'available',
@@ -145,7 +139,7 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false }: UpdateModa
       }
     };
     void runCheck();
-  }, [isOpen, demoTrigger, appVersion]);
+  }, [isOpen, demoTrigger, appVersion, initialUpdate]);
 
   const handleDownload = async () => {
     if (window.novaDesktop && !demoTrigger) {
@@ -325,7 +319,7 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false }: UpdateModa
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
             <Button type="button" variant="ghost" className="text-neutral-300 hover:text-white hover:bg-white/10" onClick={onClose}>
-              Cerrar
+              {isAvailable || isDownloaded ? 'Actualizar después' : 'Cerrar'}
             </Button>
             {state.status === 'up-to-date' && (
               <Button
@@ -345,7 +339,7 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false }: UpdateModa
                 className="bg-gradient-to-r from-[#e96034] to-[#c9471e] hover:brightness-110 shadow-lg shadow-primary-700/35"
                 onClick={() => void handleDownload()}
               >
-                Descargar e instalar
+                Instalar ahora
               </Button>
             )}
             {isDownloaded && (
@@ -364,7 +358,7 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false }: UpdateModa
                   }
                 }}
               >
-                {window.novaDesktop && !demoTrigger ? 'Reiniciar y actualizar' : 'Listo'}
+                {window.novaDesktop && !demoTrigger ? 'Instalar ahora y reiniciar' : 'Listo'}
               </Button>
             )}
           </div>

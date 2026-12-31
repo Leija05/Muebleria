@@ -484,6 +484,11 @@
     width: 100% !important;
   }
 
+  .print-hidden,
+  .no-print {
+    display: none !important;
+  }
+
   .nova-print-root {
     padding: 8mm 10mm !important;
     margin: 0 !important;
@@ -494,9 +499,13 @@
     border: 0 !important;
   }
 
+  .nova-print-root,
   .nova-print-root * {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    filter: none !important;
   }
 
   .nova-print-sheet,
@@ -830,4 +839,19 @@
 @keyframes novaShimmer {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(220%); }
+}
+
+@keyframes novaOrbitSlow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes novaOrbitReverse {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes novaMoteFloat {
+  0%, 100% { transform: translateY(0px) scale(0.9); opacity: 0.25; }
+  50% { transform: translateY(-14px) scale(1.25); opacity: 0.85; }
 }

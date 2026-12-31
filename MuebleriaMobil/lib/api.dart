@@ -250,6 +250,15 @@ class Api {
     if (res is Map) return Map<String, dynamic>.from(res);
     return {};
   }
+
+  static Future<Map<String, dynamic>> postMap(
+    String path, [
+    Map<String, dynamic>? body,
+  ]) async {
+    final res = await post(path, body);
+    if (res is Map) return Map<String, dynamic>.from(res);
+    return {};
+  }
 }
 
 String money(dynamic n) =>

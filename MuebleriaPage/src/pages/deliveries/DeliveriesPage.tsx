@@ -17,6 +17,7 @@ import { day, formatFolio, mxn } from '@lib/utils/format';
 import type { DeliveryRecord } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
 import { MapPin, Printer, Truck, Check, XCircle, Phone, Eye, ClipboardCheck, PackageCheck, Route, List, Lock, Radio, RefreshCw, ExternalLink } from 'lucide-react';
+import { BrandLogo } from '@components/ui/BrandLogo';
 import { SignatureCapture } from '@components/deliveries/SignatureCapture';
 import { DeliveryChecklistModal } from '@components/deliveries/DeliveryChecklistModal';
 import { DeliveryRoutesPanel } from './DeliveryRoutesPanel';
@@ -797,7 +798,7 @@ export function DeliveriesPage() {
             <p className="mt-2 text-sm">Entrega #{evidenceTarget.id} · Venta #{formatFolio(evidenceTarget.sale_id)}</p>
           </div>
           <div className="shrink-0 rounded-xl border-2 border-[#b4532a] bg-white px-3 py-1.5 shadow-sm">
-            <img src="/logo-nova.png" alt="Nova Furniture" className="h-24 w-auto object-contain" />
+            <BrandLogo size="custom" tone="dark" svgClassName="h-20 w-auto" />
           </div>
         </header>
         <div className="grid grid-cols-2 gap-4 text-sm">

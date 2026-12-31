@@ -138,6 +138,7 @@ class Product {
   final double priceCash;
   final double priceCredit;
   final double? cost;
+  final double? maxCashDiscountPct;
   final int stock;
   final int reserved;
   final int available;
@@ -157,6 +158,9 @@ class Product {
         priceCredit = _num(j['price_credit']).toDouble(),
         cost = j.containsKey('cost') && j['cost'] != null
             ? _num(j['cost']).toDouble()
+            : null,
+        maxCashDiscountPct = j.containsKey('max_cash_discount_pct') && j['max_cash_discount_pct'] != null
+            ? _num(j['max_cash_discount_pct']).toDouble()
             : null,
         stock = _int(j['stock']),
         reserved = _int(j['reserved']),

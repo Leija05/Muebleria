@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { BrandLogo } from '@components/ui/BrandLogo';
 import { useBitacora } from '@hooks/useApi';
 import { downloadCsv, mxn } from '@lib/utils/format';
-import { Download, Printer } from 'lucide-react';
-import { printCleanSheet } from '@lib/utils/print';
+import { Download, FileDown, Printer } from 'lucide-react';
+import { exportStructuredPdf, printCleanSheet } from '@lib/utils/print';
 
 export function BitacoraPage() {
   const [startDate, setStartDate] = useState('');
@@ -77,8 +78,15 @@ export function BitacoraPage() {
         <div className="flex flex-wrap gap-2 mt-4">
           <button
             type="button"
-            onClick={() => printCleanSheet()}
+            onClick={() => void exportStructuredPdf(`bitacora-CONTNOVA-01-${new Date().toISOString().slice(0, 10)}.pdf`)}
             className="px-4 py-2 rounded-lg text-sm font-medium bg-[#b4532a] text-white inline-flex items-center gap-1.5"
+          >
+            <FileDown className="h-4 w-4" /> Guardar PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => printCleanSheet()}
+            className="px-3 py-2 rounded-lg text-sm font-medium border border-neutral-300 dark:border-neutral-700 inline-flex items-center gap-1.5"
           >
             <Printer className="h-4 w-4" /> Imprimir
           </button>
@@ -97,7 +105,7 @@ export function BitacoraPage() {
         <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-neutral-900 pb-3 mb-3">
           <div className="flex items-center gap-3">
             <div className="rounded-xl border-2 border-neutral-900 bg-white px-2.5 py-1 shadow-sm">
-              <img src="/logo-nova.png" alt="Nova Furniture" className="h-20 w-auto object-contain" />
+              <BrandLogo size="custom" tone="dark" svgClassName="h-16 w-auto" />
             </div>
             <div>
               <h1 className="text-[13pt] font-extrabold uppercase tracking-wide">Bitácora entrada y salida de dinero</h1>

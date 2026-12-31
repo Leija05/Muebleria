@@ -171,6 +171,7 @@ describe('Motor 3D y utilidades comerciales', () => {
 
     render(<UpdateModal isOpen onClose={vi.fn()} demoTrigger />);
     expect(screen.getByText(/Nueva versión disponible/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Descargar e instalar/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Instalar ahora/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Actualizar después/i })).toBeInTheDocument();
   });
 });

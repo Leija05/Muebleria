@@ -169,9 +169,60 @@ export function NewSalePage() {
     ? (isCredit ? selectedProduct.price_credit : selectedProduct.price_cash)
     : 0;
   const subtotal = isCredit ? creditSubtotal : cashSubtotal;
+
+  // Deducción inteligente por producto: si es contado aplica hasta 20% respetando costo cuando está capturado.
+  const discountDeduction = useMemo(() => {
+    if (cart.length === 0) {
+      return { eligibleTotal: 0, eligibleCount: 0, blockedNames: [] as string[] };
+    }
+    if (isCredit) {
+      return { eligibleTotal: 0, eligibleCount: 0, blockedNames: [] as string[] };
+    }
+    let eligibleTotal = 0;
+    let eligibleCount = 0;
+    const blockedNames: string[] = [];
+    for (const { product, qty } of cart) {
+      const lineCash = product.price_cash * qty;
+      const twentyPct = Math.round(lineCash * 0.2 * 100) / 100;
+      const pctCap = product.max_cash_discount_pct;
+      if (typeof pctCap === 'number') {
+        const capAmt = Math.round(lineCash * (pctCap / 100) * 100) / 100;
+        const usable = Math.min(twentyPct, Math.max(0, capAmt));
+        if (usable > 0) {
+          eligibleTotal += usable;
+          eligibleCount += 1;
+        } else {
+          blockedNames.push(product.name);
+        }
+      } else {
+        const costVal = (product.cost ?? 0) * qty;
+        if (costVal > 0) {
+          const safeMargin = Math.max(0, Math.round((lineCash - costVal) * 100) / 100);
+          const usable = Math.min(twentyPct, safeMargin);
+          if (usable > 0) {
+            eligibleTotal += usable;
+            eligibleCount += 1;
+          } else {
+            blockedNames.push(product.name);
+          }
+        } else {
+          eligibleTotal += twentyPct;
+          eligibleCount += 1;
+        }
+      }
+    }
+    return {
+      eligibleTotal: Math.round(eligibleTotal * 100) / 100,
+      eligibleCount,
+      blockedNames,
+    };
+  }, [cart, isCredit]);
+
   const discountNum = Math.max(0, Number(discount || 0));
-  const maxSellerDiscount = subtotal * 0.1;
-  const needsAdminDiscount = user?.role !== 'admin' && discountNum > maxSellerDiscount;
+  const maxSellerDiscount = isCredit
+    ? subtotal * 0.1
+    : Math.max(subtotal * 0.1, discountDeduction.eligibleTotal);
+  const needsAdminDiscount = user?.role !== 'admin' && discountNum > maxSellerDiscount + 0.01;
   const total = Math.max(0, subtotal - discountNum);
   const downNum = isCredit ? Math.max(0, Number(downPayment || 0)) : total;
   const financedBalance = Math.max(0, total - downNum);
@@ -605,9 +656,20 @@ export function NewSalePage() {
                 </div>
 
                 <div>
-                  <label htmlFor="sale-discount" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-                    Descuento ($)
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label htmlFor="sale-discount" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300">
+                      Descuento ($)
+                    </label>
+                    {!isCredit && discountDeduction.eligibleTotal > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setDiscount(discountDeduction.eligibleTotal.toFixed(2))}
+                        className="text-[11px] font-bold text-[#b4532a] dark:text-amber-300 hover:underline"
+                      >
+                        Aplicar 20% contado ({mxn(discountDeduction.eligibleTotal)})
+                      </button>
+                    )}
+                  </div>
                   <input
                     id="sale-discount"
                     type="number"
@@ -626,8 +688,12 @@ export function NewSalePage() {
                   {subtotal > 0 && (
                     <p className={cn('mt-1 text-xs', needsAdminDiscount ? 'text-error-DEFAULT' : 'text-neutral-500')}>
                       {needsAdminDiscount
-                        ? `Excede el 10% permitido (${mxn(maxSellerDiscount)}) para vendedores`
-                        : `Máximo vendedor (10%): ${mxn(maxSellerDiscount)}`}
+                        ? `Excede el máximo permitido (${mxn(maxSellerDiscount)})`
+                        : isCredit
+                          ? `Venta a crédito: no aplica descuento de contado (máx. ${mxn(maxSellerDiscount)})`
+                          : discountDeduction.eligibleTotal > 0
+                            ? `Descuento contado (hasta 20% en ${discountDeduction.eligibleCount} prod.): ${mxn(discountDeduction.eligibleTotal)}`
+                            : 'Sin margen para descuento de contado en los productos elegidos'}
                     </p>
                   )}
                 </div>

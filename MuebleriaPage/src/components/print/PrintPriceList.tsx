@@ -1,6 +1,14 @@
 import { useRef, useState } from 'react';
+import { BrandLogo } from '@components/ui/BrandLogo';
 import type { ProductRecord } from '@lib/types';
-import { formatPriceShort, groupProductsForPriceList, type PriceCategoryKey } from '@lib/utils/priceList';
+import {
+  TAG_SHEET_WIDTH,
+  buildAutoTagLayouts,
+  formatPriceShort,
+  groupProductsForPriceList,
+  type PriceCategoryKey,
+  type PriceTagLayout,
+} from '@lib/utils/priceList';
 import { day } from '@lib/utils/format';
 import { Move, Scaling } from 'lucide-react';
 
@@ -27,8 +35,8 @@ export function PrintPriceList({ products, categoryFilter, updatedAt }: PrintPri
   return (
     <div className="nova-print-root nova-print-sheet bg-white text-neutral-900 p-6 sm:p-8">
       <div className="text-center border-b-2 border-neutral-900 pb-3 mb-4">
-        <div className="mx-auto inline-block rounded-xl border-2 border-neutral-900 bg-white px-4 py-2 shadow-sm">
-          <img src="/logo-nova.png" alt="Nova Furniture" className="h-28 w-auto object-contain" />
+        <div className="mx-auto inline-flex items-center justify-center rounded-xl border-2 border-neutral-900 bg-white px-4 py-2 shadow-sm">
+          <BrandLogo size="custom" tone="dark" svgClassName="h-24 w-auto" />
         </div>
         <h1 className="text-[15pt] font-extrabold uppercase tracking-[0.12em] mt-1">Price list</h1>
         <p className="text-[10pt] text-neutral-600">
@@ -69,49 +77,14 @@ interface PrintPriceTagProps {
 export function PrintPriceTag({ product }: PrintPriceTagProps) {
   return (
     <div className="nova-print-root nova-print-sheet nova-price-tag bg-white text-neutral-900 flex flex-col items-center justify-center text-center p-8">
-      <div className="rounded-xl border-2 border-neutral-900 bg-white px-4 py-2 mb-6 shadow-sm">
-        <img src="/logo-nova.png" alt="Nova Furniture" className="h-32 w-auto object-contain" />
+      <div className="rounded-xl border-2 border-neutral-900 bg-white px-4 py-2 mb-6 shadow-sm inline-flex items-center justify-center">
+        <BrandLogo size="custom" tone="dark" svgClassName="h-28 w-auto" />
       </div>
       <p className="text-[44pt] leading-none font-black tabular-nums">{formatPriceShort(product.price_cash)}</p>
       <p className="text-[14pt] font-bold uppercase tracking-[0.06em] mt-4">{product.name}</p>
       <p className="text-[10pt] text-neutral-500 mt-2">Nova Furniture · MXN</p>
     </div>
   );
-}
-
-export interface PriceTagLayout {
-  id: number;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  fontScale: number;
-}
-
-const SHEET_WIDTH = 720;
-
-export function buildAutoTagLayouts(products: ProductRecord[]): Record<number, PriceTagLayout> {
-  const count = products.length;
-  const cols = count <= 1 ? 1 : count <= 4 ? 2 : 3;
-  const gap = 14;
-  const padding = 14;
-  const colW = Math.floor((SHEET_WIDTH - padding * 2 - gap * (cols - 1)) / cols);
-  const rowH = count === 1 ? 300 : cols === 2 ? 210 : 175;
-  const defaultScale = count === 1 ? 1.55 : cols === 2 ? 1.1 : 0.92;
-  const map: Record<number, PriceTagLayout> = {};
-  products.forEach((p, idx) => {
-    const col = idx % cols;
-    const row = Math.floor(idx / cols);
-    map[p.id] = {
-      id: p.id,
-      x: padding + col * (colW + gap),
-      y: padding + row * (rowH + gap),
-      width: colW,
-      height: rowH,
-      fontScale: defaultScale,
-    };
-  });
-  return map;
 }
 
 interface PrintPriceTagsProps {
@@ -149,8 +122,8 @@ export function PrintPriceTags({
         <div className="nova-price-tags-grid">
           {products.map((product) => (
             <div key={product.id} className="nova-price-tag-item flex flex-col items-center justify-center text-center border border-dashed border-neutral-400 rounded-lg px-3 py-2">
-              <div className="rounded-lg border-2 border-neutral-900 bg-white px-2 py-0.5">
-                <img src="/logo-nova.png" alt="Nova Furniture" className="h-16 w-auto object-contain" />
+              <div className="rounded-lg border-2 border-neutral-900 bg-white px-2.5 py-1 inline-flex items-center justify-center">
+                <BrandLogo size="custom" tone="dark" svgClassName="h-14 w-auto" />
               </div>
               <p className="text-[26pt] leading-none font-black tabular-nums mt-2">{formatPriceShort(product.price_cash)}</p>
               <p className="text-[11pt] font-bold uppercase tracking-[0.04em] mt-2">{product.name}</p>
@@ -173,11 +146,11 @@ export function PrintPriceTags({
     const dx = e.clientX - dragging.startX;
     const dy = e.clientY - dragging.startY;
     if (dragging.mode === 'move') {
-      const nextX = Math.max(4, Math.min(SHEET_WIDTH - dragging.origW - 4, Math.round(dragging.origX + dx)));
+      const nextX = Math.max(4, Math.min(TAG_SHEET_WIDTH - dragging.origW - 4, Math.round(dragging.origX + dx)));
       const nextY = Math.max(4, Math.round(dragging.origY + dy));
       onChangeLayout(dragging.id, { x: nextX, y: nextY });
     } else {
-      const nextW = Math.max(135, Math.min(SHEET_WIDTH - dragging.origX - 8, Math.round(dragging.origW + dx)));
+      const nextW = Math.max(135, Math.min(TAG_SHEET_WIDTH - dragging.origX - 8, Math.round(dragging.origW + dx)));
       const nextH = Math.max(115, Math.min(540, Math.round(dragging.origH + dy)));
       onChangeLayout(dragging.id, { width: nextW, height: nextH });
     }
@@ -194,13 +167,15 @@ export function PrintPriceTags({
         onPointerMove={handlePointerMove}
         onPointerUp={stopDrag}
         onPointerCancel={stopDrag}
-        style={{ width: `${SHEET_WIDTH}px`, minHeight: `${Math.max(560, maxBottom)}px` }}
+        style={{ width: `${TAG_SHEET_WIDTH}px`, minHeight: `${Math.max(560, maxBottom)}px` }}
         className="relative mx-auto bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] print:bg-none select-none touch-none"
       >
         {products.map((product) => {
           const lay = layouts[product.id] ?? fallbackLayouts[product.id]!;
           const isSelected = selectedTagId === product.id;
-          const logoH = Math.round(Math.max(28, Math.min(92, lay.height * 0.24 * lay.fontScale)));
+          const logoMult = lay.logoScale ?? 1;
+          const maxLogoH = Math.max(36, Math.round(lay.height * 0.48));
+          const logoH = Math.round(Math.max(24, Math.min(maxLogoH, lay.height * 0.24 * lay.fontScale * logoMult)));
           const priceSize = Math.round(Math.max(18, Math.min(54, Math.min(lay.width * 0.145, lay.height * 0.2) * lay.fontScale)));
           const titleSize = Math.round(Math.max(10, Math.min(20, lay.width * 0.052 * lay.fontScale)));
 
@@ -236,12 +211,11 @@ export function PrintPriceTags({
               <span className="print-hidden absolute top-1 left-1.5 inline-flex items-center gap-1 rounded bg-neutral-100 px-1.5 py-0.5 text-[9px] font-bold text-neutral-500 pointer-events-none">
                 <Move className="h-2.5 w-2.5" /> Mover
               </span>
-              <div className="rounded-lg border-2 border-neutral-900 bg-white px-2 py-0.5 pointer-events-none">
-                <img
-                  src="/logo-nova.png"
-                  alt="Nova Furniture"
-                  style={{ height: `${logoH}px` }}
-                  className="w-auto object-contain"
+              <div className="rounded-lg border-2 border-neutral-900 bg-white px-2.5 py-1 inline-flex items-center justify-center pointer-events-none max-w-full overflow-hidden">
+                <BrandLogo
+                  size="custom"
+                  tone="dark"
+                  svgStyle={{ height: `${logoH}px`, width: 'auto', maxWidth: `${Math.max(80, lay.width - 28)}px` }}
                 />
               </div>
               <p

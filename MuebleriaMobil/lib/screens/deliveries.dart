@@ -128,6 +128,11 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
     }
   }
 
+  Future<void> _arriveAtBranch() async {
+    await _stopLiveTracking(notifyServer: true);
+    if (mounted) toast(context, 'Rastreo detenido en sucursal');
+  }
+
   Future<void> _reload() async {
     final request = Api.getList('/deliveries', _date == null ? null : {'date': _date!})
         .then((rows) => rows.map(Delivery.fromJson).toList());
@@ -943,10 +948,7 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                       ),
                       const SizedBox(width: 8),
                       FilledButton.tonalIcon(
-                        onPressed: () async {
-                          await _stopLiveTracking(notifyServer: true);
-                          if (mounted) toast(context, 'Rastreo detenido en sucursal');
-                        },
+                        onPressed: _arriveAtBranch,
                         icon: const Icon(Icons.storefront_rounded, size: 17),
                         label: const Text('Llegué'),
                       ),

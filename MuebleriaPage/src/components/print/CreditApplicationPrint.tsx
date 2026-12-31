@@ -1,3 +1,4 @@
+import { BrandLogo } from '@components/ui/BrandLogo';
 import type { CustomerRecord } from '@lib/types';
 import { BUSINESS } from '../../business';
 import { useSettings } from '@hooks/useApi';
@@ -86,11 +87,7 @@ export function CreditApplicationPrint({ customer, blank = false }: CreditApplic
       {/* Encabezado */}
       <div className="flex items-end justify-between gap-4 border-b-2 border-[#1E293B] pb-2 mb-2">
         <div className="flex items-center gap-3 min-w-0">
-          <img
-            src="/logo-nova.png"
-            alt={bizName}
-            className="h-9 w-auto object-contain shrink-0 opacity-90"
-          />
+          <BrandLogo size="custom" tone="dark" svgClassName="h-10 w-auto" />
           <div>
             <h1 className="text-[16px] font-black tracking-[0.04em] uppercase text-[#1E293B] leading-none">
               SOLICITUD DE CREDITO

@@ -58,9 +58,10 @@ import {
   AlertTriangle,
   Wallet,
   Calendar,
+  FileDown,
   MessageCircle,
 } from 'lucide-react';
-import { printCleanSheet } from '@lib/utils/print';
+import { exportStructuredPdf, printCleanSheet } from '@lib/utils/print';
 
 export function SaleDetailPage() {
   const { id } = useParams();
@@ -723,9 +724,18 @@ export function SaleDetailPage() {
                 title="Documentos de venta"
                 description="Selecciona un documento para previsualizar o imprimir"
                 action={
-                  <Button type="button" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()}>
-                    Imprimir
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      leftIcon={<FileDown className="h-4 w-4" />}
+                      onClick={() => void exportStructuredPdf(`venta-${formatFolio(sale.id)}-${selectedDoc}.pdf`)}
+                    >
+                      Guardar PDF
+                    </Button>
+                    <Button type="button" variant="outline" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()}>
+                      Imprimir
+                    </Button>
+                  </div>
                 }
               />
               <CardContent>

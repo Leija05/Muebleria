@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('novaDesktop', {
   isElectron: true,
   print: () => ipcRenderer.invoke('nova:print'),
+  savePdf: (suggestedName) => ipcRenderer.invoke('nova:save-pdf', suggestedName),
   getAppInfo: () => ipcRenderer.invoke('nova:app-info'),
   getDeviceCode: () => ipcRenderer.invoke('nova:device-code'),
   checkUpdates: () => ipcRenderer.invoke('nova:check-updates'),

@@ -1,8 +1,11 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import fs from 'node:fs';
 import path from 'path';
 
 const src = path.resolve(__dirname, './src');
+const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, './package.json'), 'utf-8')) as { version?: string };
+const appVersion = pkg.version || '2.0.2';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, __dirname, '');
@@ -52,6 +55,7 @@ export default defineConfig(({ mode }) => {
   },
     define: {
       'import.meta.env.VITE_API_URL': JSON.stringify(apiUrl),
+      __APP_VERSION__: JSON.stringify(appVersion),
     },
   };
 });

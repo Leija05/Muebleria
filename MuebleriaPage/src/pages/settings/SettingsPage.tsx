@@ -15,7 +15,8 @@ import {
   TabsTrigger,
   toastHelpers,
 } from '@components/ui';
-import { CURRENT_APP_VERSION, UpdateModal } from '@components/updates/UpdateModal';
+import { UpdateModal } from '@components/updates/UpdateModal';
+import { CURRENT_APP_VERSION } from '@lib/utils/version';
 import { useSettings, useTestAI, useUpdateSettings } from '@hooks/useApi';
 import type { AIProviderStatus, BusinessSettings } from '@lib/types';
 import {
@@ -40,42 +41,52 @@ type AIProviderKey = 'gemini' | 'openai' | 'groq' | 'cohere';
 const PROVIDER_CARDS: {
   id: AIProviderKey;
   title: string;
+  tag: string;
   subtitle: string;
   placeholder: string;
   hint: string;
-  accent: string;
+  barClass: string;
+  iconBg: string;
 }[] = [
   {
     id: 'gemini',
     title: 'Google Gemini',
-    subtitle: 'Recomendado · Alta precisión en Foto → 3D y JSON',
+    tag: 'Recomendado',
+    subtitle: 'Alta precisión en Foto → 3D, planos JSON y asistente comercial',
     placeholder: 'AIzaSy...',
-    hint: 'Obtén tu key en Google AI Studio (aistudio.google.com)',
-    accent: 'from-blue-500/15 to-indigo-500/10 border-blue-200 dark:border-blue-900/60',
+    hint: 'Genera tu llave en Google AI Studio (aistudio.google.com)',
+    barClass: 'bg-blue-600',
+    iconBg: 'bg-blue-500/12 text-blue-600 dark:text-blue-400 border-blue-500/25',
   },
   {
     id: 'openai',
     title: 'OpenAI GPT-4o',
-    subtitle: 'Visión avanzada · gpt-4o-mini / gpt-4o',
+    tag: 'Visión Pro',
+    subtitle: 'Análisis visual detallado para muebles complejos y atención',
     placeholder: 'sk-proj-...',
     hint: 'Disponible en platform.openai.com',
-    accent: 'from-emerald-500/15 to-teal-500/10 border-emerald-200 dark:border-emerald-900/60',
+    barClass: 'bg-emerald-600',
+    iconBg: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border-emerald-500/25',
   },
   {
     id: 'groq',
     title: 'Groq Cloud',
-    subtitle: 'Inferencia ultrarrápida · Llama Vision',
+    tag: 'Ultra rápido',
+    subtitle: 'Selección automática de modelos activos con respuesta en milisegundos',
     placeholder: 'gsk_...',
     hint: 'Disponible en console.groq.com',
-    accent: 'from-orange-500/15 to-amber-500/10 border-orange-200 dark:border-orange-900/60',
+    barClass: 'bg-orange-600',
+    iconBg: 'bg-orange-500/12 text-orange-600 dark:text-orange-400 border-orange-500/25',
   },
   {
     id: 'cohere',
     title: 'Cohere Command',
-    subtitle: 'Command A · Análisis multimodal',
+    tag: 'Respaldo sólido',
+    subtitle: 'Command A Vision para análisis multimodal y redacción comercial',
     placeholder: 'cohere-key...',
     hint: 'Disponible en dashboard.cohere.com',
-    accent: 'from-purple-500/15 to-fuchsia-500/10 border-purple-200 dark:border-purple-900/60',
+    barClass: 'bg-violet-600',
+    iconBg: 'bg-violet-500/12 text-violet-600 dark:text-violet-400 border-violet-500/25',
   },
 ];
 
@@ -99,6 +110,15 @@ export function SettingsPage() {
   });
   const [testingProvider, setTestingProvider] = useState<AIProviderKey | 'auto' | null>(null);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [installedVersion, setInstalledVersion] = useState(CURRENT_APP_VERSION);
+
+  useEffect(() => {
+    if (window.novaDesktop?.getAppInfo) {
+      void window.novaDesktop.getAppInfo().then((info) => {
+        if (info?.version) setInstalledVersion(info.version);
+      });
+    }
+  }, []);
 
   const form = useForm<BusinessSettings>();
 
@@ -272,22 +292,25 @@ export function SettingsPage() {
             </TabsList>
 
             <TabsContent value="ia" className="space-y-5">
-              {/* Summary banner */}
-              <div className="rounded-2xl border border-primary-200/80 bg-gradient-to-r from-[#231c18] via-[#34231b] to-[#6a311c] p-5 text-white shadow-lg">
-                <div className="flex flex-wrap items-center justify-between gap-4">
+              {/* Architectural AI Overview + Priority Chips */}
+              <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-sm overflow-hidden">
+                <div className="bg-gradient-to-r from-[#1f1916] via-[#2c211b] to-[#562a19] p-5 text-white flex flex-wrap items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5">
-                    <div className="grid h-12 w-12 place-items-center rounded-2xl bg-white/10 ring-1 ring-white/20">
+                    <div className="grid h-12 w-12 place-items-center rounded-2xl bg-white/10 ring-1 ring-white/20 shrink-0">
                       <KeyRound className="h-6 w-6 text-amber-300" />
                     </div>
                     <div>
-                      <p className="text-xs font-bold uppercase tracking-[0.16em] text-amber-200">Centro de Llaves de IA</p>
-                      <h2 className="text-lg font-bold">
-                        {configuredCount} de 4 proveedores configurados
+                      <div className="flex items-center gap-2">
+                        <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-amber-200">Centro de Llaves IA</p>
+                        <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold tabular-nums">
+                          {configuredCount}/4 activas
+                        </span>
+                      </div>
+                      <h2 className="text-lg font-extrabold tracking-tight mt-0.5">
+                        {configuredCount > 0 ? 'Motores inteligentes listos para operar' : 'Configura tu primera llave de IA'}
                       </h2>
-                      <p className="text-xs text-neutral-300">
-                        {configuredCount > 0
-                          ? 'El modo Automático intenta primero tu proveedor preferido y usa los demás como respaldo.'
-                          : 'Agrega al menos una API Key (por ejemplo Google Gemini) para activar Foto → 3D y Asistente.'}
+                      <p className="text-xs text-neutral-300 mt-0.5">
+                        Si un proveedor falla o se agota su cuota, el sistema cambia automáticamente al siguiente disponible.
                       </p>
                     </div>
                   </div>
@@ -299,98 +322,110 @@ export function SettingsPage() {
                     loading={testingProvider === 'auto'}
                     onClick={() => void handleTestAI()}
                   >
-                    Probar proveedor activo
+                    Probar conexión IA
                   </Button>
+                </div>
+
+                <div className="px-5 py-3.5 bg-neutral-50/70 dark:bg-neutral-950/50 border-t border-neutral-200 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold text-neutral-800 dark:text-neutral-200">Prioridad de ejecución</p>
+                    <p className="text-[11px] text-neutral-500">Selección automática de modelos en Foto → 3D y Asistente.</p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Proveedor prioritario">
+                    {[
+                      { value: 'auto', label: 'Automático' },
+                      { value: 'gemini', label: 'Gemini' },
+                      { value: 'openai', label: 'OpenAI' },
+                      { value: 'groq', label: 'Groq' },
+                      { value: 'cohere', label: 'Cohere' },
+                    ].map((opt) => {
+                      const active = (form.watch('ai_provider') ?? 'auto') === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => form.setValue('ai_provider', opt.value as BusinessSettings['ai_provider'], { shouldDirty: true })}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                            active
+                              ? 'bg-neutral-900 text-white dark:bg-[#b4532a] shadow-sm'
+                              : 'bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300 hover:border-neutral-400'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
-              {/* Priority card */}
-              <Card>
-                <CardHeader
-                  title="Prioridad de proveedor"
-                  description="Cada IA usa automáticamente su mejor modelo compatible (sin necesidad de escribir nombres de modelo)"
-                />
-                <CardContent>
-                  <FormField
-                    control={form.control}
-                    name="ai_provider"
-                    label="Proveedor prioritario"
-                    type="select"
-                    options={[
-                      { value: 'auto', label: 'Automático (elige el mejor disponible)' },
-                      { value: 'gemini', label: 'Google Gemini' },
-                      { value: 'openai', label: 'OpenAI' },
-                      { value: 'groq', label: 'Groq Cloud' },
-                      { value: 'cohere', label: 'Cohere' },
-                    ]}
-                  />
-                </CardContent>
-              </Card>
-
-              {/* 4 Provider Cards showing Saved vs Missing */}
+              {/* 4 Clean Provider Cards */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 stagger-in">
                 {PROVIDER_CARDS.map((card) => {
                   const info = providersStatus?.[card.id];
                   const isConfigured = Boolean(info?.configured);
                   const visible = showKey[card.id];
                   return (
-                    <Card
+                    <div
                       key={card.id}
-                      className={`bg-gradient-to-br ${card.accent} transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md`}
+                      className="relative overflow-hidden rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-between"
                     >
-                      <div className="space-y-4">
+                      <div className={`h-1.5 w-full ${card.barClass}`} />
+                      <div className="p-5 space-y-4 flex-1 flex flex-col justify-between">
                         <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-50">{card.title}</h3>
-                              {statusBadge(info)}
+                          <div className="flex items-start gap-3">
+                            <div className={`h-10 w-10 rounded-xl border grid place-items-center shrink-0 ${card.iconBg}`}>
+                              <BrainCircuit className="h-5 w-5" />
                             </div>
-                            <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">{card.subtitle}</p>
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="text-base font-extrabold text-neutral-900 dark:text-neutral-50">{card.title}</h3>
+                                <span className="rounded-md bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-300">
+                                  {card.tag}
+                                </span>
+                                {statusBadge(info)}
+                              </div>
+                              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">{card.subtitle}</p>
+                            </div>
                           </div>
                           {isConfigured ? (
-                            <CheckCircle2 className="h-5 w-5 text-success-DEFAULT shrink-0" />
+                            <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                           ) : (
                             <ShieldAlert className="h-5 w-5 text-neutral-400 shrink-0" />
                           )}
                         </div>
 
-                        {/* Current Key State */}
-                        <div className="rounded-xl border border-black/10 bg-white/80 px-3 py-2.5 text-xs dark:border-white/10 dark:bg-neutral-900/75 space-y-1">
+                        <div className="rounded-xl border border-neutral-200/80 dark:border-neutral-800 bg-neutral-50/80 dark:bg-neutral-950/60 px-3.5 py-2.5 text-xs space-y-1">
                           {isConfigured ? (
                             <>
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-neutral-500">Llave activa:</span>
+                                <span className="text-neutral-500 font-medium">Llave activa en servidor:</span>
                                 <span className="font-mono font-bold text-neutral-900 dark:text-neutral-100">
                                   {info?.masked_key ?? '••••••••'}
                                 </span>
                               </div>
                               <div className="flex flex-wrap gap-2 text-[11px] text-neutral-500">
-                                {info?.has_db_key && <span>• Guardada en BD ({info.db_masked_key})</span>}
-                                {info?.has_env_key && <span>• Variable .env ({info.env_masked_key})</span>}
+                                {info?.has_db_key && <span>• Guardada en base de datos ({info.db_masked_key})</span>}
+                                {info?.has_env_key && <span>• Respaldo del servidor ({info.env_masked_key})</span>}
                               </div>
                             </>
                           ) : (
                             <p className="text-neutral-500 dark:text-neutral-400">
-                              No hay llave guardada ni configurada en el servidor para {card.title}.
+                              Sin llave configurada para {card.title}.
                             </p>
                           )}
                         </div>
 
-                        {/* Input to add / replace key */}
                         <div className="space-y-2">
-                          <div className="relative flex gap-2">
+                          <div className="flex gap-2">
                             <div className="relative flex-1">
                               <input
                                 type={visible ? 'text' : 'password'}
                                 value={keyDrafts[card.id]}
                                 onChange={(e) => setKeyDrafts((prev) => ({ ...prev, [card.id]: e.target.value }))}
-                                placeholder={
-                                  info?.has_db_key
-                                    ? 'Pegar nueva key para reemplazar...'
-                                    : card.placeholder
-                                }
+                                placeholder={info?.has_db_key ? 'Pegar nueva llave para actualizar...' : card.placeholder}
                                 aria-label={`API Key de ${card.title}`}
-                                className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 pr-9 text-xs font-mono dark:border-neutral-700 dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                                className="w-full rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-950 px-3 py-2 pr-9 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#b4532a]"
                               />
                               <button
                                 type="button"
@@ -411,37 +446,37 @@ export function SettingsPage() {
                               Guardar
                             </Button>
                           </div>
-                          <p className="text-[11px] text-neutral-500 dark:text-neutral-400">{card.hint}</p>
-                        </div>
-
-                        {/* Card actions */}
-                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-black/5 dark:border-white/5">
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="outline"
-                            disabled={(!isConfigured && !keyDrafts[card.id].trim()) || testingProvider === card.id}
-                            loading={testingProvider === card.id}
-                            leftIcon={<Zap className="h-3.5 w-3.5" />}
-                            onClick={() => void handleTestAI(card.id)}
-                          >
-                            Probar {card.title.split(' ')[0]}
-                          </Button>
-                          {info?.has_db_key && (
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="ghost"
-                              className="text-error-DEFAULT"
-                              leftIcon={<Trash2 className="h-3.5 w-3.5" />}
-                              onClick={() => void handleClearSingleKey(card.id)}
-                            >
-                              Borrar de BD
-                            </Button>
-                          )}
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <span className="text-[11px] text-neutral-400">{card.hint}</span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant="outline"
+                                disabled={(!isConfigured && !keyDrafts[card.id].trim()) || testingProvider === card.id}
+                                loading={testingProvider === card.id}
+                                leftIcon={<Zap className="h-3.5 w-3.5" />}
+                                onClick={() => void handleTestAI(card.id)}
+                              >
+                                Probar
+                              </Button>
+                              {info?.has_db_key && (
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="ghost"
+                                  className="text-error-DEFAULT"
+                                  leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                                  onClick={() => void handleClearSingleKey(card.id)}
+                                >
+                                  Quitar
+                                </Button>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </div>
-                    </Card>
+                    </div>
                   );
                 })}
               </div>
@@ -546,7 +581,7 @@ export function SettingsPage() {
                         </span>
                         <h3 className="mt-2 text-2xl font-extrabold tracking-tight">Nova Furniture · Escritorio</h3>
                         <p className="text-xs text-neutral-200 mt-0.5">
-                          Versión instalada v{CURRENT_APP_VERSION} · Mantén tu sistema al día con mejoras de velocidad, visor 3D y funciones nuevas.
+                          Versión instalada v{installedVersion} · Mantén tu sistema al día con mejoras de velocidad, visor 3D y funciones nuevas.
                         </p>
                       </div>
                     </div>

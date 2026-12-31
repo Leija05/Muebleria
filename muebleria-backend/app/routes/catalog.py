@@ -311,6 +311,18 @@ def list_products(q: str = "", user: dict[str, Any] = Depends(require_roles("ven
     res: list[dict[str, Any]] = []
     for p in rows:
         item = dict(p)
+        cost_val = float(p.get("cost") or 0)
+        cash_val = float(p.get("price_cash") or 0)
+        if cash_val <= 0:
+            max_cash_pct = 0.0
+        elif cost_val <= 0:
+            max_cash_pct = 20.0
+        elif cash_val > cost_val:
+            max_cash_pct = round(min(20.0, ((cash_val - cost_val) / cash_val) * 100.0), 2)
+        else:
+            max_cash_pct = 0.0
+        item["max_cash_discount_pct"] = max_cash_pct
+        item["cash_discount_eligible"] = max_cash_pct > 0
         if user["role"] != "admin":
             item.pop("cost", None)
         res_qty = int(reserved.get(p["id"], 0) or 0)

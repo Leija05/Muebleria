@@ -925,6 +925,32 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
   double get _downValue => double.tryParse(_downPayment.text) ?? 0;
   double get _total => (_subtotal - _discountValue).clamp(0, double.infinity);
 
+  double get _eligibleCashDiscount {
+    if (_type != 'contado' || _lines.isEmpty) return 0;
+    double totalEligible = 0;
+    for (final line in _lines) {
+      final qty = line.quantity;
+      if (qty <= 0) continue;
+      final lineCash = line.product.priceCash * qty;
+      final twenty = lineCash * 0.20;
+      final pctCap = line.product.maxCashDiscountPct;
+      if (pctCap != null) {
+        final capAmt = lineCash * (pctCap / 100.0);
+        final usable = twenty < capAmt ? twenty : capAmt;
+        if (usable > 0) totalEligible += usable;
+      } else {
+        final cost = (line.product.cost ?? 0) * qty;
+        if (cost > 0) {
+          final margin = (lineCash - cost).clamp(0.0, double.infinity);
+          totalEligible += twenty < margin ? twenty : margin;
+        } else {
+          totalEligible += twenty;
+        }
+      }
+    }
+    return double.parse(totalEligible.toStringAsFixed(2));
+  }
+
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
     if (_customer == null) {
@@ -1300,6 +1326,33 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                   );
                 }),
                 const SizedBox(height: 12),
+                if (_type == 'contado' && _eligibleCashDiscount > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: ActionChip(
+                        avatar: Icon(Icons.percent_rounded, size: 16, color: AppColors.brand),
+                        label: Text(
+                          'Aplicar 20% contado (- ${money(_eligibleCashDiscount)})',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _discount.text = _eligibleCashDiscount.toStringAsFixed(2);
+                          });
+                        },
+                      ),
+                    ),
+                  )
+                else if (_type == 'credito' && _lines.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      'Venta a crédito: no aplica descuento del 20% de contado.',
+                      style: TextStyle(fontSize: 11.5, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    ),
+                  ),
                 Row(
                   children: [
                     Expanded(

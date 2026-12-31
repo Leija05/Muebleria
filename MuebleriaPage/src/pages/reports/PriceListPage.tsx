@@ -1,14 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  PrintPriceList,
-  PrintPriceTags,
-  buildAutoTagLayouts,
-  type PriceTagLayout,
-} from '@components/print/PrintPriceList';
+import { PrintPriceList, PrintPriceTags } from '@components/print/PrintPriceList';
+import { buildAutoTagLayouts, type PriceTagLayout } from '@lib/utils/priceList';
 import { useProducts } from '@hooks/useApi';
 import { downloadCsv, mxn } from '@lib/utils/format';
-import { Download, LayoutGrid, Printer, Tag } from 'lucide-react';
-import { printCleanSheet } from '@lib/utils/print';
+import { Download, FileDown, LayoutGrid, Printer, Tag } from 'lucide-react';
+import { exportStructuredPdf, printCleanSheet } from '@lib/utils/print';
 
 export function PriceListPage() {
   const { data: products = [], isLoading } = useProducts();
@@ -106,8 +102,15 @@ export function PriceListPage() {
           </button>
           <button
             type="button"
-            onClick={() => printCleanSheet()}
+            onClick={() => void exportStructuredPdf(mode === 'tags' ? 'etiquetas-precios.pdf' : 'lista-precios.pdf')}
             className="px-4 py-2 rounded-lg text-sm font-medium bg-[#b4532a] text-white inline-flex items-center gap-1.5"
+          >
+            <FileDown className="h-4 w-4" /> Guardar PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => printCleanSheet()}
+            className="px-3 py-2 rounded-lg text-sm font-medium border border-neutral-300 dark:border-neutral-700 inline-flex items-center gap-1.5"
           >
             <Printer className="h-4 w-4" /> Imprimir
           </button>
@@ -208,6 +211,18 @@ export function PriceListPage() {
                       onChange={(e) => handleUpdateTag(activeLayout.id, { fontScale: Number(e.target.value) })}
                     />
                     <span className="font-mono w-10">{activeLayout.fontScale.toFixed(1)}x</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 font-medium">
+                    Logo:
+                    <input
+                      type="range"
+                      min={0.6}
+                      max={2.4}
+                      step={0.05}
+                      value={activeLayout.logoScale ?? 1}
+                      onChange={(e) => handleUpdateTag(activeLayout.id, { logoScale: Number(e.target.value) })}
+                    />
+                    <span className="font-mono w-10">{(activeLayout.logoScale ?? 1).toFixed(1)}x</span>
                   </label>
                 </div>
               )}

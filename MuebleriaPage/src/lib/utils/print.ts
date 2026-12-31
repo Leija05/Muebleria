@@ -9,14 +9,16 @@ export function printCleanSheet(rootSelector = '.nova-print-root'): void {
     if (el.offsetParent === null && !el.classList.contains('print:block')) continue;
     el.style.zoom = '1';
     const height = el.scrollHeight;
-    if (height > LETTER_HEIGHT_PX && height <= LETTER_HEIGHT_PX * 1.7) {
-      el.style.zoom = String(Math.max(0.58, Math.min(1, (LETTER_HEIGHT_PX - 12) / height)));
+    if (height > LETTER_HEIGHT_PX && height <= LETTER_HEIGHT_PX * 1.45) {
+      el.style.zoom = String(Math.max(0.68, Math.min(1, (LETTER_HEIGHT_PX - 12) / height)));
     }
   }
 
   document.title = ' ';
+  document.body.classList.add('nova-printing-doc');
   const restore = () => {
     document.title = previousTitle;
+    document.body.classList.remove('nova-printing-doc');
     elements.forEach((el, i) => {
       el.style.zoom = previousZooms[i] ?? '';
     });
@@ -34,4 +36,29 @@ export function printCleanSheet(rootSelector = '.nova-print-root'): void {
   };
 
   void (document.fonts?.ready ?? Promise.resolve()).then(trigger);
+}
+
+/**
+ * Exporta el documento HTML/SVG directamente en estructura vectorial PDF nativa (texto seleccionable, líneas y SVG),
+ * sin capturas de pantalla ni rasterización de imagen.
+ */
+export async function exportStructuredPdf(
+  suggestedName = 'documento-nova-furniture.pdf',
+  rootSelector = '.nova-print-root'
+): Promise<boolean> {
+  if (typeof window.novaDesktop?.savePdf === 'function') {
+    const previousTitle = document.title;
+    document.title = suggestedName.replace(/\.pdf$/i, '');
+    document.body.classList.add('nova-printing-doc');
+    try {
+      await (document.fonts?.ready ?? Promise.resolve());
+      const res = await window.novaDesktop.savePdf(suggestedName);
+      return Boolean(res?.ok);
+    } finally {
+      document.title = previousTitle;
+      document.body.classList.remove('nova-printing-doc');
+    }
+  }
+  printCleanSheet(rootSelector);
+  return true;
 }

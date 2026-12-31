@@ -5,10 +5,17 @@ interface NovaSplashScreenProps {
   children: ReactNode;
 }
 
-const MIN_DRAW_MS = 2800;
+const MIN_DRAW_MS = 3000;
+
+const BOOT_PHASES = [
+  { id: 'brand', label: 'Identidad Nova' },
+  { id: 'cloud', label: 'Backend & Base de datos' },
+  { id: 'sync', label: 'Catálogo & Licencias' },
+] as const;
 
 export function NovaSplashScreen({ children }: NovaSplashScreenProps) {
   const [drawn, setDrawn] = useState(false);
+  const [serverReady, setServerReady] = useState(false);
   const [ready, setReady] = useState(() => import.meta.env.MODE === 'test');
   const [elapsedSec, setElapsedSec] = useState(0);
 
@@ -19,13 +26,13 @@ export function NovaSplashScreen({ children }: NovaSplashScreenProps) {
 
     const drawTimer = window.setTimeout(() => {
       if (!cancelled) setDrawn(true);
-    }, 2050);
+    }, 1950);
 
     const secTimer = window.setInterval(() => {
       if (!cancelled) {
         setElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
       }
-    }, 1000);
+    }, 500);
 
     const base = getApiBaseUrl();
     const healthUrl = `${base}/api/health`;
@@ -38,9 +45,12 @@ export function NovaSplashScreen({ children }: NovaSplashScreenProps) {
           const timer = window.setTimeout(() => controller.abort(), 5000);
           const res = await fetch(healthUrl, { signal: controller.signal, cache: 'no-store' });
           window.clearTimeout(timer);
-          if (res.ok) break;
+          if (res.ok) {
+            if (!cancelled) setServerReady(true);
+            break;
+          }
         } catch {
-          // Render backend despertando o iniciando uvicorn local
+          // Backend despertando o iniciando
         }
         await new Promise((r) => window.setTimeout(r, 1500));
       }
@@ -64,22 +74,47 @@ export function NovaSplashScreen({ children }: NovaSplashScreenProps) {
     return <>{children}</>;
   }
 
+  const activeStage = serverReady ? 2 : drawn ? 1 : 0;
+
   return (
     <div
       role="status"
       aria-live="polite"
-      className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-transparent backdrop-blur-xl select-none px-6"
+      className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-transparent backdrop-blur-2xl select-none px-6 overflow-hidden"
     >
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#17120f]/80 via-[#1f1814]/75 to-[#120e0c]/85" />
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(58,31,19,0.52)_0%,rgba(20,15,12,0.88)_65%,rgba(12,9,7,0.95)_100%)]" />
 
-      <div className="relative z-10 flex flex-col items-center text-center max-w-md">
+      {/* Partículas cálidas flotantes */}
+      <div className="pointer-events-none absolute inset-0">
+        {[
+          { left: '18%', top: '28%', delay: '0s', size: 'h-2 w-2' },
+          { left: '78%', top: '22%', delay: '0.6s', size: 'h-1.5 w-1.5' },
+          { left: '24%', top: '72%', delay: '1.1s', size: 'h-2 w-2' },
+          { left: '82%', top: '68%', delay: '0.3s', size: 'h-2.5 w-2.5' },
+          { left: '52%', top: '16%', delay: '1.5s', size: 'h-1.5 w-1.5' },
+        ].map((p, idx) => (
+          <span
+            key={idx}
+            style={{ left: p.left, top: p.top, animationDelay: p.delay }}
+            className={`absolute rounded-full bg-amber-300/70 blur-[0.5px] animate-[novaMoteFloat_3.2s_ease-in-out_infinite] ${p.size}`}
+          />
+        ))}
+      </div>
+
+      <div className="relative z-10 flex flex-col items-center text-center max-w-lg w-full">
         <div
-          className={`relative rounded-3xl px-6 py-4 transition-all duration-700 ${
+          className={`relative rounded-[2rem] px-8 py-6 transition-all duration-700 flex items-center justify-center ${
             drawn ? 'nova-logo-glow scale-[1.03]' : ''
           }`}
         >
+          {/* Anillos orbitales geométricos */}
+          <div className="pointer-events-none absolute h-52 w-52 sm:h-60 sm:w-60 rounded-full border border-amber-300/15 animate-[novaOrbitSlow_18s_linear_infinite]">
+            <span className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-amber-300/75 shadow-[0_0_10px_#f6ad55]" />
+          </div>
+          <div className="pointer-events-none absolute h-40 w-40 sm:h-48 sm:w-48 rounded-full border border-dashed border-orange-400/20 animate-[novaOrbitReverse_13s_linear_infinite]" />
+
           {drawn && (
-            <div className="pointer-events-none absolute -inset-6 rounded-full bg-orange-400/20 blur-2xl animate-pulse" />
+            <div className="pointer-events-none absolute -inset-6 rounded-full bg-gradient-to-tr from-[#b4532a]/25 via-amber-400/20 to-orange-300/15 blur-3xl animate-pulse" />
           )}
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -133,20 +168,52 @@ export function NovaSplashScreen({ children }: NovaSplashScreenProps) {
         </div>
 
         <div
-          className={`mt-5 space-y-2 transition-all duration-500 ${
-            drawn ? 'opacity-100 translate-y-0' : 'opacity-60 translate-y-1'
+          className={`mt-6 space-y-4 w-full max-w-sm transition-all duration-500 ${
+            drawn ? 'opacity-100 translate-y-0' : 'opacity-80 translate-y-1'
           }`}
         >
-          <p className="text-base sm:text-lg font-bold tracking-[0.14em] uppercase text-white">
-            {drawn ? 'Iniciando sistema...' : 'Preparando espacio...'}
-          </p>
-          <p className="text-xs text-neutral-300">
-            {elapsedSec >= 4
-              ? 'Despertando servidor en la nube (Render), espera un momento...'
-              : 'Cargando módulos y verificando conexión'}
-          </p>
-          <div className="mx-auto mt-2 h-1 w-44 overflow-hidden rounded-full bg-white/15">
-            <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-[#b4532a] via-[#f6ad55] to-[#b4532a] animate-[novaShimmer_1.4s_ease-in-out_infinite]" />
+          <div className="space-y-1">
+            <p className="text-base sm:text-lg font-extrabold tracking-[0.16em] uppercase text-white">
+              {serverReady ? 'Sistema conectado' : drawn ? 'Iniciando sistema...' : 'Preparando espacio...'}
+            </p>
+            <p className="text-xs text-neutral-300">
+              {elapsedSec >= 4 && !serverReady
+                ? `Activando servicios en la nube (${elapsedSec}s), un momento...`
+                : 'Cargando módulos, catálogo 3D y licencias'}
+            </p>
+          </div>
+
+          <div className="mx-auto h-1.5 w-60 overflow-hidden rounded-full bg-white/10 ring-1 ring-white/10">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#b4532a] via-[#f6ad55] to-[#ffe5ae] transition-all duration-500"
+              style={{ width: serverReady ? '100%' : drawn ? '72%' : '36%' }}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {BOOT_PHASES.map((phase, idx) => {
+              const done = idx < activeStage || (idx === 2 && serverReady);
+              const active = idx === activeStage && !done;
+              return (
+                <span
+                  key={phase.id}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold tracking-wide transition-all duration-300 border ${
+                    done
+                      ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                      : active
+                        ? 'bg-amber-400/15 border-amber-300/40 text-amber-100'
+                        : 'bg-white/5 border-white/10 text-neutral-400'
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      done ? 'bg-emerald-400' : active ? 'bg-amber-300 animate-ping' : 'bg-neutral-500'
+                    }`}
+                  />
+                  {phase.label}
+                </span>
+              );
+            })}
           </div>
         </div>
       </div>

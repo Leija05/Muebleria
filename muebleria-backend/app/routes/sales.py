@@ -32,7 +32,27 @@ from .catalog import move_stock
 router = APIRouter()
 
 MAX_DISCOUNT_SELLER = 0.10
+CASH_DISCOUNT_PCT = 0.20
 DAYS = {"semanal": 7, "quincenal": 15}
+
+
+def compute_max_cash_discount_c(items: list[dict[str, Any]], session: ClientSession | None) -> int:
+    """Deduce cuánto descuento de contado (hasta 20%) admite cada producto según costo y margen."""
+    prod_ids = list({int(i["product_id"]) for i in items})
+    prods = lookup("products", prod_ids, session)
+    allowed_c = 0
+    for item in items:
+        prod = prods.get(int(item["product_id"]), {})
+        qty = int(item.get("qty") or 0)
+        line_cash_c = cents(item.get("price_cash") or 0) * qty
+        cost_c = cents(prod.get("cost") or 0) * qty
+        twenty_c = round(line_cash_c * CASH_DISCOUNT_PCT)
+        if cost_c > 0:
+            margin_c = max(0, line_cash_c - cost_c)
+            allowed_c += min(twenty_c, margin_c)
+        else:
+            allowed_c += twenty_c
+    return allowed_c
 
 
 def due_date(start: str, frequency: str, n: int) -> str:
@@ -277,8 +297,13 @@ async def create_sale(request: Request, user: dict[str, Any] = Depends(require_r
         discount_c = cents(num(b.get("discount", 0), "descuento"))
         if discount_c > subtotal_c:
             fail("El descuento es mayor que el subtotal")
-        if user["role"] != "admin" and discount_c > subtotal_c * MAX_DISCOUNT_SELLER:
-            fail("Ese descuento necesita a un administrador")
+        if user["role"] != "admin":
+            if sale_type == "contado":
+                max_cash_c = compute_max_cash_discount_c(items, session)
+                if discount_c > max(round(subtotal_c * MAX_DISCOUNT_SELLER), max_cash_c):
+                    fail("El descuento supera el 20% de contado permitido para estos productos")
+            elif discount_c > subtotal_c * MAX_DISCOUNT_SELLER:
+                fail("Ese descuento necesita a un administrador")
 
         sale_total_c = subtotal_c - discount_c
         down_c = sale_total_c if sale_type == "contado" else cents(num(b.get("down_payment", 0), "enganche"))

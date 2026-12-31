@@ -73,3 +73,40 @@ export function formatPriceShort(value: number): string {
     ? `$${rounded.toLocaleString('es-MX')}`
     : `$${rounded.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
+
+export interface PriceTagLayout {
+  id: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fontScale: number;
+  logoScale?: number;
+}
+
+export const TAG_SHEET_WIDTH = 720;
+
+export function buildAutoTagLayouts(products: ProductRecord[]): Record<number, PriceTagLayout> {
+  const count = products.length;
+  const cols = count <= 1 ? 1 : count <= 4 ? 2 : 3;
+  const gap = 14;
+  const padding = 14;
+  const colW = Math.floor((TAG_SHEET_WIDTH - padding * 2 - gap * (cols - 1)) / cols);
+  const rowH = count === 1 ? 300 : cols === 2 ? 210 : 175;
+  const defaultScale = count === 1 ? 1.55 : cols === 2 ? 1.1 : 0.92;
+  const map: Record<number, PriceTagLayout> = {};
+  products.forEach((p, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    map[p.id] = {
+      id: p.id,
+      x: padding + col * (colW + gap),
+      y: padding + row * (rowH + gap),
+      width: colW,
+      height: rowH,
+      fontScale: defaultScale,
+      logoScale: 1,
+    };
+  });
+  return map;
+}

@@ -97,7 +97,7 @@ describe('Lista de precios imprimible', () => {
       product({ id: 2, name: 'Colombia', category: 'recamara', price_cash: 27500 }),
     ];
     render(<PrintPriceList products={items} updatedAt="2026-12-30" />);
-    expect(screen.getByAltText('Nova Furniture')).toHaveAttribute('src', '/logo-nova.png');
+    expect(screen.getByRole('img', { name: 'Nova Furniture' })).toBeInTheDocument();
     expect(screen.getByText('Price list')).toBeInTheDocument();
     expect(screen.getByText('Recámaras')).toBeInTheDocument();
     expect(screen.getByText('Sofá cama')).toBeInTheDocument();
@@ -114,7 +114,7 @@ describe('Lista de precios imprimible', () => {
       product({ id: 3, name: 'Madrid', price_cash: 3100 }),
     ];
     render(<PrintPriceTags products={items} />);
-    expect(screen.getAllByAltText('Nova Furniture')).toHaveLength(3);
+    expect(screen.getAllByRole('img', { name: 'Nova Furniture' })).toHaveLength(3);
     expect(screen.getByText('$12,900')).toBeInTheDocument();
     expect(screen.getByText('$27,500')).toBeInTheDocument();
     expect(screen.getByText('$3,100')).toBeInTheDocument();
@@ -169,7 +169,7 @@ describe('Recibo de pago con saldo histórico', () => {
       ],
     };
     render(<PrintDocs sale={sale} doc="recibo-99" />);
-    expect(screen.getByAltText('Nova Furniture')).toHaveAttribute('src', '/logo-nova.png');
+    expect(screen.getByRole('img', { name: 'Nova Furniture' })).toBeInTheDocument();
     expect(screen.getByText('Recibo de Pago #99')).toBeInTheDocument();
     expect(screen.getByText('Saldo anterior')).toBeInTheDocument();
     expect(screen.getByText('Nuevo saldo')).toBeInTheDocument();

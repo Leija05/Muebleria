@@ -113,6 +113,8 @@ export interface ProductRecord {
   cost?: number;
   price_cash: number;
   price_credit: number;
+  max_cash_discount_pct?: number;
+  cash_discount_eligible?: boolean;
   min_stock: number;
   stock: number;
   reserved: number;

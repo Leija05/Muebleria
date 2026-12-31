@@ -988,3 +988,89 @@ def test_client_device_code_rastreo_y_solicitud_credito(monkeypatch):
     assert cust["spouse_name"] == "Carlos Ruiz"
     assert len(cust["personal_refs"]) == 1 and len(cust["commercial_refs"]) == 1
 
+
+def test_deduccion_descuento_contado_20_porciento_y_groq_fallback(monkeypatch):
+    store, client, admin_h, customer_id, _, _ = _setup_sale_for_returns(monkeypatch)
+    # Producto sin costo expuesto pero margen > 20%: deduce 20% de descuento contado
+    prod_ok = client.post(
+        "/api/products",
+        headers=admin_h,
+        json={"sku": "DESC-20", "name": "Sofá Elegante", "cost": 6000, "price_cash": 10000, "price_credit": 12000, "stock": 5},
+    ).json()
+    # Producto con margen ajustado (solo 10%)
+    prod_low = client.post(
+        "/api/products",
+        headers=admin_h,
+        json={"sku": "DESC-10", "name": "Banco Básico", "cost": 900, "price_cash": 1000, "price_credit": 1200, "stock": 5},
+    ).json()
+
+    seller = client.post(
+        "/api/users",
+        headers=admin_h,
+        json={"username": "vend_desc", "name": "Vendedor", "password": "Password1!", "role": "vendedor"},
+    ).json()
+    assert seller.get("id")
+    vend_tok = client.post("/api/login", json={"username": "vend_desc", "password": "Password1!"}).json()["token"]
+    vend_h = {"Authorization": f"Bearer {vend_tok}"}
+
+    prods = {p["id"]: p for p in client.get("/api/products", headers=vend_h).json()}
+    assert prods[prod_ok["id"]]["max_cash_discount_pct"] == 20.0
+    assert prods[prod_ok["id"]]["cash_discount_eligible"] is True
+    assert "cost" not in prods[prod_ok["id"]]
+    assert prods[prod_low["id"]]["max_cash_discount_pct"] == 10.0
+
+    # Contado con 20% de descuento ($2,000) permitido para vendedor
+    ok_cash = client.post(
+        "/api/sales",
+        headers=vend_h,
+        json={
+            "customer_id": customer_id,
+            "type": "contado",
+            "method": "efectivo",
+            "discount": 2000,
+            "items": [{"product_id": prod_ok["id"], "qty": 1}],
+        },
+    )
+    assert ok_cash.status_code == 200 and ok_cash.json()["total"] == 8000
+
+    # Crédito con 20% rechazado para vendedor
+    bad_credit = client.post(
+        "/api/sales",
+        headers=vend_h,
+        json={
+            "customer_id": customer_id,
+            "type": "credito",
+            "method": "efectivo",
+            "discount": 2400,
+            "down_payment": 1000,
+            "num_payments": 6,
+            "frequency": "quincenal",
+            "items": [{"product_id": prod_ok["id"], "qty": 1}],
+        },
+    )
+    assert bad_credit.status_code == 400
+
+    # Verificar fallback dinámico de Groq cuando un modelo no existe o no tiene acceso
+    from app.routes import ai as ai_mod
+
+    seen_models: list[str] = []
+
+    def fake_oai(_client, *, url, api_key, label, model, content_oai, want_json, allow_json_format):
+        seen_models.append(model)
+        if model == "llama-3.1-8b-instant":
+            return False, "The model `llama-3.1-8b-instant` does not exist or you do not have access to it."
+        if model == "dyn-groq-ok":
+            return True, "OK"
+        return False, "Model not found"
+
+    monkeypatch.setattr(ai_mod, "_call_openai_compat", fake_oai)
+    monkeypatch.setattr(ai_mod, "_groq_available_models", lambda *_a, **_kw: ["dyn-groq-ok"])
+    res = ai_mod._call_single_provider(
+        {"provider": "groq", "apiKey": "gsk_test", "model": "llama-3.1-8b-instant", "label": "Groq"},
+        prompt="hola",
+        image_data_urls=[],
+        want_json=False,
+    )
+    assert res == "OK" and "dyn-groq-ok" in seen_models
+
+

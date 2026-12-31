@@ -1,3 +1,4 @@
+import { BrandLogo } from '@components/ui/BrandLogo';
 import type { SaleDetail, SalePaymentRecord } from '@lib/types';
 import { BUSINESS } from '../../business';
 import { useSettings } from '@hooks/useApi';
@@ -57,7 +58,7 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
       <div className="flex flex-wrap justify-between items-start gap-4 pb-5 border-b-2 border-neutral-900">
         <div className="flex items-start gap-4">
           <div className="shrink-0 rounded-xl border-2 border-neutral-900 bg-white px-2.5 py-1.5 shadow-sm">
-            <img src="/logo-nova.png" alt="Nova Furniture" className="h-24 w-auto object-contain" />
+            <BrandLogo size="custom" tone="dark" svgClassName="h-20 w-auto" />
           </div>
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500">Nova Furniture · Sistema Comercial</p>
@@ -370,7 +371,7 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
             <p>WhatsApp {biz.phone}</p>
           </div>
           <div className="shrink-0 rounded-xl border-2 border-[#b4532a] bg-white px-3 py-1.5 shadow-sm">
-            <img src="/logo-nova.png" alt="Nova Furniture" className="h-28 w-auto object-contain" />
+            <BrandLogo size="custom" tone="dark" svgClassName="h-24 w-auto" />
           </div>
           <div className="border-2 border-red-700 rounded px-4 py-2 text-center">
             <p className="text-[9px] font-bold uppercase tracking-wider text-red-700">Folio</p>

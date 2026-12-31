@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -229,6 +229,26 @@ ipcMain.handle('nova:print', () => {
     pageSize: 'Letter',
   }, () => {});
   return { ok: true };
+});
+
+ipcMain.handle('nova:save-pdf', async (_event, suggestedName) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return { ok: false, canceled: true };
+  const safeName = String(suggestedName || 'documento-nova-furniture.pdf').replace(/[\\/:*?"<>|]/g, '-');
+  const finalName = safeName.toLowerCase().endsWith('.pdf') ? safeName : `${safeName}.pdf`;
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    title: 'Guardar documento PDF (vectorial original)',
+    defaultPath: path.join(app.getPath('documents'), finalName),
+    filters: [{ name: 'Documento PDF', extensions: ['pdf'] }],
+  });
+  if (canceled || !filePath) return { ok: false, canceled: true };
+  const pdfBuffer = await mainWindow.webContents.printToPDF({
+    printBackground: true,
+    preferCSSPageSize: true,
+    pageSize: 'Letter',
+  });
+  fs.writeFileSync(filePath, pdfBuffer);
+  await shell.openPath(filePath);
+  return { ok: true, filePath };
 });
 
 ipcMain.handle('nova:app-info', () => ({

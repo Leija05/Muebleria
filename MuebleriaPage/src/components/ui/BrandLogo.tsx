@@ -1,12 +1,15 @@
+import type { CSSProperties } from 'react';
 import { cn } from '@lib/utils/cn';
 
 interface BrandLogoProps {
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'custom';
   showText?: boolean;
   subtitle?: string;
   animated?: boolean;
   tone?: 'auto' | 'dark' | 'light';
   className?: string;
+  svgClassName?: string;
+  svgStyle?: CSSProperties;
   titleClassName?: string;
 }
 
@@ -16,6 +19,7 @@ const WIDTH_MAP = {
   md: 'w-36',
   lg: 'w-48',
   xl: 'w-72',
+  custom: '',
 };
 
 export function BrandLogo({
@@ -25,6 +29,8 @@ export function BrandLogo({
   animated = false,
   tone = 'auto',
   className,
+  svgClassName,
+  svgStyle,
   titleClassName,
 }: BrandLogoProps) {
   const toneClass =
@@ -44,11 +50,14 @@ export function BrandLogo({
         stroke="currentColor"
         strokeLinecap="round"
         strokeLinejoin="round"
+        style={svgStyle}
         className={cn(
-          'relative shrink-0 aspect-[12/5] w-auto',
+          'relative shrink-0 aspect-[12/5]',
+          size !== 'custom' && 'w-auto',
           toneClass,
           WIDTH_MAP[size],
-          animated && 'nova-float'
+          animated && 'nova-float',
+          svgClassName
         )}
       >
         <g strokeWidth={5}>

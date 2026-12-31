@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Badge, Button, Card, CardContent, toastHelpers } from '@components/ui';
+import { Badge, BrandLogo, Button, Card, CardContent, toastHelpers } from '@components/ui';
 import {
   useAssignDeliveryTrip,
   useDeliveryRoutes,
@@ -354,7 +354,7 @@ export function DeliveryRoutesPanel({ date, canOperate, deliveries, onOpenCheckl
               <p className="text-[10px] font-bold uppercase tracking-widest text-[#b4532a] mt-0.5">Nova Furniture · Logística de entregas</p>
             </div>
             <div className="shrink-0 rounded-xl border-2 border-neutral-900 bg-white px-3 py-1.5">
-              <img src="/logo-nova.png" alt="Nova Furniture" className="h-20 w-auto object-contain" />
+              <BrandLogo size="custom" tone="dark" svgClassName="h-16 w-auto" />
             </div>
           </div>
           <p className="text-xs mb-4">
