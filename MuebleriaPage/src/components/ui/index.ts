@@ -1,5 +1,6 @@
 export { Button } from './Button';
 export { BrandLogo } from './BrandLogo';
+export { NovaSplashScreen } from './NovaSplashScreen';
 export { Input, Textarea, Select, Checkbox } from './Input';
 export { Table, type Column } from './Table';
 export { Modal, ConfirmDialog } from './Modal';

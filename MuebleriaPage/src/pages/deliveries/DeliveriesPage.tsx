@@ -200,6 +200,19 @@ export function DeliveriesPage() {
     },
     { key: 'detail', header: 'Lleva', cell: (r) => <span className="text-xs">{r.detail}</span> },
     {
+      key: 'amount_to_collect',
+      header: 'Cobro en entrega',
+      cell: (r) => {
+        if ((r.sale_balance ?? 0) <= 0 || r.sale_status === 'liquidada') {
+          return <Badge variant="success" size="sm">Pagado ($0 cobrar)</Badge>;
+        }
+        if (r.collect_on_delivery && (r.amount_to_collect ?? 0) > 0) {
+          return <Badge variant="warning" size="sm">Cobrar {mxn(r.amount_to_collect)}</Badge>;
+        }
+        return <Badge variant="neutral" size="sm">Sin cobro (saldo {mxn(r.sale_balance)})</Badge>;
+      },
+    },
+    {
       key: 'status',
       header: 'Estado',
       cell: (r) => {
@@ -296,8 +309,9 @@ export function DeliveriesPage() {
               onClick={() => {
                 setSignatureData(null);
                 setReceivedBy('');
-                setPaidReported(false);
-                setPaidAmount('');
+                const mustCollect = Boolean(r.collect_on_delivery) && (r.sale_balance ?? 0) > 0;
+                setPaidReported(mustCollect);
+                setPaidAmount(mustCollect && r.amount_to_collect ? String(r.amount_to_collect) : '');
                 setPaidMethod('efectivo');
                 setDeliverTarget(r);
               }}
@@ -445,56 +459,67 @@ export function DeliveriesPage() {
             />
           </div>
           <SignatureCapture value={signatureData} onChange={setSignatureData} />
-          <div className="flex items-start gap-2.5 p-3 rounded-lg bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200 dark:border-neutral-700">
-            <input
-              id="paid-reported-checkbox"
-              type="checkbox"
-              checked={paidReported}
-              onChange={(e) => setPaidReported(e.target.checked)}
-              className="mt-0.5 h-4 w-4 text-primary-700 rounded cursor-pointer"
-            />
-            <label htmlFor="paid-reported-checkbox" className="text-xs cursor-pointer">
-              <span className="block font-medium text-neutral-900 dark:text-neutral-100">
-                El cliente entregó pago al repartidor
-              </span>
-              <span className="block text-neutral-500">
-                Se enviará un aviso a Cobranza; el saldo cambia hasta capturarlo en oficina.
-              </span>
-            </label>
-          </div>
-          {paidReported && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="paid-amount" className="block text-sm font-medium mb-1">
-                  Monto reportado ($)
-                </label>
-                <input
-                  id="paid-amount"
-                  type="number"
-                  min={0.01}
-                  step="0.01"
-                  value={paidAmount}
-                  onChange={(e) => setPaidAmount(e.target.value)}
-                  placeholder="0.00"
-                  className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums"
-                />
-              </div>
-              <div>
-                <label htmlFor="paid-method" className="block text-sm font-medium mb-1">
-                  Forma de pago
-                </label>
-                <select
-                  id="paid-method"
-                  value={paidMethod}
-                  onChange={(e) => setPaidMethod(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
-                >
-                  <option value="efectivo">Efectivo</option>
-                  <option value="tarjeta">Tarjeta</option>
-                  <option value="transferencia">Transferencia</option>
-                </select>
-              </div>
+          {(deliverTarget?.sale_balance ?? 0) <= 0 && deliverTarget?.sale_status === 'liquidada' ? (
+            <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 font-medium">
+              Venta liquidada en sucursal ({mxn(deliverTarget.sale_paid)} pagado). <strong>No se debe cobrar dinero en esta entrega.</strong>
             </div>
+          ) : (
+            <>
+              <div className="flex items-start gap-2.5 p-3 rounded-lg bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200 dark:border-neutral-700">
+                <input
+                  id="paid-reported-checkbox"
+                  type="checkbox"
+                  checked={paidReported}
+                  onChange={(e) => setPaidReported(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 text-primary-700 rounded cursor-pointer"
+                />
+                <label htmlFor="paid-reported-checkbox" className="text-xs cursor-pointer">
+                  <span className="block font-medium text-neutral-900 dark:text-neutral-100">
+                    {deliverTarget?.collect_on_delivery && (deliverTarget?.amount_to_collect ?? 0) > 0
+                      ? `Cobrar al entregar: ${mxn(deliverTarget.amount_to_collect)} (recibido por repartidor)`
+                      : 'El cliente entregó pago al repartidor'}
+                  </span>
+                  <span className="block text-neutral-500">
+                    Saldo pendiente de la venta: {mxn(deliverTarget?.sale_balance ?? 0)}. Se enviará aviso a Cobranza para cuadrar en caja.
+                  </span>
+                </label>
+              </div>
+              {paidReported && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="paid-amount" className="block text-sm font-medium mb-1">
+                      Monto reportado ($)
+                    </label>
+                    <input
+                      id="paid-amount"
+                      type="number"
+                      min={0.01}
+                      max={deliverTarget?.sale_balance && deliverTarget.sale_balance > 0 ? deliverTarget.sale_balance : undefined}
+                      step="0.01"
+                      value={paidAmount}
+                      onChange={(e) => setPaidAmount(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="paid-method" className="block text-sm font-medium mb-1">
+                      Forma de pago
+                    </label>
+                    <select
+                      id="paid-method"
+                      value={paidMethod}
+                      onChange={(e) => setPaidMethod(e.target.value)}
+                      className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+                    >
+                      <option value="efectivo">Efectivo</option>
+                      <option value="tarjeta">Tarjeta</option>
+                      <option value="transferencia">Transferencia</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+            </>
           )}
           <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
             <Button type="button" variant="secondary" onClick={() => { setDeliverTarget(null); setSignatureData(null); }}>

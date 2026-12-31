@@ -1,22 +1,33 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowRight, Mail, Phone } from 'lucide-react';
-import { brand, contactEmail, contactPhone, contactWhatsApp, images, plans } from '../config';
+import { brand, contactEmail, contactPhone, contactWhatsApp, extraComputerPrice, formatMoney, images, plans } from '../config';
 import { Reveal } from './Reveal';
 
-export function Contact() {
+interface ContactProps {
+  computers: number;
+  onChangeComputers: (count: number) => void;
+  selectedPlanId: string;
+  onChangePlanId: (planId: string) => void;
+}
+
+export function Contact({ computers, onChangeComputers, selectedPlanId, onChangePlanId }: ContactProps) {
   const [name, setName] = useState('');
   const [business, setBusiness] = useState('');
   const [contact, setContact] = useState('');
-  const [planId, setPlanId] = useState<string>(plans[2].id);
   const [deviceCode, setDeviceCode] = useState('');
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
 
-  const selectedPlan = plans.find((p) => p.id === planId) ?? plans[0];
+  const selectedPlan = plans.find((p) => p.id === selectedPlanId) ?? plans[0];
+  const extraCount = Math.max(0, computers - 1);
+  const extraCost = extraCount * extraComputerPrice;
+  const totalWithComputers = selectedPlan.total + extraCost;
 
   function buildMessage() {
     return [
       `Hola, me interesa comprar la licencia "${selectedPlan.name}" (${selectedPlan.includes}).`,
+      `Computadoras a instalar: ${computers}${extraCount > 0 ? ` (+${extraCount} adicional(es))` : ''}`,
+      `Total estimado: ${formatMoney(totalWithComputers)}`,
       `Nombre: ${name.trim() || '—'}`,
       `Negocio: ${business.trim() || '—'}`,
       `Contacto: ${contact.trim() || '—'}`,
@@ -34,7 +45,7 @@ export function Contact() {
     }
     setError('');
     setReady(true);
-    const subject = encodeURIComponent(`Licencia ${selectedPlan.name} · ${brand.name}`);
+    const subject = encodeURIComponent(`Licencia ${selectedPlan.name} (${computers} PC) · ${brand.name}`);
     const body = encodeURIComponent(buildMessage());
     window.location.href = `mailto:${contactEmail}?subject=${subject}&body=${body}`;
   }
@@ -57,7 +68,7 @@ export function Contact() {
             <h2>Menos papel. Más ventas cerradas.</h2>
             <p>
               Solicita tu licencia o agenda una demostración con datos de ejemplo y conoce el sistema en acción.
-              Al abrir el sistema por primera vez verás el código único de tu computadora; envíalo junto con el plan elegido.
+              Al abrir el sistema por primera vez verás el código único de tu computadora; envíalo junto con el plan elegido y el total de equipos.
             </p>
             <div className="contact-direct" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 20 }}>
               <a href={`mailto:${contactEmail}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -83,15 +94,31 @@ export function Contact() {
               <label className="mono" htmlFor="contact">Correo o teléfono</label>
               <input id="contact" type="text" autoComplete="email" value={contact} onChange={(e) => setContact(e.target.value)} />
             </div>
-            <div className="field">
-              <label className="mono" htmlFor="plan">Licencia de interés</label>
-              <select id="plan" value={planId} onChange={(e) => setPlanId(e.target.value)}>
-                {plans.map((plan) => (
-                  <option key={plan.id} value={plan.id}>
-                    {plan.name} · ${plan.total.toLocaleString('es-MX')} MXN
-                  </option>
-                ))}
-              </select>
+            <div className="contact-row-2">
+              <div className="field">
+                <label className="mono" htmlFor="plan">Licencia de interés</label>
+                <select id="plan" value={selectedPlanId} onChange={(e) => onChangePlanId(e.target.value)}>
+                  {plans.map((plan) => (
+                    <option key={plan.id} value={plan.id}>
+                      {plan.name} · ${(plan.total + extraCost).toLocaleString('es-MX')} MXN
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label className="mono" htmlFor="computers-count">Computadoras</label>
+                <input
+                  id="computers-count"
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={computers}
+                  onChange={(e) => onChangeComputers(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}
+                />
+              </div>
+            </div>
+            <div className="contact-total-pill mono">
+              Total con {computers} PC{computers === 1 ? '' : 's'}: <strong>{formatMoney(totalWithComputers)}</strong>
             </div>
             <div className="field">
               <label className="mono" htmlFor="device-code">Código de computadora (si ya lo tienes)</label>

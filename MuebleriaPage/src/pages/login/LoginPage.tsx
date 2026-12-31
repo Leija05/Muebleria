@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '@lib/auth';
+import { getKeepSession } from '@lib/api';
 import { getDefaultRouteForRole } from '@lib/auth/permissions';
 import { Card, Button, Input, BrandLogo } from '@components/ui';
 import { ThemeToggleSimple } from '@components/theme';
@@ -14,6 +15,7 @@ export function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [keepSession, setKeepSession] = useState(() => getKeepSession());
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -26,7 +28,7 @@ export function LoginPage() {
     setError('');
     setLoading(true);
     try {
-      await login(username.trim(), password);
+      await login(username.trim(), password, keepSession);
       navigate('/', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al iniciar sesión');
@@ -160,6 +162,24 @@ export function LoginPage() {
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
+              </div>
+
+              <div className="flex items-start gap-2.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/60 px-3 py-2.5 select-none">
+                <input
+                  id="keep-session-toggle"
+                  type="checkbox"
+                  checked={keepSession}
+                  onChange={(e) => setKeepSession(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-neutral-300 text-primary-700 focus:ring-primary-500 cursor-pointer"
+                />
+                <label htmlFor="keep-session-toggle" className="text-xs leading-snug cursor-pointer">
+                  <span className="block font-semibold text-neutral-800 dark:text-neutral-100">
+                    Mantener sesión activa
+                  </span>
+                  <span className="block text-neutral-500 dark:text-neutral-400">
+                    Si no se activa, la sesión se cerrará automáticamente al salir de la aplicación.
+                  </span>
+                </label>
               </div>
 
               <Button type="submit" fullWidth size="lg" loading={loading}>

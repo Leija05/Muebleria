@@ -30,6 +30,7 @@ IMPLEMENTATION_PRICE = 7500
 MONTHLY_RENT = 4297
 QUARTER_DISCOUNT = 2000
 YEAR_DISCOUNT = 3500
+EXTRA_COMPUTER_PRICE = 1800
 
 LICENSE_PLANS: dict[str, dict[str, Any]] = {
     "mes": {
@@ -165,6 +166,10 @@ def verify_token(token: str) -> dict[str, Any]:
         valid_date(payload.get("expires_at"), "vencimiento")
         int(payload["token_id"])
         int(payload["max_uses"])
+        if payload.get("computers_count") is not None:
+            payload["computers_count"] = max(1, int(payload["computers_count"]))
+        else:
+            payload["computers_count"] = 1
     except Exception:
         fail("El token de licencia no es válido")
     slots = payload.get("allowed_slots")

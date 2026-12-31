@@ -100,6 +100,17 @@ def summarize(sales: list[dict[str, Any]], session: ClientSession | None = None)
             if s.get("status") == "activa"
             else 0.0
         )
+        sale_items = s.get("items", [])
+        total_qty = sum(int(i.get("qty") or 0) for i in sale_items)
+        delivered_qty = sum(min(int(i.get("qty") or 0), int(i.get("delivered_qty") or 0)) for i in sale_items)
+        if s.get("status") == "cancelada":
+            delivery_status = "cancelada"
+        elif total_qty > 0 and delivered_qty >= total_qty:
+            delivery_status = "entregado"
+        elif delivered_qty > 0:
+            delivery_status = "parcial"
+        else:
+            delivery_status = "pendiente"
         result.append(
             {
                 **s,
@@ -110,6 +121,9 @@ def summarize(sales: list[dict[str, Any]], session: ClientSession | None = None)
                 "refunded": refunded,
                 "balance": balance,
                 "overdue": overdue,
+                "total_qty": total_qty,
+                "delivered_qty": delivered_qty,
+                "delivery_status": delivery_status,
             }
         )
     return result

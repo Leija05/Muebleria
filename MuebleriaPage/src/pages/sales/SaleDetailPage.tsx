@@ -104,13 +104,23 @@ export function SaleDetailPage() {
   const cancelForm = useForm<{ reason: string; refund: number; method: string }>({
     defaultValues: { refund: 0, method: 'efectivo' },
   });
-  const deliveryForm = useForm<{ scheduled_date: string; driver_id: string; route: string; stop_order: number; notes: string }>({
+  const deliveryForm = useForm<{
+    scheduled_date: string;
+    driver_id: string;
+    route: string;
+    stop_order: number;
+    notes: string;
+    collect_on_delivery: boolean;
+    amount_to_collect: string;
+  }>({
     defaultValues: {
       scheduled_date: new Date().toISOString().slice(0, 10),
       driver_id: '',
       route: '',
       stop_order: 1,
       notes: '',
+      collect_on_delivery: false,
+      amount_to_collect: '',
     },
   });
   const [deliveryQuantities, setDeliveryQuantities] = useState<Record<number, number>>({});
@@ -274,6 +284,8 @@ export function SaleDetailPage() {
       initialQty[item.id] = item.qty - item.delivered_qty;
     });
     setDeliveryQuantities(initialQty);
+    deliveryForm.setValue('collect_on_delivery', false);
+    deliveryForm.setValue('amount_to_collect', sale.balance > 0 ? String(sale.balance) : '0');
     setShowDeliveryModal(true);
   };
 
@@ -285,6 +297,12 @@ export function SaleDetailPage() {
       toastHelpers.warning('Indica al menos un producto a entregar');
       return;
     }
+    const wantsCollect = sale.balance > 0 && Boolean(values.collect_on_delivery);
+    const collectAmt = wantsCollect ? Number(values.amount_to_collect || sale.balance) : 0;
+    if (wantsCollect && (collectAmt <= 0 || collectAmt > sale.balance)) {
+      toastHelpers.warning(`El cobro al entregar debe estar entre $0.01 y ${mxn(sale.balance)}`);
+      return;
+    }
     try {
       await createDelivery.mutateAsync({
         sale_id: sale.id,
@@ -293,6 +311,8 @@ export function SaleDetailPage() {
         route: values.route || undefined,
         stop_order: Number(values.stop_order || 1),
         notes: values.notes || undefined,
+        collect_on_delivery: wantsCollect,
+        amount_to_collect: wantsCollect ? collectAmt : 0,
         items,
       });
       toastHelpers.success('Entrega programada');
@@ -482,6 +502,16 @@ export function SaleDetailPage() {
           <Badge variant={sale.status === 'liquidada' ? 'success' : sale.status === 'cancelada' ? 'error' : 'info'} dot>
             {sale.status === 'liquidada' ? 'Liquidada' : sale.status === 'cancelada' ? 'Cancelada' : 'Activa'}
           </Badge>
+          {(() => {
+            const tot = sale.total_qty ?? sale.items.reduce((acc, i) => acc + i.qty, 0);
+            const del = sale.delivered_qty ?? sale.items.reduce((acc, i) => acc + i.delivered_qty, 0);
+            const st = sale.delivery_status ?? (tot > 0 && del >= tot ? 'entregado' : del > 0 ? 'parcial' : 'pendiente');
+            return (
+              <Badge variant={st === 'entregado' ? 'success' : st === 'parcial' ? 'warning' : 'neutral'} dot>
+                Entrega: {st === 'entregado' ? `Completa (${del}/${tot})` : st === 'parcial' ? `Parcial (${del}/${tot})` : `Pendiente (0/${tot})`}
+              </Badge>
+            );
+          })()}
           <Badge variant="neutral">{sale.type === 'credito' ? 'Crédito' : 'Contado'}</Badge>
           {sale.discount > 0 && <Badge variant="success">Descuento {mxn(sale.discount)}</Badge>}
           {(sale.refunded ?? 0) > 0 && <Badge variant="error">Reembolsado {mxn(sale.refunded)}</Badge>}
@@ -962,6 +992,40 @@ export function SaleDetailPage() {
             })}
           </div>
           <FormField control={deliveryForm.control} name="notes" label="Observaciones" />
+          <div className={`rounded-xl border p-3.5 space-y-2.5 ${sale.balance <= 0 ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-800 dark:bg-emerald-950/20' : 'border-amber-200 bg-amber-50/70 dark:border-amber-800 dark:bg-amber-950/20'}`}>
+            {sale.balance <= 0 ? (
+              <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+                Venta pagada al 100% en sucursal ({mxn(sale.paid)}). El repartidor NO debe cobrar dinero al entregar.
+              </p>
+            ) : (
+              <>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-amber-900 dark:text-amber-200">
+                    Saldo pendiente de la venta: {mxn(sale.balance)}
+                  </span>
+                  <span className="text-neutral-500">Pagado en sucursal: {mxn(sale.paid)}</span>
+                </div>
+                <FormField
+                  control={deliveryForm.control}
+                  name="collect_on_delivery"
+                  label="El repartidor debe cobrar dinero al entregar"
+                  type="checkbox"
+                />
+                {deliveryForm.watch('collect_on_delivery') && (
+                  <FormField
+                    control={deliveryForm.control}
+                    name="amount_to_collect"
+                    label={`Cantidad exacta a recibir al entregar (máx ${mxn(sale.balance)})`}
+                    type="number"
+                    min={0.01}
+                    max={sale.balance}
+                    step={0.01}
+                    required
+                  />
+                )}
+              </>
+            )}
+          </div>
           <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
             <Button type="button" variant="secondary" onClick={() => setShowDeliveryModal(false)}>Cancelar</Button>
             <Button type="submit" loading={createDelivery.isPending}>Programar</Button>

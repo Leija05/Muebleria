@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: nova-furniture-api
+    runtime: python
+    plan: free
+    rootDir: muebleria-backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.5
+      - key: MONGO_URL
+        sync: false
+      - key: MONGO_DB
+        value: muebleria
+      - key: JWT_SECRET
+        generateValue: true
+      - key: LICENSE_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: "*"

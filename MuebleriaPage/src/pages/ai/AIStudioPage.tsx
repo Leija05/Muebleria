@@ -47,6 +47,7 @@ interface ChatMessage {
   text: string;
   pendingAction?: PendingAction;
   confirmed?: boolean;
+  template?: string;
 }
 
 export function AIStudioPage() {
@@ -226,10 +227,15 @@ export function AIStudioPage() {
     setQuestion('');
     try {
       const res = await assistant.mutateAsync({ question: q });
+      let template: string | undefined;
+      if (res.provider === 'guia' && res.answer.includes('\n\n')) {
+        template = res.answer.split('\n\n').slice(1).join('\n\n').trim();
+      }
       setMessages((prev) => [...prev, {
         role: 'ai',
         text: res.answer,
         pendingAction: res.pending_action,
+        template,
       }]);
     } catch (err) {
       setMessages((prev) => [...prev, {
@@ -539,6 +545,18 @@ export function AIStudioPage() {
                         )}
                         <span className="min-w-0 flex-1">{m.text}</span>
                       </div>
+                      {m.template && (
+                        <div className="flex justify-start pt-1">
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            onClick={() => setQuestion(m.template ?? '')}
+                          >
+                            Llenar plantilla en el cuadro
+                          </Button>
+                        </div>
+                      )}
                       {m.pendingAction && (
                         <div className="min-w-0 rounded-xl border border-amber-300/80 bg-amber-50/80 p-3 text-neutral-800 dark:border-amber-700 dark:bg-amber-950/30 dark:text-neutral-100">
                           <p className="text-xs font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300">
@@ -588,30 +606,39 @@ export function AIStudioPage() {
               </div>
               <div className="flex flex-wrap gap-2">
                 {[
-                  '¿Cuánto se vendió hoy?',
-                  '¿Qué productos tienen stock bajo?',
-                  '¿Cuál es el total por cobrar?',
-                  '¿Cuántas entregas hay pendientes?',
-                  'Agrega un cliente nuevo con nombre Ana López, teléfono 8671234567, dirección Calle 5 #12, crédito 5000',
+                  { label: 'Agregar cliente', prompt: 'Agregar cliente' },
+                  { label: 'Modificar cliente', prompt: 'Modificar cliente' },
+                  { label: 'Agregar producto', prompt: 'Agregar producto' },
+                  { label: 'Modificar producto', prompt: 'Modificar producto' },
+                  { label: 'Ajustar stock', prompt: 'Ajustar stock' },
+                  { label: '¿Cuánto se vendió hoy?', prompt: '¿Cuánto se vendió hoy?' },
+                  { label: '¿Qué productos tienen stock bajo?', prompt: '¿Qué productos tienen stock bajo?' },
                 ].map((q) => (
                   <button
-                    key={q}
+                    key={q.label}
                     type="button"
-                    onClick={() => void ask(q)}
+                    onClick={() => void ask(q.prompt)}
                     className="max-w-full truncate rounded-full border border-primary-200 px-3 py-1 text-xs font-medium text-primary-800 hover:bg-primary-50 dark:border-primary-800 dark:text-primary-200 dark:hover:bg-primary-950/50"
                   >
-                    {q}
+                    {q.label}
                   </button>
                 ))}
               </div>
               <form
-                className="flex min-w-0 gap-2"
+                className="flex min-w-0 items-end gap-2"
                 onSubmit={(e) => { e.preventDefault(); void ask(); }}
               >
-                <input
+                <textarea
+                  rows={2}
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
-                  placeholder="Pregunta o pide un cambio (ej. agregar un cliente)..."
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !question.includes('\n')) {
+                      e.preventDefault();
+                      void ask();
+                    }
+                  }}
+                  placeholder="Pregunta o pega la plantilla con datos (Shift+Enter para nueva línea)..."
                   className="min-w-0 flex-1 rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-sm dark:border-neutral-700 dark:bg-neutral-900"
                 />
                 <Button type="submit" loading={assistant.isPending} leftIcon={<Send className="h-4 w-4" />}>

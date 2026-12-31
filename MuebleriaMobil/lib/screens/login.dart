@@ -16,6 +16,7 @@ class _LoginState extends State<Login> {
   final _user = TextEditingController();
   final _password = TextEditingController();
   bool _obscure = true;
+  bool _keepSession = Session.keepSession;
   bool _loading = false;
   String? _error;
 
@@ -37,7 +38,10 @@ class _LoginState extends State<Login> {
         'username': _user.text.trim(),
         'password': _password.text,
       });
-      await Session.save(Map<String, dynamic>.from(data as Map));
+      await Session.save(
+        Map<String, dynamic>.from(data as Map),
+        persistSession: _keepSession,
+      );
     } on ApiException catch (e) {
       setState(() => _error = e.message);
     } catch (e) {
@@ -158,6 +162,19 @@ class _LoginState extends State<Login> {
                             validator: (v) => (v == null || v.isEmpty)
                                 ? 'Ingresa tu contraseña'
                                 : null,
+                          ),
+                          const SizedBox(height: 10),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            value: _keepSession,
+                            title: const Text('Mantener sesión activa',
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                            subtitle: const Text(
+                              'Si se desactiva, la sesión se cerrará al salir de la app.',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                            onChanged: (v) => setState(() => _keepSession = v),
                           ),
                           if (_error != null) ...[
                             const SizedBox(height: 14),

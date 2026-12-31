@@ -33,7 +33,7 @@ class _RenewalSheet extends StatefulWidget {
 }
 
 class _RenewalSheetState extends State<_RenewalSheet> {
-  final Set<String> _selected = {};
+  String? _selectedId;
 
   String _money(int v) {
     final s = v.toString();
@@ -46,16 +46,16 @@ class _RenewalSheetState extends State<_RenewalSheet> {
   }
 
   String get _message {
-    final chosen = widget.plans.where((p) => _selected.contains(p.id)).toList();
+    final chosen = widget.plans.where((p) => p.id == _selectedId).toList();
     final lines = <String>[
       'Hola, quiero renovar la licencia de Nova Furniture.',
       'Código de dispositivo: ${widget.status.deviceCode}',
       if (widget.status.expiresAt != null && widget.status.expiresAt!.isNotEmpty)
         'Vencimiento actual: ${widget.status.expiresAt}',
       '',
-      'Me interesan estas ${chosen.length} opción${chosen.length == 1 ? '' : 'es'}:',
-      ...chosen.asMap().entries.map((e) =>
-          '${e.key + 1}. ${e.value.name} · ${_money(e.value.price)} (${e.value.months} mes${e.value.months == 1 ? '' : 'es'})'),
+      'Licencia seleccionada:',
+      ...chosen.map((p) =>
+          '- ${p.name} · ${_money(p.price)} (${p.months} mes${p.months == 1 ? '' : 'es'})'),
       '',
       '¿Me compartes los pasos y el token para activarla?',
     ];
@@ -63,8 +63,8 @@ class _RenewalSheetState extends State<_RenewalSheet> {
   }
 
   Future<void> _send(bool whatsapp) async {
-    if (_selected.isEmpty) {
-      toast(context, 'Selecciona al menos 1 opción', error: true);
+    if (_selectedId == null) {
+      toast(context, 'Selecciona 1 licencia para continuar', error: true);
       return;
     }
     final encoded = Uri.encodeComponent(_message);
@@ -80,16 +80,9 @@ class _RenewalSheetState extends State<_RenewalSheet> {
     }
   }
 
-  void _toggle(LicensePlan plan) {
+  void _selectOne(LicensePlan plan) {
     setState(() {
-      if (_selected.contains(plan.id)) {
-        _selected.remove(plan.id);
-      } else if (_selected.length >= 2) {
-        toast(context, 'Puedes seleccionar hasta 2 opciones', error: true);
-        return;
-      } else {
-        _selected.add(plan.id);
-      }
+      _selectedId = _selectedId == plan.id ? null : plan.id;
     });
   }
 
@@ -138,7 +131,7 @@ class _RenewalSheetState extends State<_RenewalSheet> {
                         style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 2),
                     Text(
-                      'Elige hasta 2 opciones para enviar tu solicitud',
+                      'Selecciona 1 licencia para enviar tu solicitud',
                       style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
                     ),
                   ],
@@ -160,7 +153,7 @@ class _RenewalSheetState extends State<_RenewalSheet> {
                 separatorBuilder: (_, __) => const SizedBox(height: 10),
                 itemBuilder: (_, index) {
                   final plan = widget.plans[index];
-                  final active = _selected.contains(plan.id);
+                  final active = _selectedId == plan.id;
                   return Material(
                     color: active
                         ? AppColors.brand.withValues(alpha: .08)
@@ -168,7 +161,7 @@ class _RenewalSheetState extends State<_RenewalSheet> {
                     borderRadius: BorderRadius.circular(16),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(16),
-                      onTap: () => _toggle(plan),
+                      onTap: () => _selectOne(plan),
                       child: Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
@@ -231,7 +224,7 @@ class _RenewalSheetState extends State<_RenewalSheet> {
               ),
             ),
           const SizedBox(height: 14),
-          if (_selected.isNotEmpty) ...[
+          if (_selectedId != null) ...[
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -258,7 +251,7 @@ class _RenewalSheetState extends State<_RenewalSheet> {
             children: [
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: _selected.isEmpty ? null : () => _send(true),
+                  onPressed: _selectedId == null ? null : () => _send(true),
                   icon: const Icon(Icons.chat_bubble_outline, size: 18),
                   label: const Text('WhatsApp'),
                 ),
@@ -266,7 +259,7 @@ class _RenewalSheetState extends State<_RenewalSheet> {
               const SizedBox(width: 10),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: _selected.isEmpty ? null : () => _send(false),
+                  onPressed: _selectedId == null ? null : () => _send(false),
                   icon: const Icon(Icons.mail_outline, size: 18),
                   label: const Text('Correo'),
                 ),
@@ -275,7 +268,7 @@ class _RenewalSheetState extends State<_RenewalSheet> {
           ),
           const SizedBox(height: 6),
           TextButton.icon(
-            onPressed: _selected.isEmpty
+            onPressed: _selectedId == null
                 ? null
                 : () async {
                     await Clipboard.setData(ClipboardData(text: _message));

@@ -51,11 +51,13 @@ class _NovaLogoState extends State<NovaLogo> with SingleTickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final image = SvgPicture.asset(
       widget.assetPath ?? 'assets/logo-nova.svg',
       width: widget.size,
       height: widget.size * 500 / 1200,
       fit: BoxFit.contain,
+      colorFilter: ColorFilter.mode(scheme.onSurface, BlendMode.srcIn),
     );
 
     if (!widget.animated) return image;

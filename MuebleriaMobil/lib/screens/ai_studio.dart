@@ -262,9 +262,16 @@ class _AIStudioPageState extends State<AIStudioPage>
       final res = await AIService.assistantDetailed(q);
       if (!mounted) return;
       setState(() {
+        final ans = '${res['answer'] ?? ''}';
+        final provider = '${res['provider'] ?? ''}';
+        String? template;
+        if (provider == 'guia' && ans.contains('\n\n')) {
+          template = ans.split('\n\n').skip(1).join('\n\n').trim();
+        }
         _messages.add(_ChatMessage(
           role: 'ai',
-          text: '${res['answer'] ?? ''}',
+          text: ans,
+          template: template,
         ));
         final action = res['pending_action'];
         _pendingAction = action is Map<String, dynamic> ? action : null;
@@ -734,15 +741,33 @@ class _AIStudioPageState extends State<AIStudioPage>
                                   const SizedBox(width: 8),
                                 ],
                                 Expanded(
-                                  child: _SafeText(
-                                    _safeWrap(m.text),
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      height: 1.45,
-                                      color: m.role == 'user'
-                                          ? Colors.white
-                                          : Theme.of(context).colorScheme.onSurface,
-                                    ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      _SafeText(
+                                        _safeWrap(m.text),
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          height: 1.45,
+                                          color: m.role == 'user'
+                                              ? Colors.white
+                                              : Theme.of(context).colorScheme.onSurface,
+                                        ),
+                                      ),
+                                      if (m.template != null && m.template!.isNotEmpty) ...[
+                                        const SizedBox(height: 8),
+                                        ActionChip(
+                                          avatar: const Icon(Icons.edit_note_rounded, size: 16),
+                                          label: const Text('Llenar plantilla aquí', style: TextStyle(fontSize: 11.5)),
+                                          onPressed: () {
+                                            _question.text = m.template!;
+                                            _question.selection = TextSelection.fromPosition(
+                                              TextPosition(offset: _question.text.length),
+                                            );
+                                          },
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
                               ],
@@ -766,11 +791,15 @@ class _AIStudioPageState extends State<AIStudioPage>
             child: Row(
               children: [
                 for (final q in [
+                  'Agregar cliente',
+                  'Modificar cliente',
+                  'Agregar producto',
+                  'Modificar producto',
+                  'Ajustar stock',
                   '¿Cuánto se vendió hoy?',
                   '¿Qué tiene stock bajo?',
                   '¿Cuánto hay por cobrar?',
                   '¿Entregas pendientes?',
-                  'Agregar cliente nuevo con nombre Ana López, teléfono 8671234567, dirección Calle 5 #12, crédito 5000',
                 ])
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
@@ -778,7 +807,7 @@ class _AIStudioPageState extends State<AIStudioPage>
                       label: Text(q,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11)),
+                          style: const TextStyle(fontSize: 11.5)),
                       onPressed: () => _ask(q),
                     ),
                   ),
@@ -793,9 +822,11 @@ class _AIStudioPageState extends State<AIStudioPage>
                 Expanded(
                   child: TextField(
                     controller: _question,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: (_) => _ask(),
-                    decoration: fieldDecoration('Pregunta o pide un cambio...'),
+                    minLines: 1,
+                    maxLines: 5,
+                    keyboardType: TextInputType.multiline,
+                    textInputAction: TextInputAction.newline,
+                    decoration: fieldDecoration('Pregunta o pega la plantilla con datos...'),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -919,10 +950,12 @@ class _ChatMessage {
   final String role;
   final String text;
   final bool confirmed;
+  final String? template;
 
   const _ChatMessage({
     required this.role,
     required this.text,
     this.confirmed = false,
+    this.template,
   });
 }

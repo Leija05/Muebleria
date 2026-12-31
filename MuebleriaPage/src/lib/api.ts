@@ -4,30 +4,73 @@ import type { AuthUser } from './types';
 const isFileDesktop = typeof window !== 'undefined' && window.location.protocol === 'file:';
 const API_BASE = import.meta.env.VITE_API_URL || (isFileDesktop ? 'http://127.0.0.1:8000' : '');
 
-export type User = AuthUser;
-
-function getToken(): string | null {
-  return localStorage.getItem('token');
+export function getApiBaseUrl(): string {
+  return API_BASE;
 }
 
-function setToken(token: string | null): void {
-  if (token) localStorage.setItem('token', token);
-  else localStorage.removeItem('token');
+const KEEP_SESSION_KEY = 'nova:keep_session';
+
+export type User = AuthUser;
+
+export function getKeepSession(): boolean {
+  try {
+    return localStorage.getItem(KEEP_SESSION_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function getToken(): string | null {
+  try {
+    const sess = sessionStorage.getItem('token');
+    if (sess) return sess;
+    if (getKeepSession()) return localStorage.getItem('token');
+    return null;
+  } catch {
+    return localStorage.getItem('token');
+  }
+}
+
+function setToken(token: string | null, persist = getKeepSession()): void {
+  try {
+    localStorage.setItem(KEEP_SESSION_KEY, persist ? 'true' : 'false');
+    if (!token) {
+      sessionStorage.removeItem('token');
+      localStorage.removeItem('token');
+      return;
+    }
+    sessionStorage.setItem('token', token);
+    if (persist) localStorage.setItem('token', token);
+    else localStorage.removeItem('token');
+  } catch {
+    // storage unavailable
+  }
 }
 
 function getUser(): User | null {
-  const stored = localStorage.getItem('user');
-  if (!stored) return null;
   try {
+    const stored = sessionStorage.getItem('user') ?? (getKeepSession() ? localStorage.getItem('user') : null);
+    if (!stored) return null;
     return JSON.parse(stored) as User;
   } catch {
     return null;
   }
 }
 
-function setUser(user: User | null): void {
-  if (user) localStorage.setItem('user', JSON.stringify(user));
-  else localStorage.removeItem('user');
+function setUser(user: User | null, persist = getKeepSession()): void {
+  try {
+    if (!user) {
+      sessionStorage.removeItem('user');
+      localStorage.removeItem('user');
+      return;
+    }
+    const raw = JSON.stringify(user);
+    sessionStorage.setItem('user', raw);
+    if (persist) localStorage.setItem('user', raw);
+    else localStorage.removeItem('user');
+  } catch {
+    // storage unavailable
+  }
 }
 
 interface ApiOptions extends RequestInit {
@@ -97,8 +140,14 @@ async function request<T>(path: string, options: ApiOptions = {}): Promise<T> {
 }
 
 export function clearAuth(): void {
-  setToken(null);
-  setUser(null);
+  try {
+    sessionStorage.removeItem('token');
+    sessionStorage.removeItem('user');
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+  } catch {
+    // ignore
+  }
 }
 
 export function updateStoredUser(patch: Partial<User>): void {

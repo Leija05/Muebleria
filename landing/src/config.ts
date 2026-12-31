@@ -21,6 +21,7 @@ export const implementation = 7500;
 export const monthlyRent = 4297;
 export const quarterDiscount = 2000;
 export const yearDiscount = 3500;
+export const extraComputerPrice = 1800;
 
 export const formatMoney = (amount: number) => `$${amount.toLocaleString('es-MX')} MXN`;
 

@@ -31,9 +31,26 @@ export interface CustomerRecord {
   neighborhood?: string | null;
   city?: string | null;
   references_text?: string | null;
+  curp?: string | null;
+  ine_folio?: string | null;
+  birth_date?: string | null;
+  marital_status?: string | null;
+  occupation?: string | null;
+  workplace?: string | null;
+  work_phone?: string | null;
+  monthly_income?: number | null;
+  housing_type?: string | null;
+  years_at_address?: string | null;
+  emergency_contact_name?: string | null;
+  emergency_contact_phone?: string | null;
+  emergency_contact_relation?: string | null;
+  credit_officer_name?: string | null;
+  credit_approved_at?: string | null;
+  credit_notes?: string | null;
   id_checked: boolean;
   credit_approved: boolean;
   credit_limit: number;
+  created_by_name?: string | null;
   created_at?: string;
 }
 
@@ -253,6 +270,9 @@ export interface SaleSummary {
   refunded?: number;
   balance: number;
   overdue: number;
+  total_qty?: number;
+  delivered_qty?: number;
+  delivery_status?: 'pendiente' | 'parcial' | 'entregado' | 'cancelada';
   frequency?: Frequency | null;
   num_payments?: number | null;
   items: SaleItemRecord[];
@@ -298,6 +318,13 @@ export interface DeliveryRecord {
   has_signature?: boolean;
   paid_reported?: boolean;
   reported_amount?: number | null;
+  sale_type?: 'contado' | 'credito';
+  sale_status?: 'activa' | 'liquidada' | 'cancelada';
+  sale_total?: number;
+  sale_paid?: number;
+  sale_balance?: number;
+  collect_on_delivery?: boolean;
+  amount_to_collect?: number;
   ready?: boolean;
   trip_no?: number | null;
   checklist_ok?: boolean;

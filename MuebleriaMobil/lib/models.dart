@@ -20,6 +20,9 @@ class SaleSummary {
   final double balance;
   final double overdue;
   final double cashPrice;
+  final int totalQty;
+  final int deliveredQty;
+  final String deliveryStatus;
   final List<Map<String, dynamic>> items;
 
   SaleSummary.fromJson(Map<String, dynamic> j)
@@ -38,7 +41,52 @@ class SaleSummary {
         items = (j['items'] as List? ?? [])
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
-            .toList();
+            .toList(),
+        totalQty = _int(j['total_qty']) > 0
+            ? _int(j['total_qty'])
+            : (j['items'] as List? ?? [])
+                .whereType<Map>()
+                .fold<int>(0, (s, e) => s + _int(e['qty'])),
+        deliveredQty = j['delivered_qty'] != null
+            ? _int(j['delivered_qty'])
+            : (j['items'] as List? ?? [])
+                .whereType<Map>()
+                .fold<int>(0, (s, e) => s + _int(e['delivered_qty'])),
+        deliveryStatus = _str(j['delivery_status']);
+
+  String get resolvedDeliveryStatus {
+    if (deliveryStatus.isNotEmpty) return deliveryStatus;
+    if (status == 'cancelada') return 'cancelada';
+    if (totalQty > 0 && deliveredQty >= totalQty) return 'entregado';
+    if (deliveredQty > 0) return 'parcial';
+    return 'pendiente';
+  }
+
+  String get deliveryLabel {
+    switch (resolvedDeliveryStatus) {
+      case 'entregado':
+        return 'Entregado ($deliveredQty/$totalQty)';
+      case 'parcial':
+        return 'Entrega parcial ($deliveredQty/$totalQty)';
+      case 'cancelada':
+        return 'Cancelada';
+      default:
+        return 'Por entregar ($deliveredQty/$totalQty)';
+    }
+  }
+
+  Color get deliveryColor {
+    switch (resolvedDeliveryStatus) {
+      case 'entregado':
+        return AppColors.success;
+      case 'parcial':
+        return AppColors.warning;
+      case 'cancelada':
+        return AppColors.outline;
+      default:
+        return AppColors.info;
+    }
+  }
 
   double get progress => total > 0 ? (paid / total).clamp(0.0, 1.0) : 1.0;
 
@@ -151,6 +199,13 @@ class Delivery {
   final String? receivedBy;
   final bool paidReported;
   final String? deliveredAt;
+  final String saleType;
+  final String saleStatus;
+  final double saleTotal;
+  final double salePaid;
+  final double saleBalance;
+  final bool collectOnDelivery;
+  final double amountToCollect;
 
   Delivery.fromJson(Map<String, dynamic> j)
       : id = _int(j['id']),
@@ -173,7 +228,14 @@ class Delivery {
         branchLng = j['branch'] is Map ? (j['branch'] as Map)['lng']?.toDouble() : null,
         receivedBy = j['received_by'] == null ? null : _str(j['received_by']),
         paidReported = j['paid_reported'] == true,
-        deliveredAt = j['delivered_at'] == null ? null : _str(j['delivered_at']);
+        deliveredAt = j['delivered_at'] == null ? null : _str(j['delivered_at']),
+        saleType = _str(j['sale_type']),
+        saleStatus = _str(j['sale_status']),
+        saleTotal = _num(j['sale_total']).toDouble(),
+        salePaid = _num(j['sale_paid']).toDouble(),
+        saleBalance = _num(j['sale_balance']).toDouble(),
+        collectOnDelivery = j['collect_on_delivery'] == true,
+        amountToCollect = _num(j['amount_to_collect']).toDouble();
 
   String get statusLabel {
     switch (status) {

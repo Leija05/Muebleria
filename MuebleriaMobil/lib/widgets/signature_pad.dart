@@ -22,6 +22,7 @@ class SignaturePadState extends State<SignaturePad> {
 
   void _start(DragStartDetails details, RenderBox box) {
     final point = box.globalToLocal(details.globalPosition);
+    if (!_inside(point, box.size)) return;
     setState(() {
       _current = [point];
       _strokes.add(_current!);
@@ -30,8 +31,24 @@ class SignaturePadState extends State<SignaturePad> {
 
   void _move(DragUpdateDetails details, RenderBox box) {
     final point = box.globalToLocal(details.globalPosition);
-    setState(() => _current?.add(point));
+    if (!_inside(point, box.size)) {
+      if (_current != null) {
+        setState(() => _current = null);
+      }
+      return;
+    }
+    setState(() {
+      if (_current == null) {
+        _current = [point];
+        _strokes.add(_current!);
+      } else {
+        _current!.add(point);
+      }
+    });
   }
+
+  bool _inside(Offset point, Size size) =>
+      point.dx >= 0 && point.dy >= 0 && point.dx <= size.width && point.dy <= size.height;
 
   void _finish(DragEndDetails details) => setState(() => _current = null);
 
@@ -95,9 +112,12 @@ class SignaturePadState extends State<SignaturePad> {
                 if (render is RenderBox && render.hasSize) _move(details, render);
               },
               onPanEnd: _finish,
-              child: CustomPaint(
-                painter: _SignaturePainter(_strokes, scheme),
-                child: const SizedBox.expand(),
+              onPanCancel: () => setState(() => _current = null),
+              child: ClipRect(
+                child: CustomPaint(
+                  painter: _SignaturePainter(_strokes, scheme),
+                  child: const SizedBox.expand(),
+                ),
               ),
             ),
           ),
@@ -118,6 +138,8 @@ class _SignaturePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
     canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
     final border = Paint()
       ..color = scheme.outlineVariant
@@ -143,6 +165,7 @@ class _SignaturePainter extends CustomPainter {
       }
       canvas.drawPath(path, ink);
     }
+    canvas.restore();
   }
 
   @override

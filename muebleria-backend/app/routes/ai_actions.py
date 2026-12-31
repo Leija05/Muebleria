@@ -22,6 +22,7 @@ ACTION_ROLES = {
     "update_customer": ("vendedor",),
     "update_credit": ("admin",),
     "create_product": ("admin",),
+    "update_product": ("admin",),
     "adjust_stock": ("bodega",),
     "create_expense": ("admin",),
 }
@@ -30,9 +31,23 @@ ACTION_LABELS = {
     "update_customer": "Actualización de cliente",
     "update_credit": "Actualización de crédito",
     "create_product": "Alta de producto",
+    "update_product": "Actualización de producto",
     "adjust_stock": "Ajuste de inventario",
     "create_expense": "Registro de gasto",
 }
+
+CUSTOMER_EXTRA_TEXT_FIELDS = (
+    "curp",
+    "ine_folio",
+    "occupation",
+    "workplace",
+    "work_phone",
+    "emergency_contact_name",
+    "emergency_contact_phone",
+    "emergency_contact_relation",
+    "credit_officer_name",
+    "credit_notes",
+)
 
 
 def _secret() -> str:
@@ -111,11 +126,11 @@ def normalize_action(raw: Any) -> dict[str, Any] | None:
         return None
     clean: dict[str, Any] = {}
     if action_type in ("create_customer", "update_customer", "update_credit"):
-        for key in ("name", "phone", "address", "neighborhood", "city", "references_text"):
+        for key in ("name", "phone", "address", "neighborhood", "city", "references_text", *CUSTOMER_EXTRA_TEXT_FIELDS):
             val = _clean_text(payload.get(key), 200)
             if val:
                 clean[key] = val
-        for key in ("credit_limit",):
+        for key in ("credit_limit", "monthly_income"):
             val = _clean_number(payload.get(key))
             if val is not None and val >= 0:
                 clean[key] = round(val, 2)
@@ -126,15 +141,19 @@ def normalize_action(raw: Any) -> dict[str, Any] | None:
             cid = _clean_number(payload.get("customer_id"))
             if cid is not None and cid > 0:
                 clean["customer_id"] = int(cid)
-    elif action_type == "create_product":
-        for key in ("name", "sku", "category", "color", "material", "shape_3d"):
-            val = _clean_text(payload.get(key), 100)
+    elif action_type in ("create_product", "update_product"):
+        for key in ("product_ref", "name", "sku", "category", "color", "material", "shape_3d", "zone"):
+            val = _clean_text(payload.get(key), 120)
             if val:
                 clean[key] = val
         for key in ("price_cash", "price_credit", "cost", "stock", "min_stock", "width_cm", "height_cm", "depth_cm"):
             val = _clean_number(payload.get(key))
             if val is not None and val >= 0:
                 clean[key] = round(val, 2)
+        if "product_id" in payload:
+            pid = _clean_number(payload.get("product_id"))
+            if pid is not None and pid > 0:
+                clean["product_id"] = int(pid)
     elif action_type == "adjust_stock":
         pid = _clean_number(payload.get("product_id"))
         qty = _clean_number(payload.get("qty"))
@@ -159,6 +178,8 @@ def normalize_action(raw: Any) -> dict[str, Any] | None:
         return None
     if action_type == "update_customer" and not (clean.get("customer_id") or clean.get("name") or clean.get("phone")):
         return None
+    if action_type == "update_product" and not (clean.get("product_id") or clean.get("product_ref") or clean.get("sku") or clean.get("name")):
+        return None
     if action_type == "update_credit" and not (clean.get("customer_id") or clean.get("name")):
         return None
     summary = _clean_text(raw.get("summary"), 240) or ACTION_LABELS[action_type]
@@ -181,7 +202,16 @@ def _customer_lines(action: dict[str, Any]) -> list[str]:
         ("address", "Dirección"),
         ("neighborhood", "Colonia"),
         ("city", "Ciudad"),
-        ("references_text", "Referencias"),
+        ("references_text", "Referencias domicilio"),
+        ("curp", "CURP"),
+        ("ine_folio", "INE"),
+        ("occupation", "Ocupación"),
+        ("workplace", "Empresa / trabajo"),
+        ("monthly_income", "Ingreso mensual"),
+        ("emergency_contact_name", "Contacto de respaldo"),
+        ("emergency_contact_phone", "Teléfono respaldo"),
+        ("emergency_contact_relation", "Parentesco respaldo"),
+        ("credit_officer_name", "Asesor que tramitó"),
         ("credit_limit", "Límite de crédito"),
         ("credit_approved", "Crédito aprobado"),
         ("id_checked", "Identificación verificada"),
@@ -204,9 +234,10 @@ def build_confirm_message(action: dict[str, Any]) -> str:
         return f"Voy a actualizar el cliente{target}:\n" + "\n".join(_customer_lines(action)) + "\n\n¿Confirmas los cambios?"
     if kind == "update_credit":
         return "Voy a actualizar el crédito:\n" + "\n".join(_customer_lines(action)) + "\n\n¿Confirmas?"
-    if kind == "create_product":
+    if kind in ("create_product", "update_product"):
         lines = [f"• {k}: {v}" for k, v in p.items()]
-        return "Voy a agregar este producto:\n" + "\n".join(lines) + "\n\n¿Confirmas el alta?"
+        verb = "agregar este producto" if kind == "create_product" else "actualizar este producto"
+        return f"Voy a {verb}:\n" + "\n".join(lines) + "\n\n¿Confirmas los cambios?"
     if kind == "adjust_stock":
         sign = "+" if int(p["qty"]) > 0 else ""
         return f"Voy a ajustar el inventario del producto {p.get('product_ref') or '#' + str(p['product_id'])} en {sign}{p['qty']} piezas.\nMotivo: {p['reason']}\n\n¿Confirmas el ajuste?"
@@ -215,47 +246,246 @@ def build_confirm_message(action: dict[str, Any]) -> str:
     return action["confirm_message"]
 
 
+def _extract_kv(question: str) -> dict[str, str]:
+    """Parse structured `Clave: Valor` fields separated by newlines, pipes, or semicolons."""
+    out_map: dict[str, str] = {}
+    chunks = re.split(r"[\n|;]+", question)
+    for chunk in chunks:
+        if ":" not in chunk:
+            continue
+        k, v = chunk.split(":", 1)
+        key_norm = re.sub(r"\s+", " ", k.strip().lower())
+        val_clean = v.strip(" .")
+        if key_norm and val_clean:
+            out_map[key_norm] = val_clean
+    return out_map
+
+
+def _kv_get(kv: dict[str, str], *aliases: str) -> str | None:
+    for alias in aliases:
+        for k, v in kv.items():
+            if alias == k or alias in k:
+                return v
+    return None
+
+
+def guided_prompt_for(question: str) -> str | None:
+    q = re.sub(r"\s+", " ", question.strip().lower())
+    bare_customer_add = q in ("agregar cliente", "nuevo cliente", "crear cliente", "alta cliente")
+    bare_customer_mod = q in ("modificar cliente", "editar cliente", "actualizar cliente")
+    bare_product_add = q in ("agregar producto", "nuevo producto", "crear producto", "alta producto")
+    bare_product_mod = q in ("modificar producto", "editar producto", "actualizar producto")
+    bare_stock = q in ("ajustar stock", "ajustar inventario", "modificar stock", "cambiar stock")
+    bare_credit = q in ("autorizar crédito", "autorizar credito", "modificar crédito", "modificar credito")
+
+    if bare_customer_add:
+        return (
+            "Para registrar un cliente completo con todos sus datos, envíame un mensaje con esta estructura (puedes quitar los opcionales):\n\n"
+            "Agregar cliente\n"
+            "Nombre: Ana López Pérez\n"
+            "Teléfono: 8671234567\n"
+            "Dirección: Calle Reforma #214\n"
+            "Colonia: Centro\n"
+            "Ciudad: Nuevo Laredo\n"
+            "Referencias: Casa beige frente a parque\n"
+            "Contacto respaldo: Juan López (8679998888, Hermano)\n"
+            "Crédito: 8000"
+        )
+    if bare_customer_mod:
+        return (
+            "Para modificar un cliente existente, indícame a quién buscar (Nombre o ID) y los campos a cambiar:\n\n"
+            "Modificar cliente\n"
+            "Buscar: Ana López Pérez\n"
+            "Teléfono: 8670001122\n"
+            "Dirección: Av. Guerrero #405\n"
+            "Colonia: Juárez\n"
+            "Ciudad: Nuevo Laredo\n"
+            "Contacto respaldo: María Pérez (8675554433)\n"
+            "Crédito: 12000"
+        )
+    if bare_product_add:
+        return (
+            "Para agregar un producto nuevo al catálogo, copia y llena esta estructura:\n\n"
+            "Agregar producto\n"
+            "Nombre: Sala Modular Oslo 3P\n"
+            "SKU: SAL-OSL-01\n"
+            "Categoría: sala\n"
+            "Color: Gris oxford\n"
+            "Material: tela\n"
+            "Precio contado: 14500\n"
+            "Precio crédito: 16900\n"
+            "Costo: 9200\n"
+            "Stock: 4"
+        )
+    if bare_product_mod:
+        return (
+            "Para modificar precio, categoría o color de un producto existente, usa esta estructura:\n\n"
+            "Modificar producto\n"
+            "SKU: SAL-OSL-01\n"
+            "Nombre: Sala Modular Oslo 3P\n"
+            "Precio contado: 15200\n"
+            "Precio crédito: 17500\n"
+            "Color: Gris grafito"
+        )
+    if bare_stock:
+        return (
+            "Para ajustar existencias de inventario en bodega, usa esta estructura:\n\n"
+            "Ajustar stock\n"
+            "Producto: SAL-OSL-01\n"
+            "Cantidad: +3\n"
+            "Motivo: Llegada de mercancía a bodega"
+        )
+    if bare_credit:
+        return (
+            "Para aprobar o actualizar el crédito de un cliente (requiere ID verificada):\n\n"
+            "Autorizar crédito\n"
+            "Buscar: Ana López Pérez\n"
+            "Límite: 15000\n"
+            "Contacto respaldo: Pedro López (8671112233)"
+        )
+    return None
+
+
 def _local_intent(question: str) -> dict[str, Any] | None:
     q = question.lower()
-    is_customer = any(w in q for w in ("cliente", "clienta"))
-    is_create = any(w in q for w in ("agrega", "agregar", "crea", "crear", "alta", "nuevo", "nueva", "registra", "registrar"))
-    if not (is_customer and is_create):
-        return None
-    name_match = re.search(
-        r"(?:nombre|llamad[oa]|se llama|de nombre|cliente)\s*(?:es|:)?\s*([A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ.'\-]+(?:\s+[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ.'\-]+){0,3})",
-        question,
-        re.IGNORECASE,
+    kv = _extract_kv(question)
+
+    is_product = any(w in q for w in ("producto", "mueble", "sku", "artículo", "articulo", "catálogo", "catalogo"))
+    is_stock = any(w in q for w in ("ajustar stock", "ajusta stock", "ajustar inventario", "ajusta inventario")) or (
+        ("stock" in q or "inventario" in q) and ("ajusta" in q or "cantidad" in kv)
     )
-    phone_match = re.search(r"(?:tel[eé]fono|tel\.?|celular|whatsapp|m[oó]vil)\s*(?:es|:)?\s*([0-9+\-\s()]{7,20})", q)
-    addr_match = re.search(r"(?:direcci[oó]n|domicilio|calle)\s*(?:es|:)?\s*([^,;\n]+?)(?=,?\s*(?:colonia|col\.|ciudad|tel[eé]fono|cr[eé]dito|referencias|$)|\s*$)", q)
-    col_match = re.search(r"(?:colonia|col\.?)\s*(?:es|:)?\s*([^,;\n]+?)(?=,|;|\s+(?:ciudad|cr[eé]dito|tel[eé]fono|referencias)|$)", q)
-    city_match = re.search(r"(?:ciudad|municipio)\s*(?:es|:)?\s*([^,;\n]+?)(?=,|;|\s+(?:cr[eé]dito|tel[eé]fono|referencias)|$)", q)
-    credit_match = re.search(r"cr[eé]dito\s*(?:de|por|l[ií]mite|autorizado|aprobado)?\s*(?:de|:)?\s*\$?\s*([0-9][0-9,]*(?:\.[0-9]+)?)", q)
-    name = _clean_text(name_match.group(1), 100) if name_match else None
-    phone = re.sub(r"[^0-9+]", "", phone_match.group(1)) if phone_match else None
-    if not name or not phone:
-        return None
-    payload: dict[str, Any] = {"name": name, "phone": phone}
-    if addr_match:
-        addr = _clean_text(addr_match.group(1), 160)
-        if addr and len(addr) >= 4:
-            payload["address"] = addr
-    if col_match:
-        payload["neighborhood"] = _clean_text(col_match.group(1), 100)
-    if city_match:
-        payload["city"] = _clean_text(city_match.group(1), 100)
-    if credit_match:
-        limit = _clean_number(credit_match.group(1))
-        if limit is not None and limit > 0:
-            payload["credit_limit"] = limit
-            payload["credit_approved"] = True
-            payload["id_checked"] = True
-    action = normalize_action({"type": "create_customer", "payload": payload})
-    if not action:
-        return None
-    action["confirm_message"] = build_confirm_message(action)
-    action["summary"] = f"Alta del cliente {name} ({phone})"
-    return action
+    is_customer = any(w in q for w in ("cliente", "clienta")) or (not is_product and bool(_kv_get(kv, "teléfono", "telefono", "dirección", "direccion")))
+    is_create = any(w in q for w in ("agrega", "agregar", "crea", "crear", "alta", "nuevo", "nueva", "registra", "registrar"))
+    is_update = any(w in q for w in ("modifica", "modificar", "actualiza", "actualizar", "edita", "editar", "cambia", "cambiar", "autoriza", "autorizar"))
+
+    # 1. Stock adjustment
+    if is_stock and kv:
+        ref = _kv_get(kv, "producto", "sku", "nombre")
+        qty = _clean_number(_kv_get(kv, "cantidad", "qty", "piezas"))
+        reason = _kv_get(kv, "motivo", "razón", "razon") or "Ajuste solicitado desde asistente"
+        if ref and qty is not None and qty != 0:
+            action = normalize_action({
+                "type": "adjust_stock",
+                "payload": {"product_ref": ref, "qty": int(qty), "reason": reason},
+            })
+            if action:
+                action["confirm_message"] = build_confirm_message(action)
+                return action
+
+    # 2. Product create or update
+    if is_product and (is_create or is_update):
+        action_type = "update_product" if (is_update and not is_create) else "create_product"
+        payload: dict[str, Any] = {}
+        if kv:
+            if v := _kv_get(kv, "id"):
+                payload["product_id"] = v
+            if v := _kv_get(kv, "buscar", "referencia", "producto"):
+                payload["product_ref"] = v
+            if v := _kv_get(kv, "nombre"):
+                payload["name"] = v
+            if v := _kv_get(kv, "sku", "clave"):
+                payload["sku"] = v.upper()
+            if v := _kv_get(kv, "categoría", "categoria"):
+                payload["category"] = v.lower()
+            if v := _kv_get(kv, "color"):
+                payload["color"] = v
+            if v := _kv_get(kv, "material"):
+                payload["material"] = v.lower()
+            if v := _kv_get(kv, "precio contado", "contado"):
+                payload["price_cash"] = v
+            if v := _kv_get(kv, "precio crédito", "precio credito", "crédito", "credito"):
+                payload["price_credit"] = v
+            if v := _kv_get(kv, "costo"):
+                payload["cost"] = v
+            if v := _kv_get(kv, "stock", "existencias"):
+                payload["stock"] = v
+            if v := _kv_get(kv, "zona"):
+                payload["zone"] = v
+        if action_type == "update_product" and not payload.get("product_ref") and (payload.get("sku") or payload.get("name")):
+            payload["product_ref"] = payload.get("sku") or payload.get("name")
+        action = normalize_action({"type": action_type, "payload": payload})
+        if action:
+            action["confirm_message"] = build_confirm_message(action)
+            return action
+
+    # 3. Customer create / update / credit
+    if is_customer and (is_create or is_update):
+        is_credit_only = "autorizar" in q and "crédito" in q or "credito" in q and is_update and not _kv_get(kv, "teléfono", "telefono", "dirección", "direccion")
+        action_type = "update_credit" if is_credit_only else ("update_customer" if (is_update and not is_create) else "create_customer")
+        payload = {}
+        if kv:
+            if v := _kv_get(kv, "id"):
+                payload["customer_id"] = v
+            if v := _kv_get(kv, "buscar", "cliente"):
+                payload["name"] = v
+            if v := _kv_get(kv, "nombre"):
+                payload["name"] = v
+            if v := _kv_get(kv, "teléfono", "telefono", "celular", "whatsapp"):
+                payload["phone"] = re.sub(r"[^0-9+\- ]", "", v).strip()
+            if v := _kv_get(kv, "dirección", "direccion", "domicilio", "calle"):
+                payload["address"] = v
+            if v := _kv_get(kv, "colonia"):
+                payload["neighborhood"] = v
+            if v := _kv_get(kv, "ciudad", "municipio"):
+                payload["city"] = v
+            if v := _kv_get(kv, "referencias", "entre calles"):
+                payload["references_text"] = v
+            if v := _kv_get(kv, "contacto respaldo", "aval", "emergencia"):
+                m_em = re.match(r"^(.*?)\s*\(([^)]+)\)\s*$", v)
+                if m_em:
+                    payload["emergency_contact_name"] = m_em.group(1).strip()
+                    parts_em = [x.strip() for x in m_em.group(2).split(",")]
+                    if parts_em:
+                        payload["emergency_contact_phone"] = parts_em[0]
+                    if len(parts_em) > 1:
+                        payload["emergency_contact_relation"] = parts_em[1]
+                else:
+                    payload["emergency_contact_name"] = v
+            if v := _kv_get(kv, "teléfono respaldo", "telefono respaldo"):
+                payload["emergency_contact_phone"] = v
+            if v := _kv_get(kv, "crédito", "credito", "límite", "limite"):
+                limit = _clean_number(v)
+                if limit is not None and limit > 0:
+                    payload["credit_limit"] = limit
+                    payload["credit_approved"] = True
+                    payload["id_checked"] = True
+        else:
+            name_match = re.search(
+                r"(?:nombre|llamad[oa]|se llama|de nombre|cliente)\s*(?:es|:)?\s*([A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ.'\-]+(?:\s+[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ.'\-]+){0,3})",
+                question,
+                re.IGNORECASE,
+            )
+            phone_match = re.search(r"(?:tel[eé]fono|tel\.?|celular|whatsapp|m[oó]vil)\s*(?:es|:)?\s*([0-9+\-\s()]{7,20})", q)
+            addr_match = re.search(r"(?:direcci[oó]n|domicilio|calle)\s*(?:es|:)?\s*([^,;\n]+?)(?=,?\s*(?:colonia|col\.|ciudad|tel[eé]fono|cr[eé]dito|referencias|$)|\s*$)", q)
+            col_match = re.search(r"(?:colonia|col\.?)\s*(?:es|:)?\s*([^,;\n]+?)(?=,|;|\s+(?:ciudad|cr[eé]dito|tel[eé]fono|referencias)|$)", q)
+            city_match = re.search(r"(?:ciudad|municipio)\s*(?:es|:)?\s*([^,;\n]+?)(?=,|;|\s+(?:cr[eé]dito|tel[eé]fono|referencias)|$)", q)
+            ref_match = re.search(r"(?:referencias?)\s*(?:es|son|:)?\s*([^,;\n]+?)(?=,|;|\s+(?:cr[eé]dito|tel[eé]fono)|$)", q)
+            credit_match = re.search(r"cr[eé]dito\s*(?:de|por|l[ií]mite|autorizado|aprobado)?\s*(?:de|:)?\s*\$?\s*([0-9][0-9,]*(?:\.[0-9]+)?)", q)
+            if name_match:
+                payload["name"] = _clean_text(name_match.group(1), 100)
+            if phone_match:
+                payload["phone"] = re.sub(r"[^0-9+]", "", phone_match.group(1))
+            if addr_match:
+                addr = _clean_text(addr_match.group(1), 160)
+                if addr and len(addr) >= 3:
+                    payload["address"] = addr
+            if col_match:
+                payload["neighborhood"] = _clean_text(col_match.group(1), 100)
+            if city_match:
+                payload["city"] = _clean_text(city_match.group(1), 100)
+            if ref_match:
+                payload["references_text"] = _clean_text(ref_match.group(1), 200)
+            if credit_match:
+                limit = _clean_number(credit_match.group(1))
+                if limit is not None and limit > 0:
+                    payload["credit_limit"] = limit
+                    payload["credit_approved"] = True
+                    payload["id_checked"] = True
+        action = normalize_action({"type": action_type, "payload": payload})
+        if action:
+            action["confirm_message"] = build_confirm_message(action)
+            return action
+    return None
 
 
 def _find_customer(clean: dict[str, Any]) -> dict[str, Any]:
@@ -313,6 +543,9 @@ def execute_action(action: dict[str, Any], user: dict[str, Any]) -> dict[str, An
             "id_checked": bool(p.get("id_checked")),
             "credit_approved": bool(p.get("credit_approved")),
             "credit_limit": float(p.get("credit_limit") or 0),
+            **{k: p[k] for k in (*CUSTOMER_EXTRA_TEXT_FIELDS, "monthly_income") if k in p},
+            **({"credit_officer_name": p.get("credit_officer_name") or user["name"]} if p.get("credit_approved") else {}),
+            "created_by_name": user["name"],
             "created_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc),
         }
         created = insert("customers", doc)
@@ -321,17 +554,28 @@ def execute_action(action: dict[str, Any], user: dict[str, Any]) -> dict[str, An
     if action_type in ("update_customer", "update_credit"):
         target = _find_customer(p)
         editable = (
-            ("id_checked", "credit_approved", "credit_limit")
+            ("id_checked", "credit_approved", "credit_limit", *CUSTOMER_EXTRA_TEXT_FIELDS, "monthly_income")
             if action_type == "update_credit"
-            else ("name", "phone", "address", "neighborhood", "city", "references_text", "id_checked", "credit_approved", "credit_limit")
+            else ("name", "phone", "address", "neighborhood", "city", "references_text", "id_checked", "credit_approved", "credit_limit", *CUSTOMER_EXTRA_TEXT_FIELDS, "monthly_income")
         )
         changes = {k: p[k] for k in editable if k in p}
         if not changes:
             fail("No hay cambios para aplicar")
-        if changes.get("credit_approved") and not (changes.get("id_checked", target.get("id_checked"))):
-            fail("Revisa la identificación antes de aprobar crédito")
+        if changes.get("credit_approved"):
+            if not (changes.get("id_checked", target.get("id_checked"))):
+                fail("Revisa la identificación antes de aprobar crédito")
+            changes.setdefault("credit_officer_name", user["name"])
         col("customers").update_one({"_id": target["id"]}, {"$set": changes})
         return {"message": f"Cliente actualizado: {target.get('name')} (ID #{target['id']})", "result": {"id": target["id"], **changes}}
+
+    if action_type == "update_product":
+        target = _find_product(p)
+        editable = ("name", "sku", "category", "color", "material", "shape_3d", "zone", "price_cash", "price_credit", "cost", "min_stock", "width_cm", "height_cm", "depth_cm")
+        changes = {k: p[k] for k in editable if k in p}
+        if not changes:
+            fail("No hay cambios para aplicar al producto")
+        col("products").update_one({"_id": target["id"]}, {"$set": changes})
+        return {"message": f"Producto actualizado: {target.get('name')} ({target.get('sku')})", "result": {"id": target["id"], **changes}}
 
     if action_type == "adjust_stock":
         from .catalog import move_stock

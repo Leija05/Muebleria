@@ -23,28 +23,21 @@ export function RenewalModal({ open, onClose, status }: RenewalModalProps) {
     const source = status.plans?.length ? status.plans : LICENSE_PLANS;
     return source.filter((p) => Number(p.price) > 0 && p.id !== 'personalizado');
   }, [status.plans]);
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const toggle = (id: string) => {
-    setSelected((prev) => {
-      if (prev.includes(id)) return prev.filter((x) => x !== id);
-      if (prev.length >= 2) {
-        toastHelpers.warning('Puedes seleccionar hasta 2 opciones');
-        return prev;
-      }
-      return [...prev, id];
-    });
+  const selectOne = (id: string) => {
+    setSelectedId((prev) => (prev === id ? null : id));
   };
 
-  const chosen = plans.filter((p) => selected.includes(p.id));
+  const chosen = plans.filter((p) => p.id === selectedId);
   const message = [
     'Hola, quiero renovar la licencia de Nova Furniture.',
     `Código de dispositivo: ${status.device_code}`,
     status.expires_at ? `Vencimiento actual: ${status.expires_at}` : '',
     '',
-    `Me interesan estas ${chosen.length} opción${chosen.length === 1 ? '' : 'es'}:`,
+    'Licencia seleccionada para renovar:',
     ...chosen.map(
-      (p, i) => `${i + 1}. ${p.name} · ${formatMoney(p.price)} (${p.months} mes${p.months === 1 ? '' : 'es'})`,
+      (p) => `- ${p.name} · ${formatMoney(p.price)} (${p.months} mes${p.months === 1 ? '' : 'es'})`,
     ),
     '',
     '¿Me compartes los pasos y el token para activarla?',
@@ -54,7 +47,7 @@ export function RenewalModal({ open, onClose, status }: RenewalModalProps) {
 
   const send = (channel: 'whatsapp' | 'email') => {
     if (!chosen.length) {
-      toastHelpers.warning('Selecciona al menos 1 opción');
+      toastHelpers.warning('Selecciona 1 licencia para continuar');
       return;
     }
     const encoded = encodeURIComponent(message);
@@ -70,29 +63,30 @@ export function RenewalModal({ open, onClose, status }: RenewalModalProps) {
     <Modal
       isOpen={open}
       onClose={() => {
-        setSelected([]);
+        setSelectedId(null);
         onClose();
       }}
       title="Renovar licencia"
-      description="Elige hasta 2 opciones y envía tu solicitud por WhatsApp o correo"
+      description="Selecciona 1 licencia y envía tu solicitud por WhatsApp o correo"
       size="lg"
     >
       <div className="space-y-4">
         <div className="rounded-xl border border-primary-200 dark:border-primary-800 bg-primary-50/50 dark:bg-primary-950/20 px-4 py-3 text-xs text-primary-900 dark:text-primary-200 flex items-center justify-between gap-3">
           <span className="flex items-center gap-2 font-semibold">
-            <RefreshCw className="h-4 w-4" /> {selected.length} de 2 opciones seleccionadas
+            <RefreshCw className="h-4 w-4" /> {chosen[0] ? `Seleccionada: ${chosen[0].name}` : 'Elige 1 licencia para renovar'}
           </span>
           <span className="font-mono text-[11px] opacity-80">{status.device_code}</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {plans.map((plan) => {
-            const active = selected.includes(plan.id);
+            const active = selectedId === plan.id;
             return (
               <button
                 key={plan.id}
                 type="button"
-                onClick={() => toggle(plan.id)}
+                aria-pressed={active}
+                onClick={() => selectOne(plan.id)}
                 className={`relative flex flex-col items-start rounded-2xl border-2 p-4 text-left transition-all ${
                   active
                     ? 'border-primary-700 bg-primary-50/70 dark:bg-primary-950/30 shadow-sm'

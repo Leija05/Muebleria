@@ -36,14 +36,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refreshUser();
   }, [refreshUser]);
 
-  const login = async (username: string, password: string) => {
+  const login = async (username: string, password: string, keepSession = false) => {
     const { token, user: userData } = await authApi.login(username, password);
     const normalizedUser = {
       ...userData,
       tutorial_pending: userData.tutorial_pending === true,
     };
-    setToken(token);
-    setUser(normalizedUser);
+    setToken(token, keepSession);
+    setUser(normalizedUser, keepSession);
     setUserState(normalizedUser);
   };
 

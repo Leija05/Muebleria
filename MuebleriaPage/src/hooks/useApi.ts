@@ -264,7 +264,11 @@ export function useUpdateCustomer() {
 
 export function useUpdateCustomerCredit() {
   const invalidate = useInvalidateAll();
-  return useMutation<unknown, ApiError, { id: number; id_checked: boolean; credit_approved: boolean; credit_limit: number }>({
+  return useMutation<
+    unknown,
+    ApiError,
+    { id: number; id_checked: boolean; credit_approved: boolean; credit_limit: number } & Partial<CustomerRecord>
+  >({
     mutationFn: ({ id, ...payload }) => api.put(`/customers/${id}/credit`, payload),
     onSuccess: invalidate,
   });
@@ -585,6 +589,7 @@ export function useAnalyzeFurniturePhoto() {
 export function useAIAssistant() {
   return useMutation<{
     answer: string;
+    provider?: string;
     context: Record<string, unknown>;
     pending_action?: {
       type: string;

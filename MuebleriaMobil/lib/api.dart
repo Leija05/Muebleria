@@ -36,23 +36,43 @@ class Session {
       ValueNotifier<ThemeMode>(ThemeMode.system);
   static final ValueNotifier<String?> tutorialSessionNotifier = ValueNotifier<String?>(null);
 
+  static bool keepSession = false;
+
   static bool get isLoggedIn => token != null && token!.isNotEmpty;
 
   static Future<void> load() async {
     final p = await SharedPreferences.getInstance();
-    token = p.getString('token');
-    role = p.getString('role') ?? '';
-    name = p.getString('name') ?? '';
-    final id = p.getInt('user_id');
-    userId = id;
-    tutorialPending = p.getBool('tutorial_pending') ?? false;
+    keepSession = p.getBool('keep_session') ?? false;
+    if (!keepSession) {
+      await p.remove('token');
+      await p.remove('role');
+      await p.remove('name');
+      await p.remove('user_id');
+      await p.remove('tutorial_pending');
+      token = null;
+      role = '';
+      name = '';
+      userId = null;
+      tutorialPending = false;
+    } else {
+      token = p.getString('token');
+      role = p.getString('role') ?? '';
+      name = p.getString('name') ?? '';
+      final id = p.getInt('user_id');
+      userId = id;
+      tutorialPending = p.getBool('tutorial_pending') ?? false;
+    }
     tokenNotifier.value = token;
     final themeIndex = p.getInt('theme_mode') ?? ThemeMode.light.index;
     themeNotifier.value = ThemeMode.values[themeIndex.clamp(0, 2)];
   }
 
-  static Future<void> save(Map<String, dynamic> data) async {
+  static Future<void> save(Map<String, dynamic> data, {bool? persistSession}) async {
     final p = await SharedPreferences.getInstance();
+    if (persistSession != null) {
+      keepSession = persistSession;
+    }
+    await p.setBool('keep_session', keepSession);
     final user = Map<String, dynamic>.from(data['user'] as Map? ?? {});
     token = data['token'] as String?;
     role = (user['role'] as String?) ?? '';
@@ -60,11 +80,19 @@ class Session {
     userId = (user['id'] as num?)?.toInt();
     final tutorialFlag = user['tutorial_pending'];
     tutorialPending = tutorialFlag == true;
-    await p.setString('token', token ?? '');
-    await p.setString('role', role);
-    await p.setString('name', name);
-    if (userId != null) await p.setInt('user_id', userId!);
-    await p.setBool('tutorial_pending', tutorialPending);
+    if (keepSession) {
+      await p.setString('token', token ?? '');
+      await p.setString('role', role);
+      await p.setString('name', name);
+      if (userId != null) await p.setInt('user_id', userId!);
+      await p.setBool('tutorial_pending', tutorialPending);
+    } else {
+      await p.remove('token');
+      await p.remove('role');
+      await p.remove('name');
+      await p.remove('user_id');
+      await p.remove('tutorial_pending');
+    }
     tokenNotifier.value = token;
   }
 

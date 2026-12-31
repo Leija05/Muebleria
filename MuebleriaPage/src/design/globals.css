@@ -795,3 +795,39 @@
     opacity: 1;
   }
 }
+
+.nova-draw-strokes path,
+.nova-draw-strokes rect {
+  stroke-dasharray: 950;
+  stroke-dashoffset: 950;
+  animation: novaStrokeDraw 1.9s cubic-bezier(0.35, 0.05, 0.25, 1) forwards;
+}
+.nova-draw-sofa path { animation-delay: 0.05s; }
+.nova-draw-nova path, .nova-draw-nova rect { animation-delay: 0.35s; }
+.nova-draw-furniture path { animation-delay: 0.65s; }
+.nova-draw-sparkles path { animation-delay: 1.05s; }
+
+.nova-logo-glow svg {
+  filter: drop-shadow(0 0 18px rgba(246, 173, 85, 0.72)) drop-shadow(0 0 42px rgba(180, 83, 42, 0.5));
+  animation: novaGlowPulse 2.2s ease-in-out infinite;
+}
+
+@keyframes novaStrokeDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes novaGlowPulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 14px rgba(246, 173, 85, 0.58)) drop-shadow(0 0 32px rgba(180, 83, 42, 0.42));
+  }
+  50% {
+    filter: drop-shadow(0 0 26px rgba(255, 206, 130, 0.92)) drop-shadow(0 0 56px rgba(233, 96, 52, 0.68));
+  }
+}
+
+@keyframes novaShimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}

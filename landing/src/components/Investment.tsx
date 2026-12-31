@@ -1,15 +1,24 @@
-import { ArrowRight } from 'lucide-react';
-import { basePrices, conditions, formatMoney, plans } from '../config';
+import { ArrowRight, Laptop, Minus, Plus } from 'lucide-react';
+import { basePrices, conditions, extraComputerPrice, formatMoney, plans } from '../config';
 import { Reveal } from './Reveal';
 
-export function Investment() {
+interface InvestmentProps {
+  computers: number;
+  onChangeComputers: (count: number) => void;
+  onSelectPlan: (planId: string) => void;
+}
+
+export function Investment({ computers, onChangeComputers, onSelectPlan }: InvestmentProps) {
+  const extraCount = Math.max(0, computers - 1);
+  const extraCost = extraCount * extraComputerPrice;
+
   return (
     <section className="invest" id="inversion">
       <div className="wrap">
         <Reveal>
           <div className="section-head">
             <h2>Inversión clara</h2>
-            <span className="mono">Precios base y plazos con descuento</span>
+            <span className="mono">Precios base, equipo adicional y plazos con descuento</span>
           </div>
           <div className="base-strip">
             {basePrices.map((item) => (
@@ -19,28 +28,71 @@ export function Investment() {
                 <div className="base-detail">{item.detail}</div>
               </div>
             ))}
+            <div className="base-item computers-card">
+              <div className="mono">Computadoras</div>
+              <div className="computers-controls">
+                <button
+                  type="button"
+                  className="sim-step-btn"
+                  onClick={() => onChangeComputers(Math.max(1, computers - 1))}
+                  aria-label="Restar computadora"
+                >
+                  <Minus size={14} />
+                </button>
+                <span className="computers-qty" aria-live="polite">
+                  <Laptop size={18} />
+                  {computers}
+                </span>
+                <button
+                  type="button"
+                  className="sim-step-btn"
+                  onClick={() => onChangeComputers(Math.min(50, computers + 1))}
+                  aria-label="Agregar computadora"
+                >
+                  <Plus size={14} />
+                </button>
+              </div>
+              <div className="base-detail">
+                {extraCount === 0
+                  ? `1ª PC incluida · +${formatMoney(extraComputerPrice)} c/adicional`
+                  : `+${extraCount} adicional(es): +${formatMoney(extraCost)}`}
+              </div>
+            </div>
           </div>
         </Reveal>
 
         <div className="plans">
-          {plans.map((plan) => (
-            <article className={`plan${plan.featured ? ' featured' : ''}`} key={plan.id}>
-              {plan.saving > 0 && (
-                <span className="plan-badge">
-                  <span className="spark" aria-hidden="true" />
-                  Ahorras {formatMoney(plan.saving)}
-                </span>
-              )}
-              <h3 className="plan-name">{plan.name}</h3>
-              <div className="plan-total">{formatMoney(plan.total)}</div>
-              <div className="plan-includes">{plan.includes}</div>
-              <p className="plan-detail">{plan.detail}</p>
-              <a className={`btn${plan.featured ? ' btn-gold' : ' btn-secondary'}`} href="#contacto">
-                Solicitar licencia
-                <ArrowRight size={15} />
-              </a>
-            </article>
-          ))}
+          {plans.map((plan) => {
+            const finalTotal = plan.total + extraCost;
+            return (
+              <article className={`plan${plan.featured ? ' featured' : ''}`} key={plan.id}>
+                {plan.saving > 0 && (
+                  <span className="plan-badge">
+                    <span className="spark" aria-hidden="true" />
+                    Ahorras {formatMoney(plan.saving)}
+                  </span>
+                )}
+                <h3 className="plan-name">{plan.name}</h3>
+                <div className="plan-total">{formatMoney(finalTotal)}</div>
+                <div className="plan-includes">
+                  {plan.includes} · {computers} computadora{computers === 1 ? '' : 's'}
+                </div>
+                <p className="plan-detail">
+                  {extraCost > 0
+                    ? `Plan ${formatMoney(plan.total)} + ${extraCount} PC extra (${formatMoney(extraCost)})`
+                    : plan.detail}
+                </p>
+                <a
+                  className={`btn${plan.featured ? ' btn-gold' : ' btn-secondary'}`}
+                  href="#contacto"
+                  onClick={() => onSelectPlan(plan.id)}
+                >
+                  Solicitar licencia
+                  <ArrowRight size={15} />
+                </a>
+              </article>
+            );
+          })}
         </div>
 
         <Reveal delay={60}>
@@ -54,7 +106,7 @@ export function Investment() {
           </ul>
           <p className="invest-note">
             Precios en pesos mexicanos. El IVA se define en la cotización y el contrato.
-            Cada licencia se activa con el código único de tu computadora y permite 2 usos: web/escritorio y app móvil.
+            Cada licencia incluye 1 computadora base (2 usos: web/escritorio y app móvil) y puedes sumar computadoras adicionales por +{formatMoney(extraComputerPrice)} c/u.
           </p>
         </Reveal>
       </div>

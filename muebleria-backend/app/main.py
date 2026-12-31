@@ -71,6 +71,8 @@ def create_app() -> FastAPI:
         print(f"[error] {exc}")
         return JSONResponse(status_code=500, content={"error": "Error interno"})
 
+    @application.get("/")
+    @application.get("/health")
     @application.get("/api/health")
     def health():
         return {"ok": True, "engine": "python-fastapi"}

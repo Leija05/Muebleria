@@ -245,7 +245,10 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
   Future<void> _deliver(Delivery d) async {
     final received = TextEditingController();
     final receiverPhone = TextEditingController();
-    final amount = TextEditingController();
+    final mustCollect = d.collectOnDelivery && d.saleBalance > 0;
+    final amount = TextEditingController(
+      text: mustCollect && d.amountToCollect > 0 ? d.amountToCollect.toStringAsFixed(2) : '',
+    );
     final notesCtrl = TextEditingController();
     final signatureKey = GlobalKey<SignaturePadState>();
     final picker = ImagePicker();
@@ -254,8 +257,9 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
     String? idPhoto;
     String? paymentProof;
     bool conditionOk = true;
-    bool paid = false;
+    bool paid = mustCollect;
     String paidMethod = 'efectivo';
+    final alreadyLiquidated = d.saleBalance <= 0 && d.saleStatus == 'liquidada';
 
     Future<String?> capturePhoto() async {
       final picked = await picker.pickImage(
@@ -418,9 +422,26 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                 ),
                 NovaDialogSection(
                   title: '4. Pago en domicilio',
-                  child: Column(
+                  child: alreadyLiquidated
+                      ? const StatusChip(
+                          label: 'Venta liquidada en sucursal · No cobrar al entregar',
+                          color: AppColors.success,
+                          icon: Icons.check_circle_outline,
+                        )
+                      : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (d.saleBalance > 0)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: StatusChip(
+                            label: d.collectOnDelivery && d.amountToCollect > 0
+                                ? 'Cobrar al entregar: ${money(d.amountToCollect)}'
+                                : 'Saldo venta pendiente: ${money(d.saleBalance)}',
+                            color: d.collectOnDelivery ? AppColors.warning : AppColors.info,
+                            icon: Icons.payments_outlined,
+                          ),
+                        ),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         dense: true,
@@ -915,6 +936,23 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                               ),
                             ),
                           ],
+                          const SizedBox(height: 8),
+                          StatusChip(
+                            label: (d.saleBalance <= 0 && d.saleStatus == 'liquidada')
+                                ? 'Pagado en sucursal · No cobrar'
+                                : d.collectOnDelivery && d.amountToCollect > 0
+                                    ? 'Cobrar al entregar: ${money(d.amountToCollect)}'
+                                    : d.saleBalance > 0
+                                        ? 'Sin cobro asignado (saldo ${money(d.saleBalance)})'
+                                        : 'Sin cobro pendiente',
+                            color: (d.saleBalance <= 0 && d.saleStatus == 'liquidada')
+                                ? AppColors.success
+                                : d.collectOnDelivery && d.amountToCollect > 0
+                                    ? AppColors.warning
+                                    : AppColors.info,
+                            icon: Icons.payments_outlined,
+                            compact: true,
+                          ),
                           const SizedBox(height: 10),
                           Wrap(
                             spacing: 12,

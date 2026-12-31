@@ -15,6 +15,8 @@ const sectionIds = ['inicio', 'por-que', 'recorrido', 'plataformas', 'arranque',
 
 export function App() {
   const [activeSection, setActiveSection] = useState('inicio');
+  const [computers, setComputers] = useState(1);
+  const [selectedPlanId, setSelectedPlanId] = useState('anio');
 
   useEffect(() => {
     const sections = sectionIds
@@ -45,9 +47,18 @@ export function App() {
         <Journey />
         <Screens />
         <Start />
-        <Investment />
+        <Investment
+          computers={computers}
+          onChangeComputers={setComputers}
+          onSelectPlan={(planId) => setSelectedPlanId(planId)}
+        />
         <FAQ />
-        <Contact />
+        <Contact
+          computers={computers}
+          onChangeComputers={setComputers}
+          selectedPlanId={selectedPlanId}
+          onChangePlanId={setSelectedPlanId}
+        />
       </main>
       <Footer />
     </div>

@@ -140,12 +140,28 @@ export function SalesListPage() {
     },
     {
       key: 'status',
-      header: 'Estado',
+      header: 'Pago',
       cell: (row) => {
         const badge = STATUS_BADGE[row.status] ?? { label: row.status, variant: 'neutral' as const };
         return (
           <Badge variant={badge.variant} size="sm" dot>
             {badge.label}
+          </Badge>
+        );
+      },
+    },
+    {
+      key: 'delivery_status',
+      header: 'Entrega',
+      cell: (row) => {
+        const tot = row.total_qty ?? row.items?.reduce((acc, i) => acc + i.qty, 0) ?? 0;
+        const del = row.delivered_qty ?? row.items?.reduce((acc, i) => acc + (i.delivered_qty ?? 0), 0) ?? 0;
+        const status = row.delivery_status ?? (tot > 0 && del >= tot ? 'entregado' : del > 0 ? 'parcial' : 'pendiente');
+        const variant = status === 'entregado' ? 'success' : status === 'parcial' ? 'warning' : status === 'cancelada' ? 'error' : 'neutral';
+        const label = status === 'entregado' ? `Entregado (${del}/${tot})` : status === 'parcial' ? `Parcial (${del}/${tot})` : status === 'cancelada' ? 'Cancelada' : `Pendiente (0/${tot})`;
+        return (
+          <Badge variant={variant} size="sm" dot>
+            {label}
           </Badge>
         );
       },

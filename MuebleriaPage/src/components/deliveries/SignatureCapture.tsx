@@ -33,13 +33,20 @@ export function SignatureCapture({ value, onChange }: SignatureCaptureProps) {
 
   const point = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const inside = x >= 0 && y >= 0 && x <= rect.width && y <= rect.height;
+    return {
+      x: Math.max(0, Math.min(rect.width, x)),
+      y: Math.max(0, Math.min(rect.height, y)),
+      inside,
+    };
   };
 
   const start = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drawing.current = true;
     const p = point(event);
+    if (!p.inside) return;
+    drawing.current = true;
     const ctx = event.currentTarget.getContext('2d');
     if (!ctx) return;
     ctx.beginPath();
@@ -48,9 +55,13 @@ export function SignatureCapture({ value, onChange }: SignatureCaptureProps) {
 
   const move = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (!drawing.current) return;
+    const p = point(event);
+    if (!p.inside) {
+      finish(event);
+      return;
+    }
     const ctx = event.currentTarget.getContext('2d');
     if (!ctx) return;
-    const p = point(event);
     ctx.strokeStyle = '#211a16';
     ctx.lineWidth = 2.4;
     ctx.lineCap = 'round';
@@ -86,16 +97,19 @@ export function SignatureCapture({ value, onChange }: SignatureCaptureProps) {
           Borrar
         </Button>
       </div>
-      <canvas
-        ref={canvasRef}
-        aria-labelledby="signature-canvas-label"
-        aria-label="Área para firmar la recepción"
-        onPointerDown={start}
-        onPointerMove={move}
-        onPointerUp={finish}
-        onPointerCancel={finish}
-        className="h-36 w-full touch-none rounded-lg border border-neutral-300 bg-white dark:border-neutral-600"
-      />
+      <div className="overflow-hidden rounded-lg border border-neutral-300 bg-white dark:border-neutral-600">
+        <canvas
+          ref={canvasRef}
+          aria-labelledby="signature-canvas-label"
+          aria-label="Área para firmar la recepción"
+          onPointerDown={start}
+          onPointerMove={move}
+          onPointerUp={finish}
+          onPointerLeave={finish}
+          onPointerCancel={finish}
+          className="block h-36 w-full touch-none bg-white"
+        />
+      </div>
       <p className="text-xs text-neutral-500">El cliente debe firmar dentro del recuadro para confirmar la entrega.</p>
     </div>
   );

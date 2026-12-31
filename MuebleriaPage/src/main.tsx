@@ -2,7 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, HashRouter } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { Toaster } from './components/ui';
+import { Toaster, NovaSplashScreen } from './components/ui';
 import { ThemeProvider } from './components/theme';
 import { AuthProvider } from './lib/auth';
 import { LicenseGate } from './components/license/LicenseGate';
@@ -15,9 +15,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <AuthProvider>
-          <LicenseGate slot="web">
-            {children}
-          </LicenseGate>
+          <NovaSplashScreen>
+            <LicenseGate slot="web">
+              {children}
+            </LicenseGate>
+          </NovaSplashScreen>
           <Toaster />
         </AuthProvider>
       </ThemeProvider>

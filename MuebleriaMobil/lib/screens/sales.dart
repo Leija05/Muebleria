@@ -235,6 +235,13 @@ class _SaleCard extends StatelessWidget {
               icon: sale.statusIcon,
               compact: true,
             ),
+            const SizedBox(width: 6),
+            StatusChip(
+              label: sale.deliveryLabel,
+              color: sale.deliveryColor,
+              icon: Icons.local_shipping_outlined,
+              compact: true,
+            ),
           ],
         ),
         const SizedBox(height: 8),
@@ -656,6 +663,12 @@ class _SaleDetailSheetState extends State<SaleDetailSheet> {
                     DetailRow(
                         label: 'Tipo',
                         value: sale.type == 'credito' ? 'Crédito' : 'Contado'),
+                    DetailRow(
+                        label: 'Entrega',
+                        value: sale.deliveryLabel,
+                        valueStyle: TextStyle(
+                            color: sale.deliveryColor,
+                            fontWeight: FontWeight.w700)),
                     DetailRow(label: 'Total', value: money(sale.total)),
                     DetailRow(
                         label: 'Pagado',
@@ -698,7 +711,7 @@ class _SaleDetailSheetState extends State<SaleDetailSheet> {
                                   style: const TextStyle(
                                       fontWeight: FontWeight.w700)),
                               Text(
-                                  '${i['sku'] ?? ''} · ${i['qty']} pza(s) · ${money(i['unit_price'])}',
+                                  '${i['sku'] ?? ''} · ${i['qty']} pza(s) · Entregado: ${i['delivered_qty'] ?? 0}/${i['qty']} · ${money(i['unit_price'])}',
                                   style: TextStyle(
                                       fontSize: 12,
                                       color: Theme.of(context)

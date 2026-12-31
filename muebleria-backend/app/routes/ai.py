@@ -992,14 +992,27 @@ Responde en español, de forma clara, breve y accionable (máximo 180 palabras),
 Datos actuales (JSON):
 {json.dumps(ctx, ensure_ascii=False)}
 Pregunta del usuario: {q}"""
-    from .ai_actions import _local_intent, plan_assistant_action, sign_action
+    from .ai_actions import _local_intent, guided_prompt_for, plan_assistant_action, sign_action
+
+    guided = guided_prompt_for(q)
+    if guided:
+        return {"answer": guided, "provider": "guia", "context": ctx}
 
     action_words = (
         "agrega", "agregar", "crea", "crear", "alta", "nuevo", "nueva", "registra", "registrar",
-        "modifica", "modificar", "actualiza", "actualizar", "cambia", "cambiar", "ajusta", "ajustar",
-        "crédito", "credito", "stock", "inventario", "gasto",
+        "modifica", "modificar", "actualiza", "actualizar", "edita", "editar", "cambia", "cambiar",
+        "ajusta", "ajustar", "autoriza", "autorizar", "crédito", "credito", "stock", "inventario", "gasto",
     )
     if any(w in q.lower() for w in action_words):
+        local = _local_intent(q)
+        if local:
+            local["action_token"] = sign_action(local, user)
+            return {
+                "answer": local["confirm_message"],
+                "pending_action": local,
+                "provider": "estructurado",
+                "context": ctx,
+            }
         try:
             plan = plan_assistant_action(q, ctx, user)
             if plan:
@@ -1011,15 +1024,6 @@ Pregunta del usuario: {q}"""
                 }
         except Exception as exc:
             print(f"[IA] No se pudo planificar la acción: {exc}")
-            local = _local_intent(q)
-            if local:
-                local["action_token"] = sign_action(local, user)
-                return {
-                    "answer": local["confirm_message"],
-                    "pending_action": local,
-                    "provider": "local",
-                    "context": ctx,
-                }
     try:
         res = call_ai(prompt=prompt, want_json=False)
         return {"answer": res["result"], "provider": res["provider"], "context": ctx}
@@ -1041,13 +1045,17 @@ async def ai_describe_product(
     name = b.get("name").strip()[:100] if isinstance(b.get("name"), str) else ""
     if not name:
         fail("Indica el nombre del producto")
-    prompt = f"""Eres copywriter de una mueblería premium en México.
-Producto: {name}
+    prompt = f"""Eres el asesor de ventas de la mueblería Nova Furniture en México y estás escribiendo DIRECTAMENTE A UN CLIENTE interesado para convencerlo y cerrar la venta.
+Producto a ofrecer: {name}
 Categoría: {b.get('category') or 'muebles'} | Material: {b.get('material') or 'no especificado'} | Color: {b.get('color') or 'no especificado'}
 Medidas (cm): {b.get('width_cm') or '?'} x {b.get('height_cm') or '?'} x {b.get('depth_cm') or '?'}
-Precio contado: {b.get('price_cash') or '?'} | Precio crédito: {b.get('price_credit') or '?'}
+Precio de contado: ${b.get('price_cash') or '?'} MXN | Precio a crédito: ${b.get('price_credit') or '?'} MXN
+REGLA DE VOZ Y TONO OBLIGATORIA:
+- NUNCA escribas en primera persona como si tú fueras el cliente preguntando ("hola, me interesa comprar..." está PROHIBIDO).
+- Escribe SIEMPRE como la mueblería atendiéndolo con calidez, entusiasmo y profesionalismo ("¡Hola! Qué gusto saludarte desde Nova Furniture...", "¡Mira qué increíble pieza tenemos disponible para tu hogar!").
+- El campo "whatsapp" debe venir listo para copiar y pegar al cliente, incluyendo: saludo amable, atractivo visual del mueble, medidas exactas, precio de contado y opción a crédito con abonos cómodos, disponibilidad/entrega a domicilio y una invitación abierta a resolver dudas o apartarlo hoy mismo.
 Devuelve ÚNICAMENTE un JSON válido con:
-{{"title":"nombre comercial atractivo (máx 70 caracteres)","description":"descripción de venta de 2-3 frases resaltando beneficios","whatsapp":"mensaje listo para enviar por WhatsApp con emojis discretos, medidas y precios","features":["3 a 5 características cortas"],"tips":"1 consejo de colocación o cuidado"}}
+{{"title":"nombre comercial atractivo del mueble (máx 70 caracteres)","description":"descripción comercial de venta de 2-3 frases pensada para el catálogo del vendedor","whatsapp":"mensaje persuasivo listo para enviar al cliente por WhatsApp desde la mueblería","features":["3 a 5 beneficios o características claras para el cliente"],"tips":"1 consejo práctico para recomendarle al cliente sobre cuidado o decoración"}}
 Todo en español de México, sin inventar características técnicas que no se mencionan."""
     res = call_ai(prompt=prompt, want_json=True)
     d = res["result"] if isinstance(res["result"], dict) else {}

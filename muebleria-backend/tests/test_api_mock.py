@@ -380,9 +380,16 @@ def test_full_flow_auth_tutorial_cleanup_sales_delivery_cash(monkeypatch):
             "sale_id": sale_id,
             "scheduled_date": "2026-12-28",
             "driver_id": driver_id,
+            "collect_on_delivery": True,
+            "amount_to_collect": 500,
             "items": [{"sale_item_id": sale_detail["items"][0]["id"], "qty": 1}],
         },
     ).json()
+    deliv_list = client.get("/api/deliveries", headers=driver_h).json()
+    assert deliv_list[0]["collect_on_delivery"] is True
+    assert deliv_list[0]["amount_to_collect"] == 500
+    assert deliv_list[0]["sale_balance"] == 6300
+
     png_sig = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
     st_res = client.post(
         f"/api/deliveries/{deliv['id']}/status",
@@ -390,6 +397,9 @@ def test_full_flow_auth_tutorial_cleanup_sales_delivery_cash(monkeypatch):
         json={"status": "entregada", "received_by": "Cliente Real", "signature": png_sig, "paid": True, "paid_amount": 500},
     )
     assert st_res.status_code == 200
+    sale_after_deliv = client.get(f"/api/sales/{sale_id}", headers=seller_h).json()
+    assert sale_after_deliv["delivery_status"] == "entregado"
+    assert sale_after_deliv["items"][0]["delivered_qty"] == 1
 
     pending = client.get("/api/pending-payments", headers=admin_h).json()
     assert len(pending) == 1
@@ -401,6 +411,27 @@ def test_full_flow_auth_tutorial_cleanup_sales_delivery_cash(monkeypatch):
     assert cash["expected"] == 3500
     reports = client.get("/api/reports", headers=admin_h).json()
     assert reports["margin"]["revenue"] == 9300
+
+    # Cash sale paid in full must reject collect_on_delivery
+    cash_sale = client.post(
+        "/api/sales",
+        headers=seller_h,
+        json={"customer_id": cust["id"], "type": "contado", "method": "efectivo", "items": [{"product_id": prod["id"], "qty": 1}]},
+    ).json()
+    cash_detail = client.get(f"/api/sales/{cash_sale['id']}", headers=seller_h).json()
+    bad_cod = client.post(
+        "/api/deliveries",
+        headers=seller_h,
+        json={
+            "sale_id": cash_sale["id"],
+            "scheduled_date": "2026-12-28",
+            "driver_id": driver_id,
+            "collect_on_delivery": True,
+            "amount_to_collect": 100,
+            "items": [{"sale_item_id": cash_detail["items"][0]["id"], "qty": 1}],
+        },
+    )
+    assert bad_cod.status_code == 400
 
     # 6. Seed demo endpoint test
     seed_res = client.post("/api/settings/seed-demo", headers=admin_h)
@@ -462,6 +493,29 @@ def test_full_flow_auth_tutorial_cleanup_sales_delivery_cash(monkeypatch):
     assert called_cfgs[0]["provider"] == "cohere"
     assert called_cfgs[0]["model"] == "command-a-03-2025"
     assert called_cfgs[0]["apiKey"] == "cohere-test-9999"
+
+    # 9. AI Assistant guided format + full customer registration with address/credit/emergency contact
+    guide_res = client.post("/api/ai/assistant", headers=admin_h, json={"question": "Agregar cliente"}).json()
+    assert "Nombre:" in guide_res["answer"] and "Teléfono:" in guide_res["answer"]
+
+    struct_res = client.post(
+        "/api/ai/assistant",
+        headers=admin_h,
+        json={
+            "question": "Agregar cliente\nNombre: Luis Torres\nTeléfono: 8675551234\nDirección: Hidalgo #50\nColonia: Centro\nCiudad: Nuevo Laredo\nContacto respaldo: María Torres (8671110000, Madre)\nCrédito: 9000"
+        },
+    ).json()
+    pending_act = struct_res["pending_action"]
+    assert pending_act["payload"]["address"] == "Hidalgo #50"
+    assert pending_act["payload"]["neighborhood"] == "Centro"
+    assert pending_act["payload"]["emergency_contact_name"] == "María Torres"
+    conf_res = client.post(
+        "/api/ai/assistant/confirm",
+        headers=admin_h,
+        json={"confirmed": True, "action_token": pending_act["action_token"]},
+    )
+    assert conf_res.status_code == 200
+    assert conf_res.json()["result"]["emergency_contact_phone"] == "8671110000"
 
 
 PHOTO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="

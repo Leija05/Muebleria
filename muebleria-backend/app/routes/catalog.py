@@ -118,7 +118,25 @@ def _customer_fields(b: dict[str, Any]) -> dict[str, Any]:
         "neighborhood": opt(b.get("neighborhood")),
         "city": opt(b.get("city")),
         "references_text": opt(b.get("references_text")),
+        "curp": opt(b.get("curp")),
+        "ine_folio": opt(b.get("ine_folio")),
+        "birth_date": opt(b.get("birth_date")),
+        "marital_status": opt(b.get("marital_status")),
+        "occupation": opt(b.get("occupation")),
+        "workplace": opt(b.get("workplace")),
+        "work_phone": opt(b.get("work_phone")),
+        "housing_type": opt(b.get("housing_type")),
+        "years_at_address": opt(b.get("years_at_address")),
+        "emergency_contact_name": opt(b.get("emergency_contact_name")),
+        "emergency_contact_phone": opt(b.get("emergency_contact_phone")),
+        "emergency_contact_relation": opt(b.get("emergency_contact_relation")),
+        "credit_officer_name": opt(b.get("credit_officer_name")),
+        "credit_notes": opt(b.get("credit_notes")),
     }
+    if b.get("monthly_income") not in (None, ""):
+        fields["monthly_income"] = num(b.get("monthly_income"), "ingreso mensual", min_val=0)
+    else:
+        fields["monthly_income"] = None
     if lat_raw not in (None, ""):
         fields["lat"] = num(lat_raw, "latitud", min_val=-90)
     if lng_raw not in (None, ""):
@@ -139,6 +157,7 @@ async def create_customer(request: Request, user: dict[str, Any] = Depends(requi
         "id_checked": bool(training),
         "credit_approved": bool(training),
         "credit_limit": 500000 if training else 0,
+        "created_by_name": user["name"],
         "created_at": datetime.now(timezone.utc),
     }
     if training:
@@ -163,17 +182,41 @@ async def update_customer_credit(
     user: dict[str, Any] = Depends(require_roles()),
 ):
     b = await request.json()
-    if b.get("credit_approved") and not b.get("id_checked"):
+    approved = bool(b.get("credit_approved"))
+    if approved and not b.get("id_checked"):
         fail("Revisa la identificación antes de aprobar crédito")
-    _update(
-        "customers",
-        customer_id,
-        {
-            "id_checked": bool(b.get("id_checked")),
-            "credit_approved": bool(b.get("credit_approved")),
-            "credit_limit": num(b.get("credit_limit", 0), "límite"),
-        },
-    )
+    update_fields: dict[str, Any] = {
+        "id_checked": bool(b.get("id_checked")),
+        "credit_approved": approved,
+        "credit_limit": num(b.get("credit_limit", 0), "límite"),
+        "credit_officer_name": opt(b.get("credit_officer_name")) or user["name"],
+    }
+    if approved:
+        update_fields["credit_approved_at"] = datetime.now(timezone.utc)
+    for key in (
+        "curp",
+        "ine_folio",
+        "birth_date",
+        "marital_status",
+        "occupation",
+        "workplace",
+        "work_phone",
+        "housing_type",
+        "years_at_address",
+        "emergency_contact_name",
+        "emergency_contact_phone",
+        "emergency_contact_relation",
+        "credit_notes",
+    ):
+        if key in b:
+            update_fields[key] = opt(b.get(key))
+    if "monthly_income" in b:
+        update_fields["monthly_income"] = (
+            num(b.get("monthly_income"), "ingreso mensual", min_val=0)
+            if b.get("monthly_income") not in (None, "")
+            else None
+        )
+    _update("customers", customer_id, update_fields)
     return {"ok": True}
 
 

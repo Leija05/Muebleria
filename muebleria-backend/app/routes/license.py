@@ -8,6 +8,7 @@ from fastapi import APIRouter, Request
 from ..db import col, find, insert, tx
 from ..licenses import (
     CONTACT,
+    EXTRA_COMPUTER_PRICE,
     LICENSE_PLANS,
     SLOTS,
     WARNING_DAYS,
@@ -61,13 +62,19 @@ def _status_for(device_code: str, slot: str) -> dict[str, Any]:
         "token_id": activation.get("token_id"),
         "uses": len(lic_out.get("used_slots", [])) if lic_out else None,
         "max_uses": lic_out.get("max_uses") if lic_out else None,
+        "computers_count": int(lic_out.get("computers_count") or activation.get("computers_count") or 1) if lic_out else 1,
         "customer": lic_out.get("customer") if lic_out else None,
     }
 
 
 @router.get("/license/plans")
 def get_license_plans():
-    return {"plans": list(LICENSE_PLANS.values()), "contact": CONTACT, "warning_days": WARNING_DAYS}
+    return {
+        "plans": list(LICENSE_PLANS.values()),
+        "extra_computer_price": EXTRA_COMPUTER_PRICE,
+        "contact": CONTACT,
+        "warning_days": WARNING_DAYS,
+    }
 
 
 @router.get("/license/device")
@@ -77,6 +84,7 @@ def get_device_code(slot: str = "web"):
         **identity,
         **_status_for(identity["device_code"], slot if slot in SLOTS else "web"),
         "plans": list(LICENSE_PLANS.values()),
+        "extra_computer_price": EXTRA_COMPUTER_PRICE,
         "contact": CONTACT,
     }
 
@@ -140,7 +148,14 @@ async def activate_license(request: Request):
         if already:
             col("license_activations").update_one(
                 {"_id": already["_id"]},
-                {"$set": {"active": True, "last_seen_at": now, "expires_at": expires_at}},
+                {
+                    "$set": {
+                        "active": True,
+                        "last_seen_at": now,
+                        "expires_at": expires_at,
+                        "computers_count": int(payload.get("computers_count") or 1),
+                    }
+                },
                 session=session,
             )
         else:
@@ -150,6 +165,7 @@ async def activate_license(request: Request):
                     "token_id": int(payload["token_id"]),
                     "license_id": payload.get("license_id"),
                     "plan_id": payload.get("plan_id"),
+                    "computers_count": int(payload.get("computers_count") or 1),
                     "device_code": device_code,
                     "device_label": identity.get("device_label"),
                     "slot": slot,

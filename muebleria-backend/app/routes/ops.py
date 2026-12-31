@@ -79,7 +79,13 @@ def list_deliveries(date: str | None = None, user: dict[str, Any] = Depends(requ
 
     rows = find("deliveries", flt, sort=[("scheduled_date", 1), ("route", 1), ("stop_order", 1)])
     branch = branch_location()
-    sales = lookup("sales", [d.get("sale_id") for d in rows])
+    sale_ids = [d.get("sale_id") for d in rows if d.get("sale_id") is not None]
+    sales = lookup("sales", sale_ids)
+    payments = find("payments", {"sale_id": {"$in": sale_ids}, "voided": False}) if sale_ids else []
+    paid_by_sale: dict[int, int] = {}
+    for p in payments:
+        sid = int(p["sale_id"])
+        paid_by_sale[sid] = paid_by_sale.get(sid, 0) + cents(p.get("amount", 0))
     customers = lookup("customers", [s.get("customer_id") for s in sales.values()])
     users = lookup("users", [d.get("driver_id") for d in rows])
 
@@ -89,6 +95,14 @@ def list_deliveries(date: str | None = None, user: dict[str, Any] = Depends(requ
         items = raw.get("items") or []
         d = {k: v for k, v in raw.items() if k not in ("signature", "items")}
         sale = sales.get(d.get("sale_id"), {})
+        sale_id_int = int(sale.get("id") or d.get("sale_id") or 0)
+        sale_total_c = cents(sale.get("total", 0))
+        sale_paid_c = paid_by_sale.get(sale_id_int, 0)
+        sale_refunded_c = cents(sale.get("refunded", 0))
+        sale_balance_c = 0 if sale.get("status") == "cancelada" else max(0, sale_total_c - sale_paid_c + sale_refunded_c)
+        sale_balance = money(sale_balance_c)
+        raw_collect = bool(raw.get("collect_on_delivery")) and sale_balance_c > 0 and sale.get("status") == "activa"
+        expected_collect_c = min(cents(raw.get("amount_to_collect", 0)), sale_balance_c) if raw_collect else 0
         c = customers.get(sale.get("customer_id"), {})
         coords = parse_coords({"lat": d.get("lat"), "lng": d.get("lng")}) or parse_coords(
             {"lat": c.get("lat"), "lng": c.get("lng")}
@@ -109,6 +123,13 @@ def list_deliveries(date: str | None = None, user: dict[str, Any] = Depends(requ
                 "lng": coords["lng"] if coords else None,
                 "branch": branch,
                 "detail": ", ".join(f"{i['qty']} x {i['name']}" for i in items),
+                "sale_type": sale.get("type"),
+                "sale_status": sale.get("status"),
+                "sale_total": sale.get("total", 0),
+                "sale_paid": money(sale_paid_c),
+                "sale_balance": sale_balance,
+                "collect_on_delivery": raw_collect,
+                "amount_to_collect": money(expected_collect_c),
             }
         )
     return result
@@ -212,6 +233,24 @@ async def create_delivery(request: Request, user: dict[str, Any] = Depends(requi
                 }
             )
 
+        payments = find("payments", {"sale_id": sale["id"], "voided": False}, session=session)
+        paid_c = total(payments, "amount")
+        refunded_c = cents(sale.get("refunded", 0))
+        balance_c = max(0, cents(sale["total"]) - cents(paid_c) + refunded_c)
+        collect_on_delivery = bool(b.get("collect_on_delivery")) and balance_c > 0 and sale.get("status") == "activa"
+        raw_amount = b.get("amount_to_collect")
+        if collect_on_delivery:
+            if raw_amount not in (None, ""):
+                collect_c = cents(num(raw_amount, "monto a cobrar al entregar", min_val=0.01))
+                if collect_c > balance_c:
+                    fail(f"El cobro al entregar no puede superar el saldo pendiente ({money(balance_c)})")
+            else:
+                collect_c = balance_c
+        else:
+            if b.get("collect_on_delivery") and balance_c <= 0:
+                fail("Esta venta ya fue pagada en sucursal; no corresponde cobrar al entregar")
+            collect_c = 0
+
         coords = parse_coords({"lat": b.get("lat"), "lng": b.get("lng")})
         doc: dict[str, Any] = {
             "sale_id": sale["id"],
@@ -222,6 +261,8 @@ async def create_delivery(request: Request, user: dict[str, Any] = Depends(requi
             "stop_order": int(num(b.get("stop_order", 1), "parada")),
             "notes": opt(b.get("notes")),
             "status": "programada",
+            "collect_on_delivery": collect_on_delivery,
+            "amount_to_collect": money(collect_c),
             "paid_reported": False,
             "payment_id": None,
             "dismiss_reason": None,
@@ -352,15 +393,29 @@ async def update_delivery_status(
             set_fields["checklist_confirmed"] = bool(checklist.get("confirmed") and checklist.get("all_ok"))
             if gps and not set_fields.get("gps_address"):
                 set_fields["gps_address"] = reverse_geocode(gps)
+            payments = find("payments", {"sale_id": d["sale_id"], "voided": False}, session=session) if sale else []
+            paid_c = total(payments, "amount")
+            refunded_c = cents(sale.get("refunded", 0)) if sale else 0
+            sale_balance_c = max(0, cents(sale.get("total", 0)) - cents(paid_c) + refunded_c) if sale else 0
+
             paid_flag = b.get("paid") is True
+            if paid_flag and sale_balance_c <= 0:
+                fail("Esta venta ya fue liquidada en sucursal; no debes registrar cobro en la entrega.")
+            if paid_flag:
+                raw_paid = b.get("paid_amount")
+                if raw_paid in (None, ""):
+                    raw_paid = d.get("amount_to_collect") or money(sale_balance_c)
+                amt_val = num(raw_paid, "monto cobrado", min_val=0.01)
+                if cents(amt_val) > sale_balance_c:
+                    fail(f"El monto cobrado en entrega supera el saldo pendiente ({money(sale_balance_c)})")
+                set_fields["reported_amount"] = amt_val
+                set_fields["reported_method"] = method(b.get("paid_method") or "efectivo")
+            else:
+                set_fields["reported_amount"] = None
+                set_fields["reported_method"] = None
             set_fields["paid_reported"] = paid_flag
-            set_fields["reported_method"] = method(b.get("paid_method") or "efectivo") if paid_flag else None
-            set_fields["reported_amount"] = (
-                num(b.get("paid_amount"), "monto", min_val=0.01)
-                if paid_flag and b.get("paid_amount")
-                else None
-            )
             meta = {"tutorial_session_id": sale["tutorial_session_id"]} if sale and sale.get("tutorial_session_id") else {}
+            sale_items_copy = [dict(si) for si in (sale.get("items") or [])] if sale else []
             for x in d.get("items", []):
                 move_stock(
                     x["product_id"],
@@ -372,9 +427,18 @@ async def update_delivery_status(
                     {},
                     meta,
                 )
+                target_item_id = int(x["sale_item_id"])
+                qty_int = int(x["qty"])
+                for si in sale_items_copy:
+                    if int(si.get("id") or 0) == target_item_id:
+                        si["delivered_qty"] = min(int(si.get("qty") or 0), int(si.get("delivered_qty") or 0) + qty_int)
+            if sale_items_copy:
+                tot_q = sum(int(si.get("qty") or 0) for si in sale_items_copy)
+                del_q = sum(int(si.get("delivered_qty") or 0) for si in sale_items_copy)
+                del_status = "entregado" if tot_q > 0 and del_q >= tot_q else ("parcial" if del_q > 0 else "pendiente")
                 col("sales").update_one(
-                    {"_id": d["sale_id"], "items.id": x["sale_item_id"]},
-                    {"$inc": {"items.$.delivered_qty": int(x["qty"])}},
+                    {"_id": d["sale_id"]},
+                    {"$set": {"items": sale_items_copy, "delivery_status": del_status}},
                     session=session,
                 )
 
