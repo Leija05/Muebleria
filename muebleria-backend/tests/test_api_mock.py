@@ -233,14 +233,17 @@ class _FakeCollection:
         self._rows[:] = [d for d in self._rows if not _match_filter(d, flt)]
         return before - len(self._rows)
 
-    def aggregate(self, pipeline: list[dict[str, Any]]):
-        # Only used for reserved qty on /products
-        rows = [d for d in self._rows if d.get("status") != "cancelada"]
+    def aggregate(self, pipeline: list[dict[str, Any]], **_kwargs):
+        # Supports $match stage + reserved qty on /products
+        match_flt = {"status": {"$ne": "cancelada"}}
+        if pipeline and "$match" in pipeline[0]:
+            match_flt = pipeline[0]["$match"]
+        rows = [d for d in self._rows if _match_filter(d, match_flt)]
         sums: dict[Any, int] = {}
         for s in rows:
             for it in s.get("items", []):
                 pid = it.get("product_id")
-                sums[pid] = sums.get(pid, 0) + int(it.get("qty", 0)) - int(it.get("delivered_qty", 0))
+                sums[pid] = sums.get(pid, 0) + int(it.get("qty") or 0) - int(it.get("delivered_qty") or 0)
         return [{"_id": k, "n": v} for k, v in sums.items()]
 
 
@@ -955,7 +958,7 @@ def test_rutas_optimizadas_vueltas_y_checklist_de_piezas(monkeypatch):
     assert client.post("/api/deliveries/assign-trip", headers=admin_h, json={"delivery_ids": [did], "trip_no": 2}).status_code == 200
     routes = client.get("/api/delivery-routes", headers=admin_h, params={"date": "2026-12-30", "ready_only": "true", "max_stops": 2}).json()
     assert routes["total_stops"] == 1
-    assert routes["trips"][0]["trip_no"] == 1
+    assert routes["trips"][0]["trip_no"] == 2
     stop = routes["trips"][0]["stops"][0]
     assert stop["id"] == did and stop["priority"] == 1 and stop["distance_from_branch_km"] >= 0
     assert stop["travel_min"] > 0 and stop["ready"] is True and stop["checklist_ok"] is True
@@ -1533,6 +1536,180 @@ def test_phase2_partial_puts_settings_discounts_rbac_and_roles(monkeypatch):
     # 7) /license/device no expone customer sin autenticar
     dev_unauth = client.get("/api/license/device", params={"device_code": "NF-TEST-0000-0000-0001"}).json()
     assert dev_unauth.get("customer") is None
+
+
+def test_phase3_backend_medium_fixes(monkeypatch):
+    store = _install_fake_db(monkeypatch)
+    client = _make_client()
+    admin_token = client.post("/api/login", json={"username": "admin", "password": "secreto123"}).json()["token"]
+    admin_h = {"Authorization": f"Bearer {admin_token}"}
+
+    # Decimal rounding precision in cents()
+    from app.util import cents
+    assert cents(1.005) == 101
+    assert cents(19.995) == 2000
+    assert cents("10.075") == 1008
+
+    # Create users for ownership/RBAC checks
+    assert client.post("/api/users", headers=admin_h, json={"username": "rep_a", "name": "Repartidor A", "password": "Password1!", "role": "repartidor"}).status_code == 200
+    assert client.post("/api/users", headers=admin_h, json={"username": "rep_b", "name": "Repartidor B", "password": "Password1!", "role": "repartidor"}).status_code == 200
+    assert client.post("/api/users", headers=admin_h, json={"username": "cob_p3", "name": "Cobrador P3", "password": "Password1!", "role": "cobrador"}).status_code == 200
+
+    rep_a_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'rep_a', 'password': 'Password1!'}).json()['token']}"}
+    rep_b_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'rep_b', 'password': 'Password1!'}).json()['token']}"}
+    cob_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'cob_p3', 'password': 'Password1!'}).json()['token']}"}
+
+    # Unificar criterio de stock bajo (available <= min_stock cuando min_stock > 0)
+    prod = client.post(
+        "/api/products",
+        headers=admin_h,
+        json={"sku": "LOW-3", "name": "Mueble Stock Unificado", "cost": 1000, "price_cash": 2000, "price_credit": 2400, "min_stock": 1},
+    ).json()
+    client.post(f"/api/products/{prod['id']}/adjust", headers=admin_h, json={"qty": 2, "reason": "Carga inicial"})
+    cust = client.post("/api/customers", headers=admin_h, json={"name": "Ana", "phone": "8671110000"}).json()
+
+    # Venta de 1 unidad pendiente de entrega -> stock=2, reserved=1, available=1 == min_stock(1) -> stock bajo
+    s1 = client.post(
+        "/api/sales",
+        headers=admin_h,
+        json={"customer_id": cust["id"], "type": "contado", "items": [{"product_id": prod["id"], "qty": 1}]},
+    ).json()
+    assert client.get("/api/alerts", headers=admin_h).json()["low_stock_count"] == 1
+    assert len(client.get("/api/dashboard", headers=admin_h).json()["low_stock"]) == 1
+    assert len(client.post("/api/ai/assistant", headers=admin_h, json={"question": "resumen"}).json()["context"]["stock_bajo"]) == 1
+
+    # Venta contado de 2 piezas de $1,000 (total 2000): devolver 1 con reembolso > valor devuelto (1200 > 1000) falla
+    p2 = client.post(
+        "/api/products",
+        headers=admin_h,
+        json={"sku": "RET-C3", "name": "Silla Contado", "cost": 500, "price_cash": 1000, "price_credit": 1200, "min_stock": 0},
+    ).json()
+    client.post(f"/api/products/{p2['id']}/adjust", headers=admin_h, json={"qty": 5, "reason": "Stock"})
+    s_cont = client.post(
+        "/api/sales",
+        headers=admin_h,
+        json={"customer_id": cust["id"], "type": "contado", "items": [{"product_id": p2["id"], "qty": 2}]},
+    ).json()
+    s1_detail = client.get(f"/api/sales/{s1['id']}", headers=admin_h).json()
+    s_cont_detail = client.get(f"/api/sales/{s_cont['id']}", headers=admin_h).json()
+    rep_b_id = next(u["_id"] for u in store["users"] if u["username"] == "rep_b")
+    deliv = client.post(
+        "/api/deliveries",
+        headers=admin_h,
+        json={
+            "sale_id": s_cont["id"],
+            "scheduled_date": today(),
+            "driver_id": rep_b_id,
+            "lat": 27.5,
+            "lng": -99.5,
+            "items": [{"sale_item_id": s_cont_detail["items"][0]["id"], "qty": 2}],
+        },
+    ).json()
+    did = deliv["id"]
+
+    # Repartidor A NO puede operar ready/checklist/assign-trip sobre entrega de Repartidor B
+    assert client.post(f"/api/deliveries/{did}/ready", headers=rep_a_h, json={"ready": True}).status_code == 403
+    assert client.get(f"/api/deliveries/{did}/checklist", headers=rep_a_h).status_code == 403
+    assert client.post(
+        f"/api/deliveries/{did}/checklist",
+        headers=rep_a_h,
+        json={"items": [], "confirmed": False},
+    ).status_code == 403
+    assert client.post("/api/deliveries/assign-trip", headers=rep_a_h, json={"delivery_ids": [did], "trip_no": 2}).status_code == 403
+
+    # Repartidor B sí confirma checklist y asigna trip_no=2 -> /delivery-routes respeta trip_no=2
+    chk = client.get(f"/api/deliveries/{did}/checklist", headers=rep_b_h).json()
+    assert client.post(
+        f"/api/deliveries/{did}/checklist",
+        headers=rep_b_h,
+        json={"items": [{"key": i["key"], "qty_checked": i["qty_expected"]} for i in chk["items"]], "confirmed": True},
+    ).status_code == 200
+    assert client.post("/api/deliveries/assign-trip", headers=rep_b_h, json={"delivery_ids": [did], "trip_no": 2}).status_code == 200
+    routes = client.get("/api/delivery-routes", headers=admin_h, params={"date": today()}).json()
+    assert routes["trips"][0]["trip_no"] == 2
+
+    # Entregar con pago reportado y verificar que cobrador puede descartarlo (200)
+    png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+    assert client.post(f"/api/deliveries/{did}/status", headers=rep_b_h, json={"status": "en_ruta"}).status_code == 200
+    assert client.post(
+        f"/api/deliveries/{did}/status",
+        headers=rep_b_h,
+        json={"status": "entregada", "received_by": "Ana", "signature": png, "paid": False},
+    ).status_code == 200
+
+    # Devolución en contado con reembolso > valor devuelto (1200 > 1000) debe rechazarse
+    bad_ret = client.post(
+        f"/api/sales/{s_cont['id']}/return",
+        headers=admin_h,
+        json={"sale_item_id": s_cont_detail["items"][0]["id"], "qty": 1, "condition": "vendible", "reason": "Defecto", "proof_photo": png, "refund": 1200},
+    )
+    assert bad_ret.status_code == 400
+
+    # Asistente IA: Buscar vs Nombre al modificar cliente permite renombrar sin perder objetivo
+    ask = client.post("/api/ai/assistant", headers=admin_h, json={"question": "Modificar cliente\nBuscar: Ana\nNombre: Ana Maria"})
+    assert ask.status_code == 200
+    pending = ask.json().get("pending_action")
+    assert pending and pending["payload"].get("search_name") == "Ana" and pending["payload"].get("name") == "Ana Maria"
+    exec_res = client.post(
+        "/api/ai/assistant/confirm",
+        headers=admin_h,
+        json={"action_token": pending["action_token"], "confirmed": True},
+    )
+    assert exec_res.status_code == 200
+    assert any(c.get("name") == "Ana Maria" for c in store["customers"])
+
+    # Cambio de contraseña revoca JWT anterior inmediatamente (token_version)
+    assert client.put("/api/auth/password", headers=rep_b_h, json={"current_password": "Password1!", "new_password": "Password2!"}).status_code == 200
+    assert client.get("/api/products", headers=rep_b_h).status_code == 401
+    new_rep_b_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'rep_b', 'password': 'Password2!'}).json()['token']}"}
+    assert client.get("/api/products", headers=new_rep_b_h).status_code == 200
+
+    # Desactivar cobrador o usuario + dismiss pending payment por cobrador
+    deliv2 = client.post(
+        "/api/deliveries",
+        headers=admin_h,
+        json={"sale_id": s1["id"], "scheduled_date": today(), "driver_id": rep_b_id, "items": [{"sale_item_id": s1_detail["items"][0]["id"], "qty": 1}]},
+    ).json()
+    chk2 = client.get(f"/api/deliveries/{deliv2['id']}/checklist", headers=rep_b_h if False else new_rep_b_h).json()
+    client.post(f"/api/deliveries/{deliv2['id']}/checklist", headers=new_rep_b_h, json={"items": [{"key": i["key"], "qty_checked": i["qty_expected"]} for i in chk2["items"]], "confirmed": True})
+    client.post(f"/api/deliveries/{deliv2['id']}/status", headers=new_rep_b_h, json={"status": "en_ruta"})
+    # Simular pago pendiente directo en entrega para probar dismiss de cobrador
+    store["deliveries"][-1]["status"] = "entregada"
+    store["deliveries"][-1]["paid_reported"] = True
+    store["deliveries"][-1]["reported_amount"] = 100
+    assert client.post(f"/api/pending-payments/{deliv2['id']}/dismiss", headers=cob_h, json={"reason": "No procedió"}).status_code == 200
+
+    # legacy ai_api_key solo se asocia a gemini, no a groq
+    from app.routes.ai import _provider_candidates
+    store["settings"] = [{"_id": 1, "ai_provider": "groq", "ai_api_key": "AIza-legacy-gemini-only", "ai_keys": {}}]
+    cands = _provider_candidates(False, only_provider="groq")
+    assert all(c["apiKey"] != "AIza-legacy-gemini-only" for c in cands)
+
+    # Generador de licencias: mobile-only no cobra PCs extra, redacta errores Mongo y conserva slots al renovar
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "generador-licencias"))
+    import generate_token
+
+    mob_only = generate_token.build_token(
+        "NF-1111-2222-3333-4444",
+        "mes",
+        allowed_slots=["mobile"],
+        computers_count=4,
+        mobile_uses=2,
+        include_implementation=False,
+        save=False,
+    )
+    assert mob_only["extra_computers_cost"] == 0
+    assert mob_only["web_max_uses"] == 0 and mob_only["mobile_max_uses"] == 2
+    assert generate_token.verify_token(mob_only["token"])["valid"] is True
+
+    monkeypatch.setenv("MONGO_URL", "mongodb://invalid-secret-uri:27017")
+    monkeypatch.setattr(generate_token, "_mongo_client_and_db", lambda: (_ for _ in ()).throw(RuntimeError("mongodb://user:pass@secret-host")))
+    hstat = generate_token.health_status()
+    assert hstat["mongo_connected"] is False and "secret-host" not in str(hstat.get("mongo_error") or "")
+
+
 
 
 

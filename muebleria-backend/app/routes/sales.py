@@ -87,9 +87,16 @@ def due_date(start: str, frequency: str, n: int) -> str:
 def _price_items(raw_items: Any, session: ClientSession | None = None) -> list[dict[str, Any]]:
     if not isinstance(raw_items, list) or not raw_items:
         fail("Agrega al menos un producto")
+    if any(not isinstance(item, dict) for item in raw_items):
+        fail("Producto no válido")
+    products = lookup("products", [item.get("product_id") for item in raw_items], session=session)
     result = []
     for item in raw_items:
-        p = by_id("products", item.get("product_id"), session=session)
+        try:
+            pid = int(item.get("product_id"))
+        except (TypeError, ValueError):
+            pid = 0
+        p = products.get(pid)
         if not p or not p.get("active"):
             fail("Producto no encontrado")
         result.append(
@@ -742,6 +749,8 @@ async def return_items(
         new_refunded_c = refunded_before + refund_c
         old_balance_c = max(0, old_total_c - cents(paid_c) + refunded_before)
         new_balance_c = max(0, new_total_c - cents(paid_c) + new_refunded_c)
+        if sale.get("type") == "contado" and new_balance_c > old_balance_c:
+            fail("El reembolso no puede exceder el valor devuelto ni dejar deuda en una venta de contado")
 
         col("sales").update_one(
             {"_id": sale_id, "items.id": sale_item_id},

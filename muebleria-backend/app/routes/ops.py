@@ -27,7 +27,7 @@ from ..util import (
     total,
     valid_date,
 )
-from .catalog import move_stock
+from .catalog import is_low_stock, move_stock, reserved_by_product
 from .geo import parse_coords, reverse_geocode
 from .sales import add_payment, summarize
 from .settings import branch_location
@@ -78,7 +78,7 @@ def list_deliveries(date: str | None = None, user: dict[str, Any] = Depends(requ
     if user["role"] == "repartidor":
         flt["driver_id"] = user["id"]
 
-    rows = find("deliveries", flt, sort=[("scheduled_date", 1), ("route", 1), ("stop_order", 1)])
+    rows = find("deliveries", flt, sort=[("scheduled_date", 1), ("route", 1), ("stop_order", 1)], limit=500)
     branch = branch_location()
     sale_ids = [d.get("sale_id") for d in rows if d.get("sale_id") is not None]
     sales = lookup("sales", sale_ids)
@@ -512,7 +512,7 @@ async def update_delivery_status(
 # ---------- Pagos reportados ----------
 @router.get("/pending-payments")
 def list_pending_payments(user: dict[str, Any] = Depends(require_roles("cobrador"))):
-    rows = find("deliveries", PENDING, sort=[("delivered_at", 1)])
+    rows = find("deliveries", PENDING, sort=[("delivered_at", 1)], limit=200)
     sales = lookup("sales", [d.get("sale_id") for d in rows])
     customers = lookup("customers", [s.get("customer_id") for s in sales.values()])
     users = lookup("users", [d.get("driver_id") for d in rows])
@@ -607,19 +607,14 @@ async def capture_pending_payment(
         )
         return {**payment, "reconciled": False}
 
-    res = tx(_run)
-    if res.get("ok") and status == "entregada" and gps and not opt(b.get("gps_address")):
-        addr = reverse_geocode(gps)
-        if addr:
-            col("deliveries").update_one({"_id": int(delivery_id)}, {"$set": {"gps_address": addr}})
-    return res
+    return tx(_run)
 
 
 @router.post("/pending-payments/{delivery_id}/dismiss")
 async def dismiss_pending_payment(
     delivery_id: int,
     request: Request,
-    user: dict[str, Any] = Depends(require_roles()),
+    user: dict[str, Any] = Depends(require_roles("cobrador")),
 ):
     b = await request.json()
     reason = text(b.get("reason"), "motivo")
@@ -862,18 +857,13 @@ async def close_cash(request: Request, user: dict[str, Any] = Depends(require_ro
             "closed_by_name": user["name"],
         }
 
-    res = tx(_run)
-    if res.get("ok") and status == "entregada" and gps and not opt(b.get("gps_address")):
-        addr = reverse_geocode(gps)
-        if addr:
-            col("deliveries").update_one({"_id": int(delivery_id)}, {"$set": {"gps_address": addr}})
-    return res
+    return tx(_run)
 
 
 # ---------- Garantías ----------
 @router.get("/warranties")
 def list_warranties(user: dict[str, Any] = Depends(require_roles("vendedor", "bodega"))):
-    rows = find("warranties", {}, sort=[("_id", -1)])
+    rows = find("warranties", {}, sort=[("_id", -1)], limit=300)
     sales = lookup("sales", [w.get("folio") for w in rows])
     customers = lookup("customers", [s.get("customer_id") for s in sales.values()])
     return [
@@ -947,6 +937,7 @@ def get_dashboard(user: dict[str, Any] = Depends(require_roles())):
     month = find("sales", {"day": {"$gte": f"{day_str[:7]}-01"}, "status": {"$ne": "cancelada"}, "tutorial_session_id": {"$exists": False}})
     active = _active_sales()
     products = find("products", {"tutorial_session_id": {"$exists": False}}, sort=[("name", 1)])
+    reserved = reserved_by_product()
     purchases = find("purchases", {"status": {"$ne": "cancelada"}, "tutorial_session_id": {"$exists": False}})
     users = lookup("users", [s.get("seller_id") for s in month])
 
@@ -974,7 +965,7 @@ def get_dashboard(user: dict[str, Any] = Depends(require_roles())):
         "payable": payable,
         "net_flow_cpp_cps": money(cents(receivable) - cents(payable)),
         "inventory_value": money(sum(cents(p.get("cost", 0)) * int(p.get("stock", 0)) for p in products)),
-        "low_stock": [p for p in products if p.get("active") and int(p.get("stock", 0)) < int(p.get("min_stock", 0))],
+        "low_stock": [p for p in products if is_low_stock(p, reserved.get(p["id"], 0))],
         "by_seller": by_seller,
     }
 
@@ -983,11 +974,12 @@ def get_dashboard(user: dict[str, Any] = Depends(require_roles())):
 def get_alerts(user: dict[str, Any] = Depends(get_current_user)):
     role = user["role"]
     is_admin = role == "admin"
-    low_stock = (
-        col("products").count_documents({"active": True, "$expr": {"$lt": ["$stock", "$min_stock"]}})
-        if (is_admin or role in ("bodega", "vendedor"))
-        else 0
-    )
+    if is_admin or role in ("bodega", "vendedor"):
+        active_products = find("products", {"active": True, "tutorial_session_id": {"$exists": False}})
+        reserved = reserved_by_product()
+        low_stock = sum(1 for p in active_products if is_low_stock(p, reserved.get(p["id"], 0)))
+    else:
+        low_stock = 0
     pending_payments = (
         col("deliveries").count_documents(PENDING)
         if (is_admin or role == "cobrador")

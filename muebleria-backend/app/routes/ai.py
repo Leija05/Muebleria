@@ -95,7 +95,7 @@ def _provider_candidates(needs_vision: bool, only_provider: str | None = None) -
         candidates.append({"provider": key, "apiKey": clean, "model": model, "label": d["label"]})
 
     if only_provider and only_provider in PROVIDER_DEFAULTS:
-        db_val = str(db_keys.get(only_provider) or (legacy_key if (only_provider == (custom_provider or "gemini")) else "")).strip()
+        db_val = str(db_keys.get(only_provider) or (legacy_key if only_provider == "gemini" else "")).strip()
         if db_val:
             try_add(only_provider, db_val)
         env_key = PROVIDER_DEFAULTS[only_provider]["envKey"]
@@ -112,7 +112,7 @@ def _provider_candidates(needs_vision: bool, only_provider: str | None = None) -
         if isinstance(db_keys.get(key), str) and db_keys[key].strip():
             try_add(key, db_keys[key])
     if legacy_key:
-        try_add(custom_provider or "gemini", legacy_key)
+        try_add("gemini", legacy_key)
     for key in order:
         env_key = PROVIDER_DEFAULTS[key]["envKey"]
         val = os.getenv(env_key) or (os.getenv("GEMINI_API_KEY") if key == "gemini" else None)
@@ -1055,17 +1055,26 @@ async def analyze_photo(
 
 
 def _business_context(user: dict[str, Any] | None = None) -> dict[str, Any]:
+    from .catalog import is_low_stock, reserved_by_product
+
     day_str = today()
     role = (user or {}).get("role") or ""
     products = find("products", {"active": True, "tutorial_session_id": {"$exists": False}}, limit=200)
     deliveries = find("deliveries", {"tutorial_session_id": {"$exists": False}}, sort=[("scheduled_date", -1)], limit=100)
-    low_stock = [p for p in products if int(p.get("stock") or 0) < int(p.get("min_stock") or 0)]
+    reserved = reserved_by_product()
+    low_stock = [p for p in products if is_low_stock(p, reserved.get(p["id"], 0))]
     open_deliveries = [d for d in deliveries if d.get("status") in ("programada", "en_ruta", "fallida")]
     ctx: dict[str, Any] = {
         "day": day_str,
         "productos": len(products),
         "stock_bajo": [
-            {"sku": p["sku"], "name": p["name"], "stock": p.get("stock", 0), "minimo": p.get("min_stock", 0)}
+            {
+                "sku": p["sku"],
+                "name": p["name"],
+                "stock": p.get("stock", 0),
+                "available": int(p.get("stock") or 0) - reserved.get(p["id"], 0),
+                "minimo": p.get("min_stock", 0),
+            }
             for p in low_stock[:15]
         ],
         "entregas_pendientes": len(open_deliveries),

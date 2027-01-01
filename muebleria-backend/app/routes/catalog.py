@@ -93,7 +93,17 @@ async def toggle_user_active(
     if int(user_id) == int(user["id"]):
         fail("No puedes desactivar tu propio usuario")
     b = await request.json()
-    _update("users", user_id, {"active": bool(b.get("active"))})
+    is_active = bool(b.get("active"))
+    update_doc: dict[str, Any] = {"$set": {"active": is_active}}
+    if not is_active:
+        update_doc["$inc"] = {"token_version": 1}
+    doc = col("users").find_one_and_update(
+        {"_id": int(user_id)},
+        update_doc,
+        return_document=ReturnDocument.AFTER,
+    )
+    if not doc:
+        fail("Registro no encontrado", 404)
     return {"ok": True}
 
 
@@ -323,6 +333,38 @@ async def update_customer_credit(
 
 
 # ---------- Productos e inventario ----------
+def reserved_by_product(session: ClientSession | None = None) -> dict[int, int]:
+    agg = col("sales").aggregate(
+        [
+            {"$match": {"status": {"$ne": "cancelada"}, "tutorial_session_id": {"$exists": False}}},
+            {"$unwind": "$items"},
+            {
+                "$group": {
+                    "_id": "$items.product_id",
+                    "n": {
+                        "$sum": {
+                            "$subtract": [
+                                {"$ifNull": ["$items.qty", 0]},
+                                {"$ifNull": ["$items.delivered_qty", 0]},
+                            ]
+                        }
+                    },
+                }
+            },
+        ],
+        session=session,
+    )
+    return {int(x["_id"]): max(0, int(x["n"] or 0)) for x in agg if x.get("_id") is not None}
+
+
+def is_low_stock(product: dict[str, Any], reserved_qty: int = 0) -> bool:
+    min_s = int(product.get("min_stock") or 0)
+    if not product.get("active") or min_s <= 0:
+        return False
+    available = int(product.get("stock") or 0) - int(reserved_qty or 0)
+    return available <= min_s
+
+
 @router.get("/products")
 def list_products(q: str = "", user: dict[str, Any] = Depends(require_roles("vendedor", "bodega", "cobrador", "repartidor"))):
     rows = find(
@@ -331,19 +373,7 @@ def list_products(q: str = "", user: dict[str, Any] = Depends(require_roles("ven
         sort=[("name", 1)],
         limit=500,
     )
-    agg = col("sales").aggregate(
-        [
-            {"$match": {"status": {"$ne": "cancelada"}}},
-            {"$unwind": "$items"},
-            {
-                "$group": {
-                    "_id": "$items.product_id",
-                    "n": {"$sum": {"$subtract": ["$items.qty", "$items.delivered_qty"]}},
-                }
-            },
-        ]
-    )
-    reserved = {x["_id"]: x["n"] for x in agg}
+    reserved = reserved_by_product()
     res: list[dict[str, Any]] = []
     for p in rows:
         item = dict(p)
@@ -365,6 +395,7 @@ def list_products(q: str = "", user: dict[str, Any] = Depends(require_roles("ven
         stock = int(p.get("stock") or 0)
         item["reserved"] = res_qty
         item["available"] = stock - res_qty
+        item["low_stock"] = is_low_stock(p, res_qty)
         res.append(item)
     return res
 
@@ -777,9 +808,16 @@ async def create_purchase(request: Request, user: dict[str, Any] = Depends(requi
     raw_items = b.get("items")
     if not isinstance(raw_items, list) or not raw_items:
         fail("Agrega al menos un producto")
+    if any(not isinstance(item, dict) for item in raw_items):
+        fail("Producto no válido")
+    products_map = lookup("products", [item.get("product_id") for item in raw_items])
     items = []
     for item in raw_items:
-        p = by_id("products", item.get("product_id"))
+        try:
+            pid = int(item.get("product_id"))
+        except (TypeError, ValueError):
+            pid = 0
+        p = products_map.get(pid)
         if not p:
             fail("Producto no encontrado")
         items.append(
@@ -787,7 +825,7 @@ async def create_purchase(request: Request, user: dict[str, Any] = Depends(requi
                 "product_id": p["id"],
                 "name": p["name"],
                 "qty": int(num(item.get("qty"), "cantidad", min_val=1, integer=True)),
-                "cost": num(item.get("cost"), "costo"),
+                "cost": money(cents(num(item.get("cost"), "costo"))),
             }
         )
     credit_days = int(supplier.get("credit_days") or 0)
@@ -849,7 +887,7 @@ async def pay_purchase(
     user: dict[str, Any] = Depends(require_roles()),
 ):
     b = await request.json()
-    amount = num(b.get("amount"), "monto", min_val=0.01)
+    amount = money(cents(num(b.get("amount"), "monto", min_val=0.01)))
     how = method(b.get("method") or "transferencia")
     reference = opt(b.get("reference"))
 

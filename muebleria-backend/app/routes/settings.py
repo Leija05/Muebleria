@@ -170,6 +170,7 @@ def branch_location() -> dict[str, Any]:
         "lat": coords["lat"] if coords else None,
         "lng": coords["lng"] if coords else None,
         "address": address,
+        "city": merged.get("city") or "",
     }
 
 
@@ -318,7 +319,7 @@ async def change_password(request: Request, user: dict[str, Any] = Depends(get_c
         fail("La contraseña actual es incorrecta")
     col("users").update_one(
         {"_id": user["id"]},
-        {"$set": {"password_hash": hash_password(nxt)}},
+        {"$set": {"password_hash": hash_password(nxt)}, "$inc": {"token_version": 1}},
     )
     return {"ok": True}
 

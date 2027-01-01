@@ -4,6 +4,7 @@ import math
 import os
 import re
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -38,13 +39,14 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def sign_token(user_id: int) -> str:
+def sign_token(user_id: int, token_version: int = 0) -> str:
     secret = os.getenv("JWT_SECRET", "")
     if not secret:
         raise RuntimeError("Falta JWT_SECRET en el archivo .env")
     now = datetime.now(timezone.utc)
     payload = {
         "id": user_id,
+        "tv": int(token_version),
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=12)).timestamp()),
     }
@@ -52,13 +54,15 @@ def sign_token(user_id: int) -> str:
 
 
 def cents(n: Any) -> int:
+    if isinstance(n, bool) or n is None or n == "":
+        return 0
     try:
-        val = float(n)
-    except (TypeError, ValueError):
+        d = n if isinstance(n, Decimal) else Decimal(str(n).strip())
+        if not d.is_finite():
+            return 0
+        return int((d * Decimal("100")).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    except (InvalidOperation, ValueError, TypeError):
         return 0
-    if not math.isfinite(val):
-        return 0
-    return int(round(val * 100))
 
 
 def money(c: int | float) -> float:
@@ -160,6 +164,8 @@ def get_current_user(request: Request) -> dict[str, Any]:
 
     user = by_id("users", user_id)
     if not user or not user.get("active"):
+        fail("Sesión no válida", 401)
+    if int(payload.get("tv") or 0) != int(user.get("token_version") or 0):
         fail("Sesión no válida", 401)
     from .licenses import verify_active_license_for_request
 

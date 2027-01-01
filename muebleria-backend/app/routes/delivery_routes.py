@@ -227,10 +227,29 @@ def get_delivery_routes(
     ordered = optimize_order(branch, located, cost_map)
     ordered, total_km, total_min = annotate_route(branch, ordered, cost_map, time_map, index_map)
 
+    explicit_groups: dict[int, list[dict[str, Any]]] = {}
+    unassigned: list[dict[str, Any]] = []
+    for s in ordered:
+        raw_t = s.get("trip_no")
+        if raw_t is not None and int(raw_t) >= 1:
+            explicit_groups.setdefault(int(raw_t), []).append(s)
+        else:
+            unassigned.append(s)
+
+    batches_with_no: list[tuple[int, list[dict[str, Any]]]] = sorted(explicit_groups.items(), key=lambda x: x[0])
+    next_trip = 1
+    for batch in split_into_trips(unassigned, max_stops):
+        while next_trip in explicit_groups:
+            next_trip += 1
+        batches_with_no.append((next_trip, batch))
+        next_trip += 1
+    batches_with_no.sort(key=lambda x: x[0])
+
     trips = []
-    for trip_no, batch in enumerate(split_into_trips(ordered, max_stops), 1):
+    for trip_no, batch in batches_with_no:
+        batch_opt = optimize_order(branch, batch, cost_map)
         batch_stops, batch_km, batch_min = annotate_route(
-            branch, [{**s, "sequence": 0} for s in batch], cost_map, time_map, index_map
+            branch, [{**s, "sequence": 0} for s in batch_opt], cost_map, time_map, index_map
         )
         for s in batch_stops:
             s.pop("sequence", None)
@@ -267,15 +286,20 @@ async def assign_delivery_trip(request: Request, user: dict[str, Any] = Depends(
     if not isinstance(ids, list) or not ids:
         fail("Selecciona al menos una entrega")
     trip_no = int(num(b.get("trip_no"), "vuelta", min_val=1, integer=True))
-    cleaned = [int(num(i, "entrega", min_val=1, integer=True)) for i in ids]
-    updated = 0
-    for did in cleaned:
-        res = col("deliveries").update_one(
-            {"_id": did},
-            {"$set": {"trip_no": trip_no, "route": f"Vuelta {trip_no}"}},
-        )
-        updated += res.matched_count
-    return {"ok": True, "trip_no": trip_no, "updated": updated}
+    cleaned = list(dict.fromkeys(int(num(i, "entrega", min_val=1, integer=True)) for i in ids))
+    if user["role"] == "repartidor":
+        rows = lookup("deliveries", cleaned)
+        for did in cleaned:
+            d = rows.get(did)
+            if not d:
+                fail("Entrega no encontrada", 404)
+            if d.get("driver_id") != user["id"]:
+                fail("Esta entrega no es tuya", 403)
+    res = col("deliveries").update_many(
+        {"_id": {"$in": cleaned}},
+        {"$set": {"trip_no": trip_no, "route": f"Vuelta {trip_no}"}},
+    )
+    return {"ok": True, "trip_no": trip_no, "updated": res.matched_count}
 
 
 @router.post("/deliveries/{delivery_id}/ready")
@@ -286,12 +310,17 @@ async def set_delivery_ready(
 ):
     b = await request.json()
     ready = b.get("ready") is not False
-    doc = col("deliveries").find_one_and_update(
-        {"_id": int(delivery_id)},
-        {"$set": {"ready": ready, "ready_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc) if ready else None, "ready_by": user["id"] if ready else None}},
-    )
-    if not doc:
+    delivery = by_id("deliveries", delivery_id)
+    if not delivery:
         fail("Entrega no encontrada", 404)
+    if user["role"] == "repartidor" and delivery.get("driver_id") != user["id"]:
+        fail("Esta entrega no es tuya", 403)
+    if delivery.get("status") not in ("programada", "en_ruta"):
+        fail("La entrega ya está cerrada")
+    col("deliveries").update_one(
+        {"_id": int(delivery_id)},
+        {"$set": {"ready": ready, "ready_at": datetime.now(timezone.utc) if ready else None, "ready_by": user["id"] if ready else None}},
+    )
     return {"ok": True, "ready": ready}
 
 
@@ -324,6 +353,8 @@ def get_delivery_checklist(
     delivery = out(col("deliveries").find_one({"_id": int(delivery_id)}))
     if not delivery:
         fail("Entrega no encontrada", 404)
+    if user["role"] == "repartidor" and delivery.get("driver_id") != user["id"]:
+        fail("Esta entrega no es tuya", 403)
     products = lookup("products", [i["product_id"] for i in delivery.get("items", [])])
     items = expected_checklist(delivery, products)
     saved = delivery.get("checklist") or {}
@@ -356,6 +387,8 @@ async def save_delivery_checklist(
     delivery = out(col("deliveries").find_one({"_id": int(delivery_id)}))
     if not delivery:
         fail("Entrega no encontrada", 404)
+    if user["role"] == "repartidor" and delivery.get("driver_id") != user["id"]:
+        fail("Esta entrega no es tuya", 403)
     products = lookup("products", [i["product_id"] for i in delivery.get("items", [])])
     expected = expected_checklist(delivery, products)
     by_key = {item["key"]: item for item in expected}
@@ -365,6 +398,8 @@ async def save_delivery_checklist(
 
     checked: list[dict[str, Any]] = []
     for entry in raw_items:
+        if not isinstance(entry, dict):
+            fail("Elemento de checklist no válido")
         key = str(entry.get("key") or "")
         if key not in by_key:
             fail("Una pieza no corresponde a esta entrega")

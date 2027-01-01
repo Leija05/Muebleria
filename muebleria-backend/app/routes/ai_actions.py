@@ -142,10 +142,12 @@ def normalize_action(raw: Any) -> dict[str, Any] | None:
         return None
     clean: dict[str, Any] = {}
     if action_type in ("create_customer", "update_customer", "update_credit"):
-        for key in ("name", "phone", "address", "neighborhood", "city", "references_text", *CUSTOMER_EXTRA_TEXT_FIELDS):
+        for key in ("search_name", "name", "phone", "address", "neighborhood", "city", "references_text", *CUSTOMER_EXTRA_TEXT_FIELDS):
             val = _clean_text(payload.get(key), 200)
             if val:
                 clean[key] = val
+        if action_type == "create_customer":
+            clean.pop("search_name", None)
         for key in ("credit_limit", "monthly_income"):
             val = _clean_number(payload.get(key))
             if val is not None and val >= 0:
@@ -194,11 +196,11 @@ def normalize_action(raw: Any) -> dict[str, Any] | None:
 
     if not clean or (action_type in ("create_customer", "create_product") and not clean.get("name")):
         return None
-    if action_type == "update_customer" and not (clean.get("customer_id") or clean.get("name") or clean.get("phone")):
+    if action_type == "update_customer" and not (clean.get("customer_id") or clean.get("search_name") or clean.get("name") or clean.get("phone")):
         return None
     if action_type == "update_product" and not (clean.get("product_id") or clean.get("product_ref") or clean.get("sku") or clean.get("name")):
         return None
-    if action_type == "update_credit" and not (clean.get("customer_id") or clean.get("name")):
+    if action_type == "update_credit" and not (clean.get("customer_id") or clean.get("search_name") or clean.get("name")):
         return None
     summary = _clean_text(raw.get("summary"), 240) or ACTION_LABELS[action_type]
     confirm_message = _clean_text(raw.get("confirm_message"), 400) or f"¿Confirmas {summary.lower()}?"
@@ -248,7 +250,8 @@ def build_confirm_message(action: dict[str, Any]) -> str:
     if kind == "create_customer":
         return "Voy a agregar este cliente:\n" + "\n".join(_customer_lines(action)) + "\n\n¿Confirmas el alta?"
     if kind == "update_customer":
-        target = f" (ID #{p['customer_id']})" if p.get("customer_id") else (f" '{p['name']}'" if p.get("name") else "")
+        target_label = p.get("search_name") or p.get("name")
+        target = f" (ID #{p['customer_id']})" if p.get("customer_id") else (f" '{target_label}'" if target_label else "")
         return f"Voy a actualizar el cliente{target}:\n" + "\n".join(_customer_lines(action)) + "\n\n¿Confirmas los cambios?"
     if kind == "update_credit":
         return "Voy a actualizar el crédito:\n" + "\n".join(_customer_lines(action)) + "\n\n¿Confirmas?"
@@ -435,7 +438,7 @@ def _local_intent(question: str) -> dict[str, Any] | None:
             if v := _kv_get(kv, "id"):
                 payload["customer_id"] = v
             if v := _kv_get(kv, "buscar", "cliente"):
-                payload["name"] = v
+                payload["search_name"] = v
             if v := _kv_get(kv, "nombre"):
                 payload["name"] = v
             if v := _kv_get(kv, "teléfono", "telefono", "celular", "whatsapp"):
@@ -515,10 +518,11 @@ def _find_customer(clean: dict[str, Any]) -> dict[str, Any]:
         found = next((c for c in find("customers", {"phone": clean["phone"]}, limit=1)), None)
         if found:
             return found
-    if clean.get("name"):
+    target_name = clean.get("search_name") or clean.get("name")
+    if target_name:
         found = next(
-            (c for c in find("customers", {"name": {"$regex": re.escape(clean["name"]), "$options": "i"}}, limit=5)
-             if clean["name"].lower() in str(c.get("name", "")).lower()),
+            (c for c in find("customers", {"name": {"$regex": re.escape(target_name), "$options": "i"}}, limit=5)
+             if target_name.lower() in str(c.get("name", "")).lower()),
             None,
         )
         if found:

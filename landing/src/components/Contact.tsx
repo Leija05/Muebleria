@@ -51,6 +51,13 @@ export function Contact({ computers, onChangeComputers, selectedPlanId, onChange
   }
 
   function handleWhatsApp() {
+    if (!name.trim() || !contact.trim()) {
+      setError('Completa tu nombre y un medio de contacto antes de abrir WhatsApp.');
+      setReady(false);
+      return;
+    }
+    setError('');
+    setReady(true);
     window.open(`https://wa.me/${contactWhatsApp}?text=${encodeURIComponent(buildMessage())}`, '_blank', 'noopener,noreferrer');
   }
 
@@ -84,15 +91,15 @@ export function Contact({ computers, onChangeComputers, selectedPlanId, onChange
           <form className="contact-form" onSubmit={handleSubmit} noValidate>
             <div className="field">
               <label className="mono" htmlFor="name">Tu nombre</label>
-              <input id="name" type="text" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+              <input id="name" type="text" autoComplete="name" value={name} onChange={(e) => { setName(e.target.value); setError(''); setReady(false); }} />
             </div>
             <div className="field">
               <label className="mono" htmlFor="business">Nombre de tu mueblería</label>
-              <input id="business" type="text" autoComplete="organization" value={business} onChange={(e) => setBusiness(e.target.value)} />
+              <input id="business" type="text" autoComplete="organization" value={business} onChange={(e) => { setBusiness(e.target.value); setReady(false); }} />
             </div>
             <div className="field">
               <label className="mono" htmlFor="contact">Correo o teléfono</label>
-              <input id="contact" type="text" autoComplete="email" value={contact} onChange={(e) => setContact(e.target.value)} />
+              <input id="contact" type="text" autoComplete="email" value={contact} onChange={(e) => { setContact(e.target.value); setError(''); setReady(false); }} />
             </div>
             <div className="contact-row-2">
               <div className="field">
