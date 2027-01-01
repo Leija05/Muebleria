@@ -67,11 +67,15 @@ const TOUR_TARGETS: Record<string, string> = {
   '/inicio': 'nav-home',
   '/nueva-venta': 'nav-new-sale',
   '/ventas': 'nav-sales',
+  '/cotizaciones': 'nav-quotes',
   '/clientes': 'nav-customers',
   '/productos': 'nav-products',
+  '/inventario-3d': 'nav-showroom-3d',
   '/compras': 'nav-purchases',
   '/entregas': 'nav-deliveries',
   '/cobranza': 'nav-collections',
+  '/caja': 'nav-cash',
+  '/estudio-ia': 'nav-ai-studio',
   '/usuarios': 'nav-users',
 };
 

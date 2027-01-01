@@ -159,6 +159,13 @@ def branch_location() -> dict[str, Any]:
         found = geocode_address(address)
         if found:
             coords = {"lat": found["lat"], "lng": found["lng"]}
+            col("settings").update_one(
+                {"_id": 1},
+                {"$set": {"branch_lat": coords["lat"], "branch_lng": coords["lng"]}},
+                upsert=True,
+            )
+    if not coords and "nuevo laredo" in address.lower():
+        coords = {"lat": 27.4858, "lng": -99.5075}
     return {
         "lat": coords["lat"] if coords else None,
         "lng": coords["lng"] if coords else None,

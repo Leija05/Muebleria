@@ -122,7 +122,13 @@ export function NewSalePage() {
   useEffect(() => {
     if (!tutorialSession) return;
     if (!customerId) setCustomerId(String(tutorialSession.customer_id));
-  }, [tutorialSession, customerId]);
+    if (!selectedProductId && products.length > 0) {
+      const available = products.filter((p) => p.available > 0);
+      const preferred =
+        available.find((p) => p.id === tutorialSession.product_id) ?? available[0] ?? products[0];
+      if (preferred) setSelectedProductId(String(preferred.id));
+    }
+  }, [tutorialSession, customerId, selectedProductId, products]);
 
   useEffect(() => {
     if (showNewCustomer && tutorialSession) {

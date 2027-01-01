@@ -883,7 +883,30 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
       _customersFuture = Api.getList('/customers')
           .then((rows) => rows.map(Customer.fromJson).toList());
       _productsFuture = Api.getList('/products')
-          .then((rows) => rows.map(Product.fromJson).toList());
+          .then((rows) {
+            final list = rows.map(Product.fromJson).toList();
+            if (Session.tutorialSessionId != null && _lines.isEmpty && list.isNotEmpty) {
+              Product? candidate;
+              for (final p in list) {
+                if (Session.tutorialProductId != null && p.id == Session.tutorialProductId && p.available > 0) {
+                  candidate = p;
+                  break;
+                }
+              }
+              candidate ??= list.cast<Product?>().firstWhere(
+                    (p) => p != null && p.available > 0,
+                    orElse: () => null,
+                  );
+              if (candidate != null && mounted) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && _lines.isEmpty) {
+                    setState(() => _lines.add(_SaleLine(candidate!)));
+                  }
+                });
+              }
+            }
+            return list;
+          });
     });
   }
 
@@ -990,6 +1013,9 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
       if (!mounted) return;
       Navigator.pop(context);
       widget.onCreated();
+      if (Session.tutorialSessionId != null) {
+        Session.emitTourAction('sale_created');
+      }
       toast(context, 'Venta #${res is Map ? res['id'] : ''} registrada');
     } catch (e) {
       if (mounted) toast(context, e, error: true);

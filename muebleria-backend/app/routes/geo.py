@@ -63,6 +63,64 @@ def _fetch_json(url: str, timeout_s: float = 8.0) -> Any:
         return res.json()
 
 
+def _query_photon(query: str, near: dict[str, float] | None = None) -> dict[str, Any] | None:
+    base = os.getenv("GEOCODER_URL", "https://photon.komoot.io/api/").strip()
+    if not base.endswith("/"):
+        base += "/"
+    params: dict[str, str] = {"q": query, "limit": "1", "lang": "es"}
+    if near:
+        params["lat"] = str(near["lat"])
+        params["lon"] = str(near["lng"])
+    data = _fetch_json(f"{base}?{urlencode(params)}", 6.0)
+    features = data.get("features") if isinstance(data, dict) else None
+    first = features[0] if isinstance(features, list) and features else None
+    coords = (first or {}).get("geometry", {}).get("coordinates") or []
+    if len(coords) < 2:
+        return None
+    lat = float(coords[1])
+    lng = float(coords[0])
+    if not (math.isfinite(lat) and math.isfinite(lng) and -90 <= lat <= 90 and -180 <= lng <= 180):
+        return None
+    props = (first or {}).get("properties") or {}
+    display_name = ", ".join(
+        str(x)
+        for x in [
+            props.get("name"),
+            props.get("street"),
+            props.get("housenumber"),
+            props.get("city") or props.get("locality"),
+            props.get("state"),
+            props.get("country"),
+        ]
+        if x
+    )
+    return {
+        "lat": round(lat, 6),
+        "lng": round(lng, 6),
+        "display_name": (display_name or query)[:200],
+    }
+
+
+def _query_nominatim(query: str) -> dict[str, Any] | None:
+    base = os.getenv("NOMINATIM_URL", "https://nominatim.openstreetmap.org/search").strip()
+    params: dict[str, str] = {"q": query, "format": "jsonv2", "limit": "1", "countrycodes": "mx"}
+    data = _fetch_json(f"{base}?{urlencode(params)}", 6.0)
+    if not isinstance(data, list) or not data:
+        return None
+    first = data[0] if isinstance(data[0], dict) else None
+    if not first:
+        return None
+    lat = float(first.get("lat"))
+    lng = float(first.get("lon"))
+    if not (math.isfinite(lat) and math.isfinite(lng) and -90 <= lat <= 90 and -180 <= lng <= 180):
+        return None
+    return {
+        "lat": round(lat, 6),
+        "lng": round(lng, 6),
+        "display_name": str(first.get("display_name") or query)[:200],
+    }
+
+
 def geocode_address(address: str, near: dict[str, float] | None = None) -> dict[str, Any] | None:
     clean = str(address or "").strip()[:240]
     if len(clean) < 5:
@@ -73,50 +131,29 @@ def geocode_address(address: str, near: dict[str, float] | None = None) -> dict[
         return _geocode_cache[key]
 
     try:
-        base = os.getenv("GEOCODER_URL", "https://photon.komoot.io/api/").strip()
-        if not base.endswith("/"):
-            base += "/"
-        collapsed = re.sub(r"\s+", " ", re.sub(r"#\s*", " ", clean)).strip()
-        variants = list(dict.fromkeys([clean, collapsed, f"{clean}, México"]))
+        no_hash = re.sub(r"\s+", " ", re.sub(r"#\s*", " ", clean)).strip()
+        no_hash = re.sub(r"\b(?:Av\.?|Avenida|Blvd\.?|Calle|C\.|Col\.?|Colonia)\b", "", no_hash, flags=re.IGNORECASE)
+        no_hash = re.sub(r"\s*,\s*", ", ", re.sub(r"\s+", " ", no_hash)).strip(" ,")
+        parts = [p.strip() for p in clean.split(",") if p.strip()]
+        # También intenta calle sin número + ciudad (útil cuando el número exacto no existe en OSM)
+        street_without_num = re.sub(r"#?\s*\d+[A-Za-z\-]*", "", parts[0]).strip() if parts else ""
+        city_part = parts[-1] if len(parts) >= 2 else ""
+        street_city = f"{street_without_num}, {city_part}".strip(" ,") if street_without_num and city_part else ""
+
+        variants = [
+            v
+            for v in dict.fromkeys([clean, no_hash, f"{clean}, México", street_city, f"{street_city}, México" if street_city else ""])
+            if len(v) >= 5
+        ]
         for query in variants:
-            params: dict[str, str] = {"q": query, "limit": "1", "lang": "es"}
-            if near:
-                params["lat"] = str(near["lat"])
-                params["lon"] = str(near["lng"])
-            data = _fetch_json(f"{base}?{urlencode(params)}")
-            features = data.get("features") if isinstance(data, dict) else None
-            first = features[0] if isinstance(features, list) and features else None
-            coords = (first or {}).get("geometry", {}).get("coordinates") or []
-            if len(coords) < 2:
-                continue
-            raw_lng, raw_lat = coords[0], coords[1]
-            lat = float(raw_lat)
-            lng = float(raw_lng)
-            if not (math.isfinite(lat) and math.isfinite(lng) and -90 <= lat <= 90 and -180 <= lng <= 180):
-                continue
-            props = (first or {}).get("properties") or {}
-            display_name = ", ".join(
-                str(x)
-                for x in [
-                    props.get("name"),
-                    props.get("street"),
-                    props.get("housenumber"),
-                    props.get("city") or props.get("locality"),
-                    props.get("state"),
-                    props.get("country"),
-                ]
-                if x
-            )
-            return _remember(
-                _geocode_cache,
-                key,
-                {
-                    "lat": round(lat, 6),
-                    "lng": round(lng, 6),
-                    "display_name": (display_name or clean)[:200],
-                },
-            )
-        return _remember(_geocode_cache, key, None)
+            hit = _query_photon(query, near=near)
+            if hit:
+                return _remember(_geocode_cache, key, hit)
+        for query in variants[:3]:
+            hit = _query_nominatim(query)
+            if hit:
+                return _remember(_geocode_cache, key, hit)
+        return None
     except Exception:
         return None
 

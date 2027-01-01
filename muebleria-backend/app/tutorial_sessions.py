@@ -44,8 +44,45 @@ def start_tutorial_session(user_id: int) -> dict[str, Any]:
     expires_at = now + timedelta(hours=SESSION_TTL_HOURS)
 
     def _run(db_session: ClientSession | None) -> dict[str, Any]:
-        products = find("products", {"active": True}, sort=[("name", 1)], limit=1, session=db_session)
+        products = find("products", {"active": True, "stock": {"$gt": 0}}, sort=[("name", 1)], limit=1, session=db_session)
         product = products[0] if products else None
+        if not product:
+            product = insert(
+                "products",
+                {
+                    "sku": f"PRAC-{sid[:4].upper()}",
+                    "name": f"Sofá de Práctica ({sid[:4].upper()})",
+                    "category": "sala",
+                    "cost": 4200,
+                    "price_cash": 8500,
+                    "price_credit": 9800,
+                    "stock": 5,
+                    "min_stock": 1,
+                    "shape_3d": "sofa",
+                    "width_cm": 210,
+                    "height_cm": 85,
+                    "depth_cm": 92,
+                    "color_hex": "#b4532a",
+                    "active": True,
+                    "tutorial_session_id": sid,
+                    "created_at": now,
+                },
+                session=db_session,
+            )
+            insert(
+                "movements",
+                {
+                    "product_id": product["id"],
+                    "type": "entrada",
+                    "qty": 5,
+                    "reason": "Stock inicial de práctica (guía)",
+                    "user_id": int(user_id),
+                    "tutorial_session_id": sid,
+                    "created_at": now,
+                },
+                session=db_session,
+            )
+
         customer = insert(
             "customers",
             {
@@ -63,11 +100,26 @@ def start_tutorial_session(user_id: int) -> dict[str, Any]:
             },
             session=db_session,
         )
+        supplier = insert(
+            "suppliers",
+            {
+                "name": f"Proveedor de Práctica ({sid[:4].upper()})",
+                "phone": "8671110000",
+                "contact": "Asesor de Capacitación",
+                "credit_days": 30,
+                "category": "Salas y recámaras",
+                "tutorial_session_id": sid,
+                "created_at": now,
+            },
+            session=db_session,
+        )
         col("tutorial_sessions").insert_one(
             {
                 "_id": sid,
                 "user_id": int(user_id),
                 "customer_id": customer["id"],
+                "supplier_id": supplier["id"],
+                "product_id": product["id"],
                 "status": "active",
                 "created_at": now,
                 "expires_at": expires_at,
@@ -78,8 +130,10 @@ def start_tutorial_session(user_id: int) -> dict[str, Any]:
             "id": sid,
             "customer_id": customer["id"],
             "customer_name": customer["name"],
-            "product_id": product["id"] if product else None,
-            "product_name": product["name"] if product else None,
+            "supplier_id": supplier["id"],
+            "supplier_name": supplier["name"],
+            "product_id": product["id"],
+            "product_name": product["name"],
             "expires_at": expires_at.isoformat(),
         }
 
@@ -88,7 +142,15 @@ def start_tutorial_session(user_id: int) -> dict[str, Any]:
 
 def cleanup_tutorial_session(session_id: Any, user_id: int) -> dict[str, Any]:
     if not session_id:
-        return {"ok": True, "cleaned": False}
+        active_rows = find("tutorial_sessions", {"user_id": int(user_id), "status": "active"})
+        if not active_rows:
+            return {"ok": True, "cleaned": False, "cleaned_count": 0}
+        cleaned_count = 0
+        for row in active_rows:
+            res = cleanup_tutorial_session(row["id"], user_id)
+            if res.get("cleaned"):
+                cleaned_count += 1
+        return {"ok": True, "cleaned": cleaned_count > 0, "cleaned_count": cleaned_count}
     sid = str(session_id)
 
     def _run(db_session: ClientSession | None) -> dict[str, Any]:
@@ -137,6 +199,7 @@ def cleanup_tutorial_session(session_id: Any, user_id: int) -> dict[str, Any]:
             col("warranties").delete_many({"folio": {"$in": sale_ids}}, session=db_session)
 
         col("deliveries").delete_many({"tutorial_session_id": sid}, session=db_session)
+        col("payments").delete_many({"tutorial_session_id": sid}, session=db_session)
         col("warranties").delete_many({"tutorial_session_id": sid}, session=db_session)
         col("sales").delete_many({"tutorial_session_id": sid}, session=db_session)
         col("quotes").delete_many({"tutorial_session_id": sid}, session=db_session)

@@ -1204,6 +1204,31 @@ def test_offline_token_auto_registers_and_plans_expose_renewal_price(monkeypatch
     assert act_blocked.status_code == 400
 
 
+def test_tutorial_sandbox_autocreates_product_and_supplier_and_cleans_all(monkeypatch):
+    store = _install_fake_db(monkeypatch)
+    client = _make_client()
+    token = client.post("/api/login", json={"username": "admin", "password": "secreto123"}).json()["token"]
+    h = {"Authorization": f"Bearer {token}"}
+
+    # En base vacía, iniciar guía crea cliente, proveedor y mueble temporal con stock
+    tut = client.post("/api/tutorial/session/start", headers=h).json()
+    assert tut["customer_id"] > 0
+    assert tut["supplier_id"] > 0
+    assert tut["product_id"] > 0
+    assert len(store.get("products", [])) == 1
+    assert len(store.get("suppliers", [])) == 1
+    assert len(store.get("customers", [])) == 1
+
+    # Limpiar incluso sin pasar session_id elimina todo lo creado en la sesión activa
+    clean = client.post("/api/tutorial/session/cleanup", headers=h, json={}).json()
+    assert clean["cleaned"] is True
+    assert len(store.get("products", [])) == 0
+    assert len(store.get("suppliers", [])) == 0
+    assert len(store.get("customers", [])) == 0
+    assert len(store.get("movements", [])) == 0
+
+
+
 
 
 

@@ -84,6 +84,7 @@ class _InventoryPageState extends State<InventoryPage>
     );
     if (saved == true && mounted) {
       toast(context, 'Pedido a proveedor registrado');
+      Session.emitTourAction('purchase_created');
       _reload();
     }
   }
@@ -97,6 +98,7 @@ class _InventoryPageState extends State<InventoryPage>
     );
     if (saved == true && mounted) {
       toast(context, 'Proveedor registrado correctamente');
+      Session.emitTourAction('supplier_created');
       _reload();
     }
   }
@@ -618,10 +620,27 @@ class _NewPurchaseSheetState extends State<_NewPurchaseSheet> {
       Api.getList('/products'),
       Api.getList('/suppliers'),
     ]);
-    return _PurchaseFormCatalog(
-      results[0].map(Product.fromJson).toList(),
-      results[1],
-    );
+    final products = results[0].map(Product.fromJson).toList();
+    final suppliers = results[1];
+    if (Session.tutorialSessionId != null) {
+      if (_supplierId == null && suppliers.isNotEmpty) {
+        final match = suppliers.firstWhere(
+          (s) => Session.tutorialSupplierId != null && (s['id'] as num?)?.toInt() == Session.tutorialSupplierId,
+          orElse: () => suppliers.first,
+        );
+        _supplierId = (match['id'] as num?)?.toInt();
+      }
+      if (_items.isEmpty && products.isNotEmpty) {
+        final preferred = products.firstWhere(
+          (p) => Session.tutorialProductId != null && p.id == Session.tutorialProductId,
+          orElse: () => products.first,
+        );
+        _productId = preferred.id;
+        final unitCost = (preferred.cost ?? 0) > 0 ? preferred.cost! : preferred.priceCash;
+        _items.add(_PurchaseDraftItem(preferred, 1, unitCost));
+      }
+    }
+    return _PurchaseFormCatalog(products, suppliers);
   }
 
   @override

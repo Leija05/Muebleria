@@ -252,10 +252,180 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
     }
   }
 
+  Future<bool> _openChecklistSheet(Delivery d) async {
+    late Map<String, dynamic> data;
+    try {
+      data = await Api.getMap('/deliveries/${d.id}/checklist');
+    } catch (e) {
+      if (mounted) toast(context, e, error: true);
+      return false;
+    }
+    if (!mounted) return false;
+    final items = (data['items'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    if (items.isEmpty) return true;
+
+    final counts = <String, int>{
+      for (final item in items)
+        '${item['key']}': ((item['qty_checked'] as num?)?.toInt() ?? 0),
+    };
+    var saving = false;
+
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final allOk = items.every(
+            (it) => (counts['${it['key']}'] ?? 0) >= ((it['qty_expected'] as num?)?.toInt() ?? 1),
+          );
+          Future<void> submit({bool markAll = false}) async {
+            if (markAll) {
+              for (final it in items) {
+                counts['${it['key']}'] = (it['qty_expected'] as num?)?.toInt() ?? 1;
+              }
+            }
+            setSheetState(() => saving = true);
+            try {
+              await Api.post('/deliveries/${d.id}/checklist', {
+                'confirmed': true,
+                'items': items
+                    .map((it) => {
+                          'key': it['key'],
+                          'qty_checked': counts['${it['key']}'] ?? 0,
+                        })
+                    .toList(),
+              });
+              if (sheetCtx.mounted) Navigator.pop(sheetCtx, true);
+            } catch (e) {
+              if (ctx.mounted) toast(ctx, e, error: true);
+              if (ctx.mounted) setSheetState(() => saving = false);
+            }
+          }
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Checklist de carga · Entrega #${d.id}',
+                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Confirma las piezas antes de iniciar la ruta y activar el rastreo GPS.',
+                    style: Theme.of(ctx).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 14),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * .45),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: items.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (_, idx) {
+                        final item = items[idx];
+                        final key = '${item['key']}';
+                        final expected = (item['qty_expected'] as num?)?.toInt() ?? 1;
+                        final current = counts[key] ?? 0;
+                        final done = current >= expected;
+                        return AppCard(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          child: Row(
+                            children: [
+                              Checkbox(
+                                value: done,
+                                onChanged: saving
+                                    ? null
+                                    : (checked) => setSheetState(
+                                          () => counts[key] = checked == true ? expected : 0,
+                                        ),
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${item['part_name'] ?? item['product'] ?? 'Mueble'}',
+                                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                                    ),
+                                    Text(
+                                      '${item['product'] ?? ''} · Requeridas: $expected pza(s)',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                '$current/$expected',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: done ? AppColors.success : AppColors.warning,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: saving ? null : () => submit(markAll: true),
+                          icon: const Icon(Icons.done_all_rounded, size: 18),
+                          label: const Text('Todo completo'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: saving || !allOk ? null : () => submit(),
+                          icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+                          label: Text(saving ? 'Guardando...' : 'Confirmar carga'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (confirmed == true && mounted) _reload();
+    return confirmed == true;
+  }
+
   Future<void> _startRoute(Delivery d) async {
+    try {
+      final chk = await Api.getMap('/deliveries/${d.id}/checklist');
+      if (chk['can_start_route'] != true) {
+        if (!mounted) return;
+        final confirmed = await _openChecklistSheet(d);
+        if (!confirmed || !mounted) return;
+      }
+    } catch (_) {
+      // Si el checklist falla por red, intenta iniciar ruta igualmente para diagnosticar.
+    }
     final gps = await GeoService.currentPosition();
     if (!await _changeStatus(d, 'en_ruta', gps: gps)) return;
     await _beginLiveTracking(deliveryId: d.id, returningToBranch: false, initialPoint: gps);
+    if (gps == null && mounted) {
+      toast(context, 'Ruta iniciada. Activa el permiso GPS para transmitir tu ubicación en el mapa.');
+    }
     await _openDirections(d);
   }
 
@@ -974,6 +1144,25 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
+              ] else ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final firstRoute = _filter(rows).where((d) => d.status == 'en_ruta').firstOrNull;
+                            await _beginLiveTracking(deliveryId: firstRoute?.id, returningToBranch: false);
+                            if (context.mounted) toast(context, 'Rastreo GPS en vivo activado');
+                          },
+                          icon: const Icon(Icons.gps_fixed_rounded, size: 17),
+                          label: const Text('Compartir GPS en vivo'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
               SectionHeader(
                 title: 'Entregas',
@@ -1134,12 +1323,24 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                               spacing: 8,
                               runSpacing: 8,
                               children: [
-                                if (d.status == 'programada')
+                                if (d.status == 'programada') ...[
+                                  OutlinedButton.icon(
+                                    onPressed: () => _openChecklistSheet(d),
+                                    icon: const Icon(Icons.fact_check_outlined, size: 18),
+                                    label: const Text('Checklist'),
+                                  ),
                                   OutlinedButton.icon(
                                     onPressed: () => _startRoute(d),
                                     icon: const Icon(Icons.play_arrow_outlined, size: 18),
                                     label: const Text('Iniciar ruta'),
                                   ),
+                                ] else if (d.status == 'en_ruta' && !_trackingActive) ...[
+                                  OutlinedButton.icon(
+                                    onPressed: () => _beginLiveTracking(deliveryId: d.id, returningToBranch: false),
+                                    icon: const Icon(Icons.gps_fixed_rounded, size: 18),
+                                    label: const Text('Activar GPS en ruta'),
+                                  ),
+                                ],
                                 FilledButton.icon(
                                   onPressed: () => _deliver(d),
                                   icon: const Icon(Icons.check, size: 18),

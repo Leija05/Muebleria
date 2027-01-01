@@ -30,11 +30,21 @@ class Session {
   static String? tutorialSessionId;
   static int? tutorialCustomerId;
   static String? tutorialCustomerName;
+  static int? tutorialProductId;
+  static String? tutorialProductName;
+  static int? tutorialSupplierId;
+  static String? tutorialSupplierName;
 
   static final ValueNotifier<String?> tokenNotifier = ValueNotifier<String?>(null);
   static final ValueNotifier<ThemeMode> themeNotifier =
       ValueNotifier<ThemeMode>(ThemeMode.system);
   static final ValueNotifier<String?> tutorialSessionNotifier = ValueNotifier<String?>(null);
+  static final ValueNotifier<String?> tourActionNotifier = ValueNotifier<String?>(null);
+
+  static void emitTourAction(String action) {
+    if (tutorialSessionId == null || tutorialSessionId!.isEmpty) return;
+    tourActionNotifier.value = '$action|${DateTime.now().microsecondsSinceEpoch}';
+  }
 
   static bool keepSession = false;
 
@@ -113,12 +123,20 @@ class Session {
       tutorialSessionId = null;
       tutorialCustomerId = null;
       tutorialCustomerName = null;
+      tutorialProductId = null;
+      tutorialProductName = null;
+      tutorialSupplierId = null;
+      tutorialSupplierName = null;
       tutorialSessionNotifier.value = null;
       return;
     }
     tutorialSessionId = '${data['id'] ?? ''}';
     tutorialCustomerId = (data['customer_id'] as num?)?.toInt();
     tutorialCustomerName = '${data['customer_name'] ?? 'Cliente de Prueba'}';
+    tutorialProductId = (data['product_id'] as num?)?.toInt();
+    tutorialProductName = data['product_name'] as String?;
+    tutorialSupplierId = (data['supplier_id'] as num?)?.toInt();
+    tutorialSupplierName = data['supplier_name'] as String?;
     tutorialSessionNotifier.value = tutorialSessionId;
   }
 
@@ -282,9 +300,14 @@ String compactMoney(dynamic n) {
 
 String cleanError(Object e) => '$e'.replaceFirst('Exception: ', '');
 
+final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
+
 void toast(BuildContext context, Object message, {bool error = false}) {
-  if (!context.mounted) return;
-  ScaffoldMessenger.of(context)
+  final messenger = rootScaffoldMessengerKey.currentState ??
+      (context.mounted ? ScaffoldMessenger.maybeOf(context) : null);
+  if (messenger == null) return;
+  messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(

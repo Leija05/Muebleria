@@ -5,6 +5,8 @@ export interface TutorialSession {
   id: string;
   customer_id: number;
   customer_name: string;
+  supplier_id?: number | null;
+  supplier_name?: string | null;
   product_id: number | null;
   product_name: string | null;
   expires_at: string;

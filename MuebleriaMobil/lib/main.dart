@@ -32,6 +32,7 @@ class MuebleriaApp extends StatelessWidget {
                   );
             return MaterialApp(
               title: 'Nova Furniture',
+              scaffoldMessengerKey: rootScaffoldMessengerKey,
               debugShowCheckedModeBanner: false,
               theme: AppTheme.light(),
               darkTheme: AppTheme.dark(),

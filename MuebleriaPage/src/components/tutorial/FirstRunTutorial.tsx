@@ -9,7 +9,9 @@ import {
   BookOpenCheck,
   ChartNoAxesCombined,
   CheckCircle2,
+  Crosshair,
   FlaskConical,
+  ListChecks,
   MapPinned,
   PackageCheck,
   Shield,
@@ -47,8 +49,9 @@ interface GuidedStep {
   path?: string;
   title: string;
   description: string;
+  tip?: string;
   event?: 'click' | 'change' | 'input';
-  autoClickNext?: boolean;
+  waitForEvent?: boolean;
 }
 
 const ADMIN_STEPS: TutorialStep[] = [
@@ -137,8 +140,9 @@ const SALES_GUIDE: GuidedStep[] = [
     target: 'sale-product',
     control: 'Seleccionar producto',
     path: '/nueva-venta',
-    title: '1. Elige un mueble',
-    description: 'Selecciona cualquier mueble del catálogo para calcular precios y existencias disponibles.',
+    title: '1. Elige un mueble del catálogo',
+    description: 'Selecciona cualquier mueble disponible para ver su precio de contado, crédito y descuento autorizado.',
+    tip: 'Ya preseleccionamos un mueble para agilizar la práctica.',
     event: 'change',
   },
   {
@@ -146,29 +150,30 @@ const SALES_GUIDE: GuidedStep[] = [
     control: 'Agregar',
     path: '/nueva-venta',
     title: '2. Agregar al pedido',
-    description: 'Pulsa Agregar para incluir el mueble al carrito de práctica.',
+    description: 'Pulsa Agregar para sumar el mueble al carrito de práctica.',
   },
   {
     target: 'sale-customer',
     control: 'Cliente',
     path: '/nueva-venta',
-    title: '3. Selecciona al Cliente de Prueba',
-    description: 'El Cliente de Prueba ya está preautorizado. Al terminar la guía se eliminarán todos sus registros.',
+    title: '3. Verifica al Cliente de Prueba',
+    description: 'El Cliente de Prueba está seleccionado y preautorizado. Al terminar se borrarán todos sus registros.',
     event: 'change',
   },
   {
     target: 'sale-cash',
     control: 'Contado',
     path: '/nueva-venta',
-    title: '4. Modalidad Contado / Crédito',
-    description: 'Prueba cambiar entre Contado y Crédito para ver cómo se ajusta el total y el calendario.',
+    title: '4. Modalidad Contado vs Crédito',
+    description: 'Cambia entre Contado y Crédito para revisar cómo el sistema calcula el descuento o calendario de abonos.',
   },
   {
     target: 'sale-quote',
     control: 'Guardar como cotización',
     path: '/nueva-venta',
     title: '5. Guardar cotización de práctica',
-    description: 'Guardaremos una cotización ligada únicamente al Cliente de Prueba (se limpiará automáticamente al salir).',
+    description: 'Guarda una cotización ligada únicamente al Cliente de Prueba (se eliminará automáticamente al terminar).',
+    waitForEvent: true,
   },
 ];
 
@@ -186,13 +191,14 @@ const PURCHASE_GUIDE: GuidedStep[] = [
     path: '/compras',
     title: 'Guardar proveedor temporal',
     description: 'Guarda el proveedor de prueba; también se eliminará automáticamente al finalizar la guía.',
+    waitForEvent: true,
   },
   {
     target: 'purchase-new',
     control: 'Nuevo pedido',
     path: '/compras',
     title: 'Crear pedido de prueba',
-    description: 'Abre el pedido. Ya viene preseleccionado el proveedor de prueba y un producto listo.',
+    description: 'Abre el pedido. Ya viene preseleccionado el proveedor y un producto listo para ordenar.',
   },
   {
     target: 'purchase-save',
@@ -200,49 +206,57 @@ const PURCHASE_GUIDE: GuidedStep[] = [
     path: '/compras',
     title: 'Registrar orden de prueba',
     description: 'Guarda este pedido en la sesión de práctica para comprobar el flujo completo CPP.',
+    waitForEvent: true,
   },
 ];
 
 const ADMIN_GUIDE: GuidedStep[] = [
-  { target: 'nav-home', control: 'Dashboard', path: '/inicio', title: 'Panel principal', description: 'Aquí monitoreas ventas del día, cartera por cobrar, CPP y entregas abiertas.' },
-  { target: 'nav-customers', control: 'Clientes', path: '/clientes', title: 'Directorio de clientes', description: 'Vamos a Clientes para ver cómo se rellena lo mínimo al crear un registro de prueba.' },
-  { target: 'customer-new', control: 'Nuevo cliente', path: '/clientes', title: 'Crear cliente de prueba', description: 'Abre el formulario. Solo se llenarán nombre y teléfono requeridos del Cliente de Prueba.' },
-  { target: 'customer-save', control: 'Guardar datos', path: '/clientes', title: 'Guardar cliente temporal', description: 'Guarda este cliente temporal; al terminar la guía se borrará automáticamente.' },
-  { target: 'nav-new-sale', control: 'Nueva venta', path: '/nueva-venta', title: 'Flujo de Nueva venta', description: 'Ahora probaremos una operación real con tu Cliente de Prueba.' },
+  { target: 'nav-home', control: 'Dashboard', path: '/inicio', title: 'Panel principal y KPIs', description: 'Monitorea ventas del día, cartera por cobrar, cuentas por pagar (CPP) y entregas abiertas.' },
+  { target: 'nav-customers', control: 'Clientes', path: '/clientes', title: 'Directorio de clientes', description: 'Vamos a Clientes para practicar un alta temporal usando solo los campos mínimos.' },
+  { target: 'customer-new', control: 'Nuevo cliente', path: '/clientes', title: 'Crear cliente de prueba', description: 'Abre el formulario. Se rellenarán automáticamente nombre y teléfono requeridos.' },
+  { target: 'customer-save', control: 'Guardar datos', path: '/clientes', title: 'Guardar cliente temporal', description: 'Guarda este cliente temporal; al terminar la guía se borrará automáticamente.', waitForEvent: true },
+  { target: 'nav-new-sale', control: 'Nueva venta', path: '/nueva-venta', title: 'Punto de venta y cotizaciones', description: 'Probaremos el flujo completo de cotización con el Cliente de Prueba.' },
   ...SALES_GUIDE,
-  { target: 'nav-products', control: 'Inventario', path: '/productos', title: 'Inventario y stock', description: 'Revisa existencias físicas, apartados y movimientos.' },
-  { target: 'nav-purchases', control: 'Compras', path: '/compras', title: 'Proveedores y CPP', description: 'Probemos crear un proveedor y orden temporal en CPP.' },
+  { target: 'nav-sales', control: 'Ventas', path: '/ventas', title: 'Folios, recibos y pagarés', description: 'Consulta folios registrados, abonos y genera PDFs originales con tu logotipo.' },
+  { target: 'nav-products', control: 'Inventario', path: '/productos', title: 'Inventario y stock', description: 'Revisa existencias físicas, apartados, etiquetas de precios y movimientos.' },
+  { target: 'nav-showroom-3d', control: 'Showroom & 3D', path: '/inventario-3d', title: 'Showroom y Comparador 3D', description: 'Inspecciona muebles en 3D con medidas reales, compara 2 modelos lado a lado y simula habitaciones.' },
+  { target: 'nav-ai-studio', control: 'Estudio IA 3D', path: '/estudio-ia', title: 'Foto a Modelo 3D + IA', description: 'Sube una foto para generar modelos 3D completos y textos comerciales para WhatsApp.' },
+  { target: 'nav-purchases', control: 'Compras', path: '/compras', title: 'Proveedores y CPP', description: 'Probemos crear un proveedor y orden temporal en Cuentas por Pagar.' },
   ...PURCHASE_GUIDE,
-  { target: 'nav-deliveries', control: 'Entregas', path: '/entregas', title: 'Entregas y rutas', description: 'Consulta pedidos asignados, firmas y evidencia.' },
-  { target: 'alerts', control: 'Alertas', title: 'Campana de avisos', description: 'Abre la campana para consultar alertas y notificaciones del equipo.' },
+  { target: 'nav-deliveries', control: 'Entregas', path: '/entregas', title: 'Entregas, rutas y rastreo GPS', description: 'Asigna choferes, consulta rutas optimizadas, firmas de recibido y rastreo en vivo.' },
+  { target: 'nav-cash', control: 'Caja', path: '/caja', title: 'Corte de caja y bitácora', description: 'Realiza cortes diarios por efectivo, tarjeta y transferencia con doble confirmación.' },
+  { target: 'alerts', control: 'Alertas', title: 'Campana de avisos', description: 'Abre la campana para consultar alertas de entregas, abonos y stock bajo.' },
 ];
 
 const SELLER_GUIDE: GuidedStep[] = [
   { target: 'nav-customers', control: 'Clientes', path: '/clientes', title: 'Clientes', description: 'Consulta compradores y líneas de crédito. Probaremos un alta rápida temporal.' },
   { target: 'customer-new', control: 'Nuevo cliente', path: '/clientes', title: 'Nuevo cliente de prueba', description: 'Abre el formulario; se rellenan únicamente los campos obligatorios.' },
-  { target: 'customer-save', control: 'Guardar datos', path: '/clientes', title: 'Guardar cliente temporal', description: 'Guarda el cliente temporal (se borrará automáticamente al finalizar).' },
+  { target: 'customer-save', control: 'Guardar datos', path: '/clientes', title: 'Guardar cliente temporal', description: 'Guarda el cliente temporal (se borrará automáticamente al finalizar).', waitForEvent: true },
   { target: 'nav-new-sale', control: 'Nueva venta', path: '/nueva-venta', title: 'Nueva venta', description: 'Vamos al punto de venta para armar una operación de práctica.' },
   ...SALES_GUIDE,
   { target: 'nav-sales', control: 'Ventas', path: '/ventas', title: 'Ventas registradas', description: 'Consulta folios, abonos, saldo y documentos imprimibles.' },
+  { target: 'nav-showroom-3d', control: 'Showroom & 3D', path: '/inventario-3d', title: 'Showroom & Comparador 3D', description: 'Muestra muebles en 3D con medidas, compara modelos y prueba acabados con tu cliente.' },
+  { target: 'nav-ai-studio', control: 'Estudio IA 3D', path: '/estudio-ia', title: 'Estudio IA 3D', description: 'Convierte fotos en fichas 3D y mensajes listos para enviar por WhatsApp.' },
   { target: 'nav-deliveries', control: 'Entregas', path: '/entregas', title: 'Entregas', description: 'Sigue el estado de entrega de tus ventas.' },
   { target: 'alerts', control: 'Alertas', title: 'Avisos', description: 'Abre la campana para revisar alertas del día.' },
 ];
 
 const DRIVER_GUIDE: GuidedStep[] = [
-  { target: 'nav-deliveries', control: 'Entregas', path: '/entregas', title: 'Entregas asignadas', description: 'Revisa pedidos, direcciones, teléfonos y confirma entregas con firma.' },
-  { target: 'nav-products', control: 'Inventario', path: '/productos', title: 'Productos', description: 'Consulta medidas, categoría y disponibilidad de los muebles.' },
-  { target: 'alerts', control: 'Alertas', title: 'Avisos', description: 'Abre la campana para consultar alertas de entregas pendientes.' },
+  { target: 'nav-deliveries', control: 'Entregas', path: '/entregas', title: 'Entregas y rutas asignadas', description: 'Revisa pedidos, direcciones, teléfonos y confirma entregas con firma digital.' },
+  { target: 'nav-products', control: 'Inventario', path: '/productos', title: 'Productos y medidas', description: 'Consulta dimensiones y categoría de los muebles antes de cargar la unidad.' },
+  { target: 'alerts', control: 'Alertas', title: 'Avisos del día', description: 'Abre la campana para consultar alertas de entregas pendientes.' },
 ];
 
 const COLLECTOR_GUIDE: GuidedStep[] = [
-  { target: 'nav-collections', control: 'Cobranza', path: '/cobranza', title: 'Cobranza y pagos reportados', description: 'Concilia abonos reportados en domicilio y da seguimiento a vencidos.' },
-  { target: 'nav-sales', control: 'Ventas', path: '/ventas', title: 'Ventas', description: 'Abre cualquier folio para registrar abonos o notas de gestión.' },
+  { target: 'nav-collections', control: 'Cobranza', path: '/cobranza', title: 'Cobranza y pagos reportados', description: 'Concilia abonos reportados en domicilio y da seguimiento a cuentas vencidas.' },
+  { target: 'nav-sales', control: 'Ventas', path: '/ventas', title: 'Ventas y recibos', description: 'Abre cualquier folio para registrar abonos, ver saldo o enviar WhatsApp.' },
   { target: 'alerts', control: 'Alertas', title: 'Avisos', description: 'Revisa la campana para pagos pendientes de captura.' },
 ];
 
 const WAREHOUSE_GUIDE: GuidedStep[] = [
   { target: 'nav-products', control: 'Inventario', path: '/productos', title: 'Catálogo e inventario', description: 'Ajusta existencias y verifica mínimos de stock.' },
   { target: 'nav-purchases', control: 'Compras', path: '/compras', title: 'Compras a proveedor', description: 'Recibe órdenes pedidas para sumar piezas automáticamente.' },
+  ...PURCHASE_GUIDE,
   { target: 'nav-deliveries', control: 'Entregas', path: '/entregas', title: 'Entregas', description: 'Programa entregas y revisa evidencia firmada.' },
 ];
 
@@ -263,6 +277,8 @@ export function FirstRunTutorial() {
   const [startingSandbox, setStartingSandbox] = useState(false);
   const [sandboxSession, setSandboxSession] = useState<TutorialSession | null>(null);
   const [targetMissing, setTargetMissing] = useState(false);
+  const [showChecklist, setShowChecklist] = useState(false);
+  const [retargetTick, setRetargetTick] = useState(0);
 
   const role = (user?.role ?? 'admin') as TutorialRole;
   const steps =
@@ -469,8 +485,11 @@ export function FirstRunTutorial() {
         const clicked = event.target;
         if (!(clicked instanceof Node) || !target.contains(clicked)) return;
         if (interaction === 'change' && target instanceof HTMLSelectElement && !target.value) return;
-        // Let submit buttons handle their async mutation cleanly before advancing via nova:tour-advance or short delay
         restoreTarget();
+        if (active.waitForEvent) {
+          // Espera a que la mutación o guardado termine con éxito (nova:tour-advance)
+          return;
+        }
         window.setTimeout(() => {
           setGuidedStep((cur) => (cur === guidedStep ? cur + 1 : cur));
         }, 120);
@@ -494,7 +513,7 @@ export function FirstRunTutorial() {
       cleanupRef.current?.();
       cleanupRef.current = null;
     };
-  }, [guided, guidedStep, guidedSteps, location.pathname, navigate, finish]);
+  }, [guided, guidedStep, guidedSteps, location.pathname, navigate, finish, retargetTick]);
 
   const active = steps[step] ?? steps[0]!;
   const Icon = active.icon;
@@ -593,25 +612,91 @@ export function FirstRunTutorial() {
             className="pointer-events-auto fixed bottom-4 right-4 z-[120] w-[min(26rem,calc(100vw-2rem))] rounded-2xl border-2 border-primary-400 bg-white p-4 shadow-2xl dark:border-primary-700 dark:bg-neutral-900"
             aria-live="polite"
           >
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-primary-700 dark:text-primary-300">
                 Guía completa · {guidedStep + 1} / {guidedSteps.length}
               </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setShowChecklist((v) => !v)}
+                  title="Ver temario de capacitación"
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                >
+                  <ListChecks className="h-3.5 w-3.5" /> Temario
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void finish(true)}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-error-DEFAULT hover:bg-error-bg/60 dark:hover:bg-error-bgDark/40"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Salir y limpiar
+                </button>
+              </div>
+            </div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
+              <div
+                className="h-full rounded-full bg-primary-600 transition-all duration-300"
+                style={{ width: `${Math.round(((guidedStep + 1) / guidedSteps.length) * 100)}%` }}
+              />
+            </div>
+            <h2 className="mt-2.5 text-base font-bold text-neutral-900 dark:text-neutral-50">{activeGuided.title}</h2>
+            <p className="mt-1 text-sm leading-5 text-neutral-600 dark:text-neutral-300">{activeGuided.description}</p>
+            {activeGuided.tip && (
+              <p className="mt-1.5 text-xs italic text-emerald-700 dark:text-emerald-300">
+                Tip: {activeGuided.tip}
+              </p>
+            )}
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-primary-50 px-3 py-2 text-xs font-semibold text-primary-900 dark:bg-primary-950/50 dark:text-primary-200">
+              <span className="flex-1">
+                {targetMissing
+                  ? `Control “${activeGuided.control}” no visible ahora; pulsa Siguiente para continuar.`
+                  : activeGuided.waitForEvent
+                    ? `Haz clic en “${activeGuided.control}” para guardar y avanzar automáticamente.`
+                    : `Interactúa con “${activeGuided.control}” resaltado en naranja.`}
+              </span>
               <button
                 type="button"
-                onClick={() => void finish(true)}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-error-DEFAULT hover:bg-error-bg/60 dark:hover:bg-error-bgDark/40"
+                onClick={() => setRetargetTick((k) => k + 1)}
+                title="Volver a enfocar elemento"
+                className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-bold text-primary-700 hover:bg-primary-100 dark:text-primary-200 dark:hover:bg-primary-900/60"
               >
-                <Trash2 className="h-3.5 w-3.5" /> Salir y limpiar
+                <Crosshair className="h-3.5 w-3.5" /> Enfocar
               </button>
             </div>
-            <h2 className="mt-2 text-base font-bold text-neutral-900 dark:text-neutral-50">{activeGuided.title}</h2>
-            <p className="mt-1 text-sm leading-5 text-neutral-600 dark:text-neutral-300">{activeGuided.description}</p>
-            <p className="mt-3 rounded-xl bg-primary-50 px-3 py-2 text-xs font-semibold text-primary-900 dark:bg-primary-950/50 dark:text-primary-200">
-              {targetMissing
-                ? `Control “${activeGuided.control}” no visible ahora; pulsa Siguiente para continuar.`
-                : `Haz clic / interactúa con “${activeGuided.control}” resaltado en naranja.`}
-            </p>
+            {showChecklist && (
+              <div className="mt-3 max-h-44 overflow-y-auto rounded-xl border border-neutral-200 bg-neutral-50/90 p-2 dark:border-neutral-800 dark:bg-neutral-950/60">
+                <p className="px-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                  Módulos de práctica
+                </p>
+                <div className="space-y-1">
+                  {guidedSteps.map((item, idx) => {
+                    const done = idx < guidedStep;
+                    const current = idx === guidedStep;
+                    return (
+                      <button
+                        key={`${item.target}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setTargetMissing(false);
+                          setGuidedStep(idx);
+                        }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-xs transition-colors ${
+                          current
+                            ? 'bg-primary-100 font-bold text-primary-900 dark:bg-primary-950/70 dark:text-primary-100'
+                            : done
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : 'text-neutral-600 hover:bg-neutral-200/60 dark:text-neutral-400 dark:hover:bg-neutral-800'
+                        }`}
+                      >
+                        <CheckCircle2 className={`h-3.5 w-3.5 shrink-0 ${done ? 'opacity-100' : 'opacity-25'}`} />
+                        <span className="truncate">{idx + 1}. {item.title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <div className="mt-3 flex items-center justify-between gap-2">
               {guidedStep > 0 ? (
                 <Button type="button" size="xs" variant="ghost" onClick={() => setGuidedStep((c) => Math.max(0, c - 1))}>

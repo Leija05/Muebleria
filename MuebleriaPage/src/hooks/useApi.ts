@@ -388,6 +388,14 @@ export function useSetDeliveryReady() {
   });
 }
 
+export function useUpdateDeliveryLocation() {
+  const invalidate = useInvalidateAll();
+  return useMutation<{ id: number; lat: number; lng: number; saved: boolean }, ApiError, { id: number; lat: number; lng: number }>({
+    mutationFn: ({ id, lat, lng }) => api.put(`/deliveries/${id}/location`, { lat, lng }),
+    onSuccess: invalidate,
+  });
+}
+
 export function useAssignDeliveryTrip() {
   const invalidate = useInvalidateAll();
   return useMutation<{ ok: boolean; trip_no: number; updated: number }, ApiError, { delivery_ids: number[]; trip_no: number }>({

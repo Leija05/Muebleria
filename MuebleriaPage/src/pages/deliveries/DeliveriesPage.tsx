@@ -20,6 +20,7 @@ import { MapPin, Printer, Truck, Check, XCircle, Phone, Eye, ClipboardCheck, Pac
 import { BrandLogo } from '@components/ui/BrandLogo';
 import { SignatureCapture } from '@components/deliveries/SignatureCapture';
 import { DeliveryChecklistModal } from '@components/deliveries/DeliveryChecklistModal';
+import { LiveDriversMap } from '@components/deliveries/LiveDriversMap';
 import { DeliveryRoutesPanel } from './DeliveryRoutesPanel';
 import { SuccessCelebration } from '@components/ui/SuccessCelebration';
 import { api } from '@lib/api';
@@ -42,6 +43,7 @@ export function DeliveriesPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [activeTab, setActiveTab] = useState<'list' | 'routes' | 'tracking'>('list');
   const [checklistTarget, setChecklistTarget] = useState<DeliveryRecord | null>(null);
+  const [selectedDriverId, setSelectedDriverId] = useState<number | null>(null);
 
   const { data: deliveries = [], isLoading } = useDeliveries(date || undefined);
   const { data: liveTracking, refetch: refetchTracking, isFetching: trackingFetching } = useDriverLocations(true);
@@ -475,90 +477,119 @@ export function DeliveriesPage() {
             </div>
 
             {(!liveTracking?.drivers || liveTracking.drivers.length === 0) ? (
-              <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-700 p-8 text-center text-sm text-neutral-500">
-                Ningún repartidor ha compartido ubicación todavía. El rastreo comienza al pulsar <strong>Iniciar ruta</strong> en la app móvil.
+              <div className="space-y-4">
+                <LiveDriversMap
+                  branch={liveTracking?.branch ?? { lat: 27.4858, lng: -99.5075 }}
+                  drivers={[]}
+                  selectedDriverId={null}
+                  onSelectDriver={setSelectedDriverId}
+                />
+                <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-700 p-6 text-center text-sm text-neutral-500">
+                  Ningún repartidor ha compartido ubicación todavía. El rastreo comienza al pulsar <strong>Iniciar ruta</strong> en la app móvil.
+                </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {liveTracking.drivers.map((driver) => {
-                  const hasCoords = typeof driver.lat === 'number' && typeof driver.lng === 'number';
-                  const mapsUrl = hasCoords ? `https://www.google.com/maps?q=${driver.lat},${driver.lng}` : null;
-                  const distText =
-                    typeof driver.distance_to_branch_m === 'number'
-                      ? driver.distance_to_branch_m >= 1000
-                        ? `${(driver.distance_to_branch_m / 1000).toFixed(2)} km`
-                        : `${Math.round(driver.distance_to_branch_m)} m`
-                      : '—';
-                  return (
-                    <div
-                      key={driver.user_id}
-                      className={`rounded-2xl border p-4 space-y-3 transition-colors ${
-                        driver.tracking
-                          ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20'
-                          : 'border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-900/40'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
-                            <Truck className="h-4 w-4 text-primary-700" />
-                            {driver.user_name}
+              <div className="space-y-4">
+                <LiveDriversMap
+                  branch={liveTracking.branch}
+                  drivers={liveTracking.drivers}
+                  selectedDriverId={selectedDriverId}
+                  onSelectDriver={(uid) => setSelectedDriverId(uid)}
+                />
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {liveTracking.drivers.map((driver) => {
+                    const hasCoords = typeof driver.lat === 'number' && typeof driver.lng === 'number';
+                    const mapsUrl = hasCoords ? `https://www.google.com/maps?q=${driver.lat},${driver.lng}` : null;
+                    const distText =
+                      typeof driver.distance_to_branch_m === 'number'
+                        ? driver.distance_to_branch_m >= 1000
+                          ? `${(driver.distance_to_branch_m / 1000).toFixed(2)} km`
+                          : `${Math.round(driver.distance_to_branch_m)} m`
+                        : '—';
+                    const isSelected = selectedDriverId === driver.user_id;
+                    return (
+                      <div
+                        key={driver.user_id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedDriverId(driver.user_id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedDriverId(driver.user_id);
+                          }
+                        }}
+                        className={`rounded-2xl border p-4 space-y-3 transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'ring-2 ring-primary-600 border-primary-400 dark:border-primary-600'
+                            : driver.tracking
+                              ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20'
+                              : 'border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-900/40'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+                              <Truck className="h-4 w-4 text-primary-700" />
+                              {driver.user_name}
+                            </p>
+                            <p className="text-xs text-neutral-500 mt-0.5">
+                              {driver.tracking
+                                ? driver.returning_to_branch
+                                  ? 'Regresando a sucursal'
+                                  : driver.delivery_id
+                                    ? `En ruta · Entrega #${driver.delivery_id}${driver.delivery_customer ? ` (${driver.delivery_customer})` : ''}`
+                                    : 'En ruta'
+                                : driver.stopped_reason ?? 'En sucursal (rastreo detenido)'}
+                            </p>
+                          </div>
+                          <Badge variant={driver.tracking ? 'success' : 'neutral'} size="sm" dot>
+                            {driver.tracking ? 'En vivo' : 'Detenido'}
+                          </Badge>
+                        </div>
+
+                        {driver.delivery_address && driver.tracking && (
+                          <p className="text-xs text-neutral-600 dark:text-neutral-300 flex items-center gap-1.5">
+                            <MapPin className="h-3.5 w-3.5 shrink-0 text-primary-700" />
+                            <span className="truncate">{driver.delivery_address}</span>
                           </p>
-                          <p className="text-xs text-neutral-500 mt-0.5">
-                            {driver.tracking
-                              ? driver.returning_to_branch
-                                ? 'Regresando a sucursal'
-                                : driver.delivery_id
-                                  ? `En ruta · Entrega #${driver.delivery_id}${driver.delivery_customer ? ` (${driver.delivery_customer})` : ''}`
-                                  : 'En ruta'
-                              : driver.stopped_reason ?? 'En sucursal (rastreo detenido)'}
-                          </p>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-2 text-xs rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800 p-2.5">
+                          <div>
+                            <span className="text-neutral-500 block text-[10px] uppercase font-bold">Distancia a sucursal</span>
+                            <span className="font-semibold text-neutral-900 dark:text-neutral-100">{distText}</span>
+                          </div>
+                          <div>
+                            <span className="text-neutral-500 block text-[10px] uppercase font-bold">Último reporte</span>
+                            <span className="font-semibold text-neutral-900 dark:text-neutral-100">
+                              {driver.updated_at ? new Date(driver.updated_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'}
+                            </span>
+                          </div>
                         </div>
-                        <Badge variant={driver.tracking ? 'success' : 'neutral'} size="sm" dot>
-                          {driver.tracking ? 'En vivo' : 'Detenido'}
-                        </Badge>
+
+                        {hasCoords && (
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-mono text-neutral-500">
+                              {driver.lat!.toFixed(5)}, {driver.lng!.toFixed(5)}
+                            </span>
+                            {mapsUrl && (
+                              <a
+                                href={mapsUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 font-semibold text-primary-700 dark:text-primary-400 hover:underline"
+                              >
+                                Ver en mapa <ExternalLink className="h-3.5 w-3.5" />
+                              </a>
+                            )}
+                          </div>
+                        )}
                       </div>
-
-                      {driver.delivery_address && driver.tracking && (
-                        <p className="text-xs text-neutral-600 dark:text-neutral-300 flex items-center gap-1.5">
-                          <MapPin className="h-3.5 w-3.5 shrink-0 text-primary-700" />
-                          <span className="truncate">{driver.delivery_address}</span>
-                        </p>
-                      )}
-
-                      <div className="grid grid-cols-2 gap-2 text-xs rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800 p-2.5">
-                        <div>
-                          <span className="text-neutral-500 block text-[10px] uppercase font-bold">Distancia a sucursal</span>
-                          <span className="font-semibold text-neutral-900 dark:text-neutral-100">{distText}</span>
-                        </div>
-                        <div>
-                          <span className="text-neutral-500 block text-[10px] uppercase font-bold">Último reporte</span>
-                          <span className="font-semibold text-neutral-900 dark:text-neutral-100">
-                            {driver.updated_at ? new Date(driver.updated_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'}
-                          </span>
-                        </div>
-                      </div>
-
-                      {hasCoords && (
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-mono text-neutral-500">
-                            {driver.lat!.toFixed(5)}, {driver.lng!.toFixed(5)}
-                          </span>
-                          {mapsUrl && (
-                            <a
-                              href={mapsUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 font-semibold text-primary-700 dark:text-primary-400 hover:underline"
-                            >
-                              Ver en mapa <ExternalLink className="h-3.5 w-3.5" />
-                            </a>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             )}
           </CardContent>

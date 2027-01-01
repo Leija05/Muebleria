@@ -7,6 +7,7 @@ import { PrintDocs } from '@components/print/PrintDocs';
 import { LicenseGate } from '@components/license/LicenseGate';
 import { RenewalModal } from '@components/license/RenewalModal';
 import { FurnitureComparator3D } from '@components/three/FurnitureComparator3D';
+import { LiveDriversMap } from '@components/deliveries/LiveDriversMap';
 import {
   classifyPriceCategory,
   formatPriceShort,
@@ -294,5 +295,36 @@ describe('Comparador 3D de muebles', () => {
     expect(screen.getByText('Comparador & Personalizador 3D en piso')).toBeInTheDocument();
     expect(screen.getByText(/Sofá Aurora 3P es 40 cm más ancho/i)).toBeInTheDocument();
     expect(screen.getByText(/Con -20%: \$8,000\.00/i)).toBeInTheDocument();
+  });
+});
+
+describe('Mapa de rastreo en vivo', () => {
+  it('muestra sucursal, repartidores con GPS en vivo y distancia', () => {
+    render(
+      <LiveDriversMap
+        branch={{ lat: 27.4858, lng: -99.5075, address: 'Av. Niños Héroes #2021' }}
+        drivers={[
+          {
+            user_id: 7,
+            user_name: 'Pedro Reparto',
+            role: 'repartidor',
+            lat: 27.5007,
+            lng: -99.5472,
+            delivery_id: 10,
+            delivery_customer: 'Ana López Pérez',
+            returning_to_branch: false,
+            distance_to_branch_m: 1450,
+            tracking: true,
+          },
+        ]}
+        selectedDriverId={7}
+        onSelectDriver={vi.fn()}
+      />
+    );
+    expect(screen.getByText(/1 en vivo · 1 con GPS/i)).toBeInTheDocument();
+    expect(screen.getByText('Sucursal')).toBeInTheDocument();
+    expect(screen.getAllByText(/Pedro Reparto/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Entrega #10 · Ana López Pérez/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sucursal: 1\.45 km/i)).toBeInTheDocument();
   });
 });

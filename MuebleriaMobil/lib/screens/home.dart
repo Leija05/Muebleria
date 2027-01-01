@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../design_system.dart';
 import '../models.dart';
+import '../widgets/action_success.dart';
 import '../widgets/first_run_tutorial.dart';
 import '../widgets/nova_logo.dart';
 import '../widgets/update_sheet.dart';
@@ -32,9 +33,18 @@ class _TabItem {
 
 class _GuideStep {
   final String label;
+  final String title;
   final String description;
+  final String actionHint;
+  final String? expectedAction;
 
-  const _GuideStep(this.label, this.description);
+  const _GuideStep({
+    required this.label,
+    required this.title,
+    required this.description,
+    required this.actionHint,
+    this.expectedAction,
+  });
 }
 
 class Home extends StatefulWidget {
@@ -52,44 +62,161 @@ class _HomeState extends State<Home> {
   bool _tutorialShown = false;
   bool _interactiveGuide = false;
   int _guideStep = 0;
+  final Set<int> _completedGuideSteps = <int>{};
 
   List<_GuideStep> get _guideSteps {
     switch (Session.role) {
       case 'admin':
         return const [
-          _GuideStep('Inicio', 'Revisa el resumen general y vuelve aquí para tener una vista rápida del negocio.'),
-          _GuideStep('Ventas', 'Consulta folios, pagos, saldos y productos de las operaciones.'),
-          _GuideStep('Inventario', 'En Productos revisa existencias; en Compras usa Nueva compra para pedir muebles y Nuevo proveedor para registrar a quien los surte.'),
-          _GuideStep('Entregas', 'Sigue pedidos, rutas, firmas y comprobantes de recepción.'),
-          _GuideStep('IA 3D', 'Abre el estudio para trabajar con fotos y modelos de muebles.'),
-          _GuideStep('Cuenta', 'Administra tus datos y preferencias de la aplicación.'),
+          _GuideStep(
+            label: 'Inicio',
+            title: '1. Panel ejecutivo y KPIs',
+            description: 'Supervisa ventas del día, cartera por cobrar, vencidos y stock bajo en tiempo real.',
+            actionHint: 'Explora los indicadores de hoy o pulsa Siguiente.',
+          ),
+          _GuideStep(
+            label: 'Ventas',
+            title: '2. Registra una venta de práctica',
+            description: 'El carrito ya viene listo con tu Cliente de Prueba y producto preseleccionado.',
+            actionHint: 'Toca "+ Nueva venta", prueba Contado/Crédito y guarda para avanzar en automático.',
+            expectedAction: 'sale_created',
+          ),
+          _GuideStep(
+            label: 'Inventario',
+            title: '3. Proveedores y pedidos CPP',
+            description: 'En Compras crea un proveedor temporal y registra un pedido a Cuentas por Pagar.',
+            actionHint: 'Entra a la pestaña Compras y toca "Nuevo proveedor" o "Nueva compra".',
+            expectedAction: 'supplier_created',
+          ),
+          _GuideStep(
+            label: 'Inventario',
+            title: '4. Orden de compra de práctica',
+            description: 'Registra una orden con el proveedor y mueble ya preseleccionados.',
+            actionHint: 'Toca "Nueva compra" y guarda el pedido para avanzar.',
+            expectedAction: 'purchase_created',
+          ),
+          _GuideStep(
+            label: 'Entregas',
+            title: '5. Rutas, GPS y firmas',
+            description: 'Consulta pedidos asignados, abre mapa, activa seguimiento en vivo y recaba firma.',
+            actionHint: 'Revisa los filtros de estado y pulsa Siguiente.',
+          ),
+          _GuideStep(
+            label: 'IA 3D',
+            title: '6. Estudio IA 3D',
+            description: 'Toma o sube fotos de muebles para generar modelos 3D completos y textos comerciales.',
+            actionHint: 'Explora la reconstrucción 3D o pulsa Siguiente.',
+          ),
+          _GuideStep(
+            label: 'Cuenta',
+            title: '7. Perfil, tema y cierre',
+            description: 'Gestiona tu cuenta, licencia, tema claro/oscuro y actualizaciones.',
+            actionHint: 'Pulsa Finalizar para borrar todos los registros de práctica.',
+          ),
         ];
       case 'vendedor':
         return const [
-          _GuideStep('Ventas', 'Busca ventas, abre folios y consulta pagos y saldos.'),
-          _GuideStep('Inventario', 'Confirma existencias antes de armar un pedido.'),
-          _GuideStep('Entregas', 'Sigue el avance de los pedidos asociados a tus ventas.'),
-          _GuideStep('IA 3D', 'Abre el estudio para revisar las herramientas de fotos y modelos.'),
-          _GuideStep('Cuenta', 'Administra tus datos y preferencias de la aplicación.'),
+          _GuideStep(
+            label: 'Ventas',
+            title: '1. Registra una venta de práctica',
+            description: 'El Cliente de Prueba y producto ya están listos para que pruebes el punto de venta.',
+            actionHint: 'Toca "+ Nueva venta" y guarda una venta de prueba para avanzar automáticamente.',
+            expectedAction: 'sale_created',
+          ),
+          _GuideStep(
+            label: 'Inventario',
+            title: '2. Consulta existencias',
+            description: 'Verifica disponibilidad real (stock menos apartados) antes de cerrar un pedido.',
+            actionHint: 'Revisa filtros de stock y pulsa Siguiente.',
+          ),
+          _GuideStep(
+            label: 'Entregas',
+            title: '3. Avance de entregas',
+            description: 'Monitorea en tiempo real qué ventas ya fueron entregadas en domicilio.',
+            actionHint: 'Consulta las entregas y pulsa Siguiente.',
+          ),
+          _GuideStep(
+            label: 'IA 3D',
+            title: '4. Estudio IA 3D y WhatsApp',
+            description: 'Convierte fotos en modelos 3D y genera mensajes listos para enviar al cliente.',
+            actionHint: 'Explora el estudio y pulsa Siguiente.',
+          ),
+          _GuideStep(
+            label: 'Cuenta',
+            title: '5. Cierre de capacitación',
+            description: 'Todo lo registrado en práctica se limpiará automáticamente.',
+            actionHint: 'Pulsa Finalizar para limpiar y comenzar.',
+          ),
         ];
       case 'repartidor':
         return const [
-          _GuideStep('Entregas', 'Revisa el domicilio, inicia la ruta y confirma quién recibió el pedido.'),
-          _GuideStep('Cuenta', 'Administra tus datos y preferencias de la aplicación.'),
+          _GuideStep(
+            label: 'Entregas',
+            title: '1. Ruta y rastreo GPS en vivo',
+            description: 'Marca En ruta para enviar ubicación en tiempo real; al volver a sucursal se detiene solo.',
+            actionHint: 'Revisa tus entregas programadas y pulsa Siguiente.',
+          ),
+          _GuideStep(
+            label: 'Entregas',
+            title: '2. Firma digital y cobro en sitio',
+            description: 'Al entregar, captura quién recibe, firma dentro del recuadro y reporta si hubo abono.',
+            actionHint: 'Consulta las tarjetas de entrega y pulsa Siguiente.',
+          ),
+          _GuideStep(
+            label: 'Cuenta',
+            title: '3. Tu cuenta de reparto',
+            description: 'Revisa tu sesión, tema y actualizaciones disponibles.',
+            actionHint: 'Pulsa Finalizar para completar la guía.',
+          ),
         ];
       case 'cobrador':
         return const [
-          _GuideStep('Cobranza', 'Registra abonos y concilia los pagos que reporta el reparto.'),
-          _GuideStep('Ventas', 'Abre folios para revisar el saldo y los pagos aplicados.'),
-          _GuideStep('IA 3D', 'Consulta las herramientas de fotos y modelos de muebles.'),
-          _GuideStep('Cuenta', 'Administra tus datos y preferencias de la aplicación.'),
+          _GuideStep(
+            label: 'Cobranza',
+            title: '1. Cartera vencida y abonos',
+            description: 'Registra abonos en visita o concilia los pagos reportados por el repartidor.',
+            actionHint: 'Revisa las cuentas pendientes y pulsa Siguiente.',
+          ),
+          _GuideStep(
+            label: 'Ventas',
+            title: '2. Detalle de folios y saldos',
+            description: 'Abre cualquier folio para revisar su historial de pagos y recibos.',
+            actionHint: 'Consulta el historial y pulsa Siguiente.',
+          ),
+          _GuideStep(
+            label: 'Cuenta',
+            title: '3. Cierre de capacitación',
+            description: 'Tu perfil y sesión quedan listos para trabajar sin datos temporales.',
+            actionHint: 'Pulsa Finalizar para limpiar y empezar.',
+          ),
         ];
       default:
         return const [
-          _GuideStep('Inventario', 'Consulta existencias y movimientos de muebles.'),
-          _GuideStep('Entregas', 'Revisa el avance de los pedidos y sus comprobantes.'),
-          _GuideStep('IA 3D', 'Consulta las herramientas de fotos y modelos de muebles.'),
-          _GuideStep('Cuenta', 'Administra tus datos y preferencias de la aplicación.'),
+          _GuideStep(
+            label: 'Inventario',
+            title: '1. Control de existencias',
+            description: 'Consulta stock físico, apartados y ajusta entradas o salidas manuales.',
+            actionHint: 'Revisa el catálogo y pulsa Siguiente.',
+          ),
+          _GuideStep(
+            label: 'Inventario',
+            title: '2. Proveedor y orden CPP',
+            description: 'En la pestaña Compras registra una orden de práctica con el proveedor preseleccionado.',
+            actionHint: 'Ve a Compras y crea un pedido de prueba para avanzar automáticamente.',
+            expectedAction: 'purchase_created',
+          ),
+          _GuideStep(
+            label: 'Entregas',
+            title: '3. Despacho y evidencias',
+            description: 'Supervisa qué ventas ya tienen ruta asignada o firma de entrega.',
+            actionHint: 'Consulta entregas y pulsa Siguiente.',
+          ),
+          _GuideStep(
+            label: 'Cuenta',
+            title: '4. Cierre de capacitación',
+            description: 'Al finalizar se eliminarán la orden y los datos de prueba.',
+            actionHint: 'Pulsa Finalizar para limpiar todo.',
+          ),
         ];
     }
   }
@@ -215,12 +342,35 @@ class _HomeState extends State<Home> {
   void initState() {
     super.initState();
     _alertsFuture = _loadAlerts();
+    Session.tourActionNotifier.addListener(_onTourAction);
     if (Session.tutorialPending) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _showFirstRunTutorial());
     }
     _alertsTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted && Session.isLoggedIn) _refreshAlerts();
     });
+  }
+
+  void _onTourAction() {
+    if (!mounted || !_interactiveGuide || _guideStep >= _guideSteps.length) return;
+    final raw = Session.tourActionNotifier.value;
+    if (raw == null || raw.isEmpty) return;
+    final action = raw.split('|').first;
+    final current = _guideSteps[_guideStep];
+    if (current.expectedAction == action) {
+      setState(() {
+        _completedGuideSteps.add(_guideStep);
+        if (_guideStep + 1 < _guideSteps.length) {
+          _guideStep++;
+          final nextTab = _tabs.indexWhere((t) => t.label == _guideSteps[_guideStep].label);
+          if (nextTab >= 0) _index = nextTab;
+        }
+      });
+      toast(context, '¡Paso práctico completado!');
+      if (_guideStep == _guideSteps.length - 1 && _completedGuideSteps.contains(_guideStep)) {
+        unawaited(_completeTutorial(showSummary: true));
+      }
+    }
   }
 
   Future<void> _showFirstRunTutorial() async {
@@ -240,25 +390,41 @@ class _HomeState extends State<Home> {
         }
       } catch (_) {}
       if (!mounted) return;
+      final firstTab = _guideSteps.isNotEmpty
+          ? _tabs.indexWhere((t) => t.label == _guideSteps.first.label)
+          : 0;
       setState(() {
         _interactiveGuide = true;
         _guideStep = 0;
+        _completedGuideSteps.clear();
+        if (firstTab >= 0) _index = firstTab;
       });
       return;
     }
-    await _completeTutorial();
+    await _completeTutorial(showSummary: false);
   }
 
-  Future<void> _completeTutorial() async {
-    if (mounted) setState(() => _interactiveGuide = false);
+  Future<void> _completeTutorial({bool showSummary = true}) async {
+    final wasInteractive = _interactiveGuide;
+    if (mounted) {
+      setState(() {
+        _interactiveGuide = false;
+        _completedGuideSteps.clear();
+      });
+    }
     final sid = Session.tutorialSessionId;
     try {
-      if (sid != null && sid.isNotEmpty) {
-        await Api.post('/tutorial/session/cleanup', {'session_id': sid});
-      }
+      await Api.post('/tutorial/session/cleanup', sid != null && sid.isNotEmpty ? {'session_id': sid} : {});
       if (Session.tutorialPending) {
         await Api.post('/tutorial/complete', {});
         await Session.completeTutorialLocally();
+      }
+      if (mounted && wasInteractive && showSummary) {
+        await showActionSuccess(
+          context,
+          title: '¡Capacitación completada!',
+          detail: 'Todos los registros de prueba se eliminaron y tu sistema quedó limpio.',
+        );
       }
     } catch (error) {
       if (mounted) toast(context, error, error: true);
@@ -269,6 +435,7 @@ class _HomeState extends State<Home> {
 
   @override
   void dispose() {
+    Session.tourActionNotifier.removeListener(_onTourAction);
     _alertsTimer?.cancel();
     super.dispose();
   }
@@ -527,25 +694,40 @@ class _HomeState extends State<Home> {
           if (_interactiveGuide && _guideStep < _guideSteps.length)
             _InteractiveGuideCard(
               step: _guideSteps[_guideStep],
+              steps: _guideSteps,
+              completedSteps: _completedGuideSteps,
               index: _guideStep,
               total: _guideSteps.length,
-              onExit: _completeTutorial,
-              onNext: () {
-                final expected = _guideSteps[_guideStep];
-                final idx = tabs.indexWhere((t) => t.label == expected.label);
-                if (idx >= 0) {
-                  setState(() {
-                    _index = idx;
-                    if (_guideStep + 1 >= _guideSteps.length) {
-                      _interactiveGuide = false;
-                      unawaited(_completeTutorial());
-                    } else {
-                      _guideStep++;
+              onExit: () => _completeTutorial(showSummary: false),
+              onPrevious: _guideStep > 0
+                  ? () {
+                      final prev = _guideStep - 1;
+                      final idx = _tabs.indexWhere((t) => t.label == _guideSteps[prev].label);
+                      setState(() {
+                        _guideStep = prev;
+                        if (idx >= 0) _index = idx;
+                      });
                     }
-                  });
-                } else {
-                  unawaited(_completeTutorial());
+                  : null,
+              onSelectStep: (targetStep) {
+                final idx = _tabs.indexWhere((t) => t.label == _guideSteps[targetStep].label);
+                setState(() {
+                  _guideStep = targetStep;
+                  if (idx >= 0) _index = idx;
+                });
+              },
+              onNext: () {
+                setState(() => _completedGuideSteps.add(_guideStep));
+                if (_guideStep + 1 >= _guideSteps.length) {
+                  unawaited(_completeTutorial(showSummary: true));
+                  return;
                 }
+                final next = _guideStep + 1;
+                final idx = _tabs.indexWhere((t) => t.label == _guideSteps[next].label);
+                setState(() {
+                  _guideStep = next;
+                  if (idx >= 0) _index = idx;
+                });
               },
             ),
           Expanded(
@@ -580,18 +762,17 @@ class _HomeState extends State<Home> {
             if (_interactiveGuide && _guideStep < _guideSteps.length) {
               final expected = _guideSteps[_guideStep];
               if (tabs[i].label != expected.label) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Para continuar, toca ${expected.label} en la barra inferior.')),
-                );
+                toast(context, 'Para continuar, toca ${expected.label} en la barra inferior.');
                 return;
               }
               final finished = _guideStep + 1 >= _guideSteps.length;
               setState(() {
+                _completedGuideSteps.add(_guideStep);
                 _index = i;
                 _guideStep++;
                 if (finished) _interactiveGuide = false;
               });
-              if (finished) unawaited(_completeTutorial());
+              if (finished) unawaited(_completeTutorial(showSummary: true));
               if (i == 0) _refreshAlerts();
               return;
             }
@@ -616,18 +797,75 @@ class _HomeState extends State<Home> {
 
 class _InteractiveGuideCard extends StatelessWidget {
   final _GuideStep step;
+  final List<_GuideStep> steps;
+  final Set<int> completedSteps;
   final int index;
   final int total;
   final Future<void> Function() onExit;
+  final VoidCallback? onPrevious;
+  final ValueChanged<int> onSelectStep;
   final VoidCallback onNext;
 
   const _InteractiveGuideCard({
     required this.step,
+    required this.steps,
+    required this.completedSteps,
     required this.index,
     required this.total,
     required this.onExit,
+    required this.onPrevious,
+    required this.onSelectStep,
     required this.onNext,
   });
+
+  void _openSyllabus(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          children: [
+            Text(
+              'Temario de capacitación',
+              style: Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Toca cualquier paso para ir directo a ese módulo.',
+              style: Theme.of(ctx).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 14),
+            for (var i = 0; i < steps.length; i++)
+              ListTile(
+                leading: Icon(
+                  completedSteps.contains(i)
+                      ? Icons.check_circle_rounded
+                      : i == index
+                          ? Icons.play_circle_filled_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                  color: completedSteps.contains(i)
+                      ? AppColors.success
+                      : i == index
+                          ? AppColors.brand
+                          : Theme.of(ctx).colorScheme.outline,
+                ),
+                title: Text(
+                  steps[i].title,
+                  style: TextStyle(fontWeight: i == index ? FontWeight.w800 : FontWeight.w600),
+                ),
+                subtitle: Text(steps[i].actionHint, maxLines: 2, overflow: TextOverflow.ellipsis),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  onSelectStep(i);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -646,7 +884,7 @@ class _InteractiveGuideCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'GUÍA COMPLETA · ${index + 1}/$total',
+                    'CAPACITACIÓN · ${index + 1}/$total',
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           color: scheme.onPrimaryContainer,
                           fontWeight: FontWeight.w800,
@@ -654,7 +892,12 @@ class _InteractiveGuideCard extends StatelessWidget {
                         ),
                   ),
                 ),
-                TextButton(onPressed: onExit, child: const Text('Salir y limpiar')),
+                TextButton.icon(
+                  onPressed: () => _openSyllabus(context),
+                  icon: const Icon(Icons.checklist_rounded, size: 16),
+                  label: const Text('Temario'),
+                ),
+                TextButton(onPressed: onExit, child: const Text('Salir')),
               ],
             ),
             if (customer != null && customer.isNotEmpty)
@@ -667,28 +910,52 @@ class _InteractiveGuideCard extends StatelessWidget {
                   compact: true,
                 ),
               ),
-            Text(step.label, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+            Text(step.title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
             const SizedBox(height: 3),
             Text(step.description, style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: scheme.surface.withValues(alpha: .85),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    step.expectedAction != null
+                        ? Icons.bolt_rounded
+                        : Icons.touch_app_outlined,
+                    size: 16,
+                    color: scheme.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      step.actionHint,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 9),
             Row(
               children: [
-                Icon(Icons.touch_app_outlined, size: 17, color: scheme.primary),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Toca “${step.label}” abajo o pulsa Avanzar.',
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
+                if (onPrevious != null)
+                  TextButton(onPressed: onPrevious, child: const Text('Anterior')),
+                const Spacer(),
                 FilledButton.tonal(
                   onPressed: onNext,
-                  child: Text(index + 1 >= total ? 'Finalizar' : 'Avanzar'),
+                  child: Text(index + 1 >= total ? 'Finalizar y limpiar' : 'Siguiente'),
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            LinearProgressIndicator(value: (index + 1) / total, minHeight: 4),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(value: (index + 1) / total, minHeight: 5),
+            ),
           ],
         ),
       ),

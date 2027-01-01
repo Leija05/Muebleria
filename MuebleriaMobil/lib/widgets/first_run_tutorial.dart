@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../design_system.dart';
+
 enum FirstRunTutorialChoice { completed, fullGuide }
 
 class _TutorialStep {
@@ -22,21 +24,15 @@ Future<FirstRunTutorialChoice?> showFirstRunTutorial(
   final steps = isDriver
       ? const [
           _TutorialStep(
-            'Tu inicio',
-            'Aquí encuentras las entregas que tienes asignadas y accesos rápidos a tus tareas.',
-            ['Revisa el cliente, el domicilio y los muebles del pedido.', 'Consulta tu lista durante el recorrido.'],
-            Icons.home_outlined,
+            'Tu ruta del día',
+            'Consulta entregas pendientes, teléfonos del cliente, croquis y muebles que llevas en la unidad.',
+            ['Toca En ruta para iniciar rastreo GPS.', 'Al entregar, captura quién recibe y su firma digital.'],
+            Icons.local_shipping_outlined,
           ),
           _TutorialStep(
-            'Ruta y entrega',
-            'Abre la ubicación y actualiza el estado conforme avances con el pedido.',
-            ['Pulsa En ruta para comenzar el recorrido.', 'Al entregar, indica quién recibió y guarda su firma.'],
-            Icons.map_outlined,
-          ),
-          _TutorialStep(
-            'Cobros y evidencia',
-            'Si recibes dinero en domicilio, repórtalo para que la oficina pueda conciliarlo.',
-            ['Indica el monto y la forma de pago.', 'La administración recibe el aviso junto con la entrega confirmada.'],
+            'Cobros y retorno a sucursal',
+            'Si recibes abonos o liquidaciones en domicilio, repórtalos directo desde la app.',
+            ['Indica monto exacto y forma de pago.', 'Al volver a sucursal, el rastreo GPS se detiene automáticamente.'],
             Icons.payments_outlined,
           ),
         ]
@@ -44,14 +40,14 @@ Future<FirstRunTutorialChoice?> showFirstRunTutorial(
           ? const [
               _TutorialStep(
                 'Cobranza y vencidos',
-                'Consulta cuentas con atraso y registra abonos en tienda o visita.',
-                ['Aplica pagos totales o parciales al instante.', 'Concilia los cobros que reportan los repartidores.'],
+                'Consulta cuentas con atraso ordenadas por prioridad y registra abonos en tienda o visita.',
+                ['Aplica pagos totales o parciales al instante.', 'Concilia los cobros reportados por los repartidores.'],
                 Icons.payments_outlined,
               ),
               _TutorialStep(
-                'Ventas y saldos',
-                'Revisa el historial de abonos y calendario de cualquier venta.',
-                ['Verifica el progreso pagado y fechas de corte.', 'Usa la guía completa para practicar sin afectar datos reales.'],
+                'Historial y recordatorios',
+                'Abre cualquier folio para revisar calendario de abonos, saldo restante y recibos.',
+                ['Envía recordatorios claros al cliente.', 'Usa la capacitación práctica para probar sin tocar datos reales.'],
                 Icons.receipt_long_outlined,
               ),
             ]
@@ -59,58 +55,68 @@ Future<FirstRunTutorialChoice?> showFirstRunTutorial(
               ? const [
                   _TutorialStep(
                     'Inventario y existencias',
-                    'Monitorea stock físico, apartados y productos con existencia baja.',
+                    'Monitorea stock físico, piezas apartadas y productos con existencia por debajo del mínimo.',
                     ['Registra entradas y salidas manuales con motivo.', 'Recibe órdenes de compra para sumar inventario automáticamente.'],
                     Icons.inventory_2_outlined,
                   ),
                   _TutorialStep(
-                    'Entregas y rutas',
-                    'Revisa entregas pendientes, asignadas y sus evidencias firmadas.',
-                    ['La guía completa crea datos de práctica y los borra al salir.', 'Todo regresa exactamente a la normalidad.'],
-                    Icons.local_shipping_outlined,
+                    'Compras CPP y entregas',
+                    'Registra proveedores, genera pedidos de compra y supervisa evidencias firmadas.',
+                    ['En práctica creamos un Proveedor y Cliente de Prueba temporales.', 'Al terminar todo vuelve exactamente a la normalidad.'],
+                    Icons.storefront_outlined,
                   ),
                 ]
               : isSeller
                   ? const [
                       _TutorialStep(
-                        'Nueva venta',
-                        'Busca muebles en el catálogo y revisa el precio antes de agregarlos al pedido.',
-                        ['Elige contado o crédito para ver el precio correcto.', 'Confirma cantidades y cliente antes de registrar.'],
+                        'Nueva venta rápida',
+                        'Arma pedidos desde el catálogo calculando descuento automático de contado (hasta 20%) o planes a crédito.',
+                        ['Preseleccionamos el Cliente de Prueba en modo capacitación.', 'Confirma carrito, enganche y abonos en segundos.'],
                         Icons.add_shopping_cart_outlined,
                       ),
                       _TutorialStep(
-                        'Ventas y clientes',
-                        'Consulta folios, productos y datos de compradores desde los módulos de ventas y clientes.',
-                        ['Abre una venta para revisar sus pagos y entregas.', 'La guía completa crea un Cliente de Prueba y lo elimina al terminar.'],
+                        'Ventas y seguimiento',
+                        'Revisa folios, abonos aplicados, saldos pendientes y el avance de cada entrega.',
+                        ['Consulta el estado entregado o programado por venta.', 'Al salir de la práctica todo registro temporal se borra.'],
                         Icons.receipt_long_outlined,
                       ),
                       _TutorialStep(
                         'Estudio IA 3D',
-                        'Captura fotos de muebles para generar modelos 3D completos y descripciones de venta.',
-                        ['Detecta todos los muebles visibles en las fotos.', 'Guárdalos directo al catálogo.'],
+                        'Toma o sube fotos de muebles para generar modelos 3D completos y textos comerciales para WhatsApp.',
+                        ['Detecta muebles visibles en la foto automáticamente.', 'Comparte fichas atractivas con tus clientes.'],
                         Icons.auto_awesome_outlined,
                       ),
                     ]
                   : const [
                       _TutorialStep(
-                        'Inicio y avisos',
-                        'El inicio resume ventas, cobranza, CPP e inventario con alertas en tiempo real.',
-                        ['Revisa ventas, saldos y entregas pendientes.', 'Las notificaciones informan de entregas y pagos nuevos.'],
+                        'Panel ejecutivo y alertas',
+                        'El inicio resume ventas del día, cobranza, cuentas por pagar (CPP) y alertas en tiempo real.',
+                        ['Supervisa KPIs diarios y vendedores destacados.', 'La campana notifica entregas confirmadas y pagos reportados.'],
                         Icons.space_dashboard_outlined,
                       ),
                       _TutorialStep(
-                        'Ventas y Estudio IA 3D',
-                        'Consulta operaciones de contado y crédito, y modela muebles en 3D desde fotografías.',
-                        ['Abre un folio para ver productos, pagos y entregas.', 'La guía completa usa un Cliente de Prueba temporal.'],
+                        'Ventas, crédito y Estudio IA 3D',
+                        'Gestiona ventas de contado/crédito con descuento automático y modela muebles en 3D desde fotos.',
+                        ['Abre cualquier folio para ver pagos, entregas y saldo.', 'La práctica usa un Cliente y Proveedor de Prueba aislados.'],
                         Icons.account_balance_wallet_outlined,
                       ),
                       _TutorialStep(
-                        'Inventario, compras y entregas',
-                        'Administra proveedores, pedidos CPP, rutas, firmas y evidencias.',
-                        ['Al terminar o salir de la guía se borra todo lo de práctica.', 'Los formularios prellenan solo los campos mínimos.'],
-                        Icons.inventory_2_outlined,
+                        'Compras CPP, entregas y seguridad',
+                        'Administra proveedores, órdenes CPP, rutas con GPS en vivo y control total de usuarios.',
+                        ['Cada paso de la capacitación valida tus acciones reales.', 'Al concluir o salir, todo vuelve exactamente a la normalidad.'],
+                        Icons.verified_user_outlined,
                       ),
                     ];
+
+  final roleTitle = isDriver
+      ? 'Capacitación · Repartidor'
+      : isCollector
+          ? 'Capacitación · Cobranza'
+          : isWarehouse
+              ? 'Capacitación · Bodega'
+              : isSeller
+                  ? 'Capacitación · Vendedor'
+                  : 'Capacitación · Administrador';
 
   return showDialog<FirstRunTutorialChoice>(
     context: context,
@@ -120,49 +126,79 @@ Future<FirstRunTutorialChoice?> showFirstRunTutorial(
       return StatefulBuilder(
         builder: (context, setDialogState) {
           final active = steps[index];
+          final scheme = Theme.of(context).colorScheme;
           return PopScope(
             canPop: false,
             child: Dialog(
-              insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 28),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+              insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(28),
+                side: BorderSide(color: AppColors.gold.withValues(alpha: .35)),
+              ),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
                       children: [
-                        Expanded(
-                          child: Text(
-                            isDriver
-                                ? 'Guía del repartidor'
-                                : isCollector
-                                    ? 'Guía de cobranza'
-                                    : isWarehouse
-                                        ? 'Guía de bodega'
-                                        : isSeller
-                                            ? 'Guía del vendedor'
-                                            : 'Guía del administrador',
-                            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                                  color: Theme.of(context).colorScheme.primary,
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: scheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.school_outlined, size: 14, color: scheme.onPrimaryContainer),
+                              const SizedBox(width: 6),
+                              Text(
+                                roleTitle,
+                                style: TextStyle(
+                                  fontSize: 11.5,
                                   fontWeight: FontWeight.w800,
+                                  color: scheme.onPrimaryContainer,
                                 ),
+                              ),
+                            ],
                           ),
                         ),
-                        Text('${index + 1} / ${steps.length}'),
+                        const Spacer(),
+                        Text(
+                          '${index + 1} / ${steps.length}',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(99),
-                      child: LinearProgressIndicator(value: (index + 1) / steps.length, minHeight: 5),
+                      child: LinearProgressIndicator(
+                        value: (index + 1) / steps.length,
+                        minHeight: 5,
+                      ),
                     ),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 18),
                     AnimatedSwitcher(
                       duration: MediaQuery.of(context).disableAnimations
                           ? Duration.zero
-                          : const Duration(milliseconds: 220),
+                          : const Duration(milliseconds: 240),
+                      transitionBuilder: (child, anim) => FadeTransition(
+                        opacity: anim,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0.03, 0),
+                            end: Offset.zero,
+                          ).animate(anim),
+                          child: child,
+                        ),
+                      ),
                       child: Column(
                         key: ValueKey(active.title),
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -171,45 +207,100 @@ Future<FirstRunTutorialChoice?> showFirstRunTutorial(
                             width: 52,
                             height: 52,
                             decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.primaryContainer,
-                              borderRadius: BorderRadius.circular(17),
+                              gradient: const LinearGradient(
+                                colors: [AppColors.brand, AppColors.brandDark],
+                              ),
+                              borderRadius: BorderRadius.circular(16),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.brand.withValues(alpha: .28),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 6),
+                                ),
+                              ],
                             ),
-                            child: Icon(active.icon, color: Theme.of(context).colorScheme.primary),
+                            child: Icon(active.icon, color: Colors.white),
                           ),
-                          const SizedBox(height: 15),
-                          Text(active.title, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-                          const SizedBox(height: 7),
-                          Text(active.description, style: Theme.of(context).textTheme.bodyMedium),
-                          const SizedBox(height: 13),
+                          const SizedBox(height: 14),
+                          Text(
+                            active.title,
+                            style: Theme.of(context)
+                                .textTheme
+                                .headlineSmall
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            active.description,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(color: scheme.onSurfaceVariant, height: 1.4),
+                          ),
+                          const SizedBox(height: 12),
                           for (final point in active.points)
                             Padding(
                               padding: const EdgeInsets.only(bottom: 8),
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Icon(Icons.check_circle_rounded, size: 18, color: Theme.of(context).colorScheme.primary),
+                                  const Icon(Icons.check_circle_rounded, size: 18, color: AppColors.success),
                                   const SizedBox(width: 8),
-                                  Expanded(child: Text(point, style: Theme.of(context).textTheme.bodySmall)),
+                                  Expanded(
+                                    child: Text(
+                                      point,
+                                      style: Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.35),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: () => Navigator.of(dialogContext).pop(FirstRunTutorialChoice.fullGuide),
-                        icon: const Icon(Icons.touch_app_outlined, size: 18),
-                        label: const Text('Ver guía completa interactiva'),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.success.withValues(alpha: .08),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.success.withValues(alpha: .28)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.science_outlined, size: 17, color: AppColors.success),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Práctica guiada sin riesgo: al finalizar se borran todos los datos de prueba.',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: scheme.onSurface,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          FilledButton.tonalIcon(
+                            onPressed: () =>
+                                Navigator.of(dialogContext).pop(FirstRunTutorialChoice.fullGuide),
+                            icon: const Icon(Icons.play_circle_outline_rounded, size: 19),
+                            label: const Text('Iniciar capacitación paso a paso'),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 12),
                     Row(
                       children: [
                         TextButton(
-                          onPressed: () => Navigator.of(dialogContext).pop(FirstRunTutorialChoice.completed),
+                          onPressed: () =>
+                              Navigator.of(dialogContext).pop(FirstRunTutorialChoice.completed),
                           child: const Text('Omitir'),
                         ),
                         const Spacer(),
@@ -228,8 +319,11 @@ Future<FirstRunTutorialChoice?> showFirstRunTutorial(
                               setDialogState(() => index++);
                             }
                           },
-                          icon: Icon(index == steps.length - 1 ? Icons.check : Icons.arrow_forward, size: 18),
-                          label: Text(index == steps.length - 1 ? 'Comenzar' : 'Siguiente'),
+                          icon: Icon(
+                            index == steps.length - 1 ? Icons.check : Icons.arrow_forward,
+                            size: 18,
+                          ),
+                          label: Text(index == steps.length - 1 ? 'Solo empezar' : 'Siguiente'),
                         ),
                       ],
                     ),

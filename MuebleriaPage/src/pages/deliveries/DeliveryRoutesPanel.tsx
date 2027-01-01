@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Badge, BrandLogo, Button, Card, CardContent, toastHelpers } from '@components/ui';
+import { Badge, BrandLogo, Button, Card, CardContent, Modal, toastHelpers } from '@components/ui';
 import {
   useAssignDeliveryTrip,
   useDeliveryRoutes,
   useSetDeliveryReady,
+  useUpdateDeliveryLocation,
   useUpdateDeliveryStatus,
 } from '@hooks/useApi';
 import { formatFolio } from '@lib/utils/format';
@@ -46,6 +47,40 @@ export function DeliveryRoutesPanel({ date, canOperate, deliveries, onOpenCheckl
   const setReady = useSetDeliveryReady();
   const assignTrip = useAssignDeliveryTrip();
   const updateStatus = useUpdateDeliveryStatus();
+  const updateLocation = useUpdateDeliveryLocation();
+  const [locatingStop, setLocatingStop] = useState<DeliveryRouteStop | null>(null);
+  const [coordsInput, setCoordsInput] = useState('');
+
+  const parseCoordsInput = (raw: string): { lat: number; lng: number } | null => {
+    const clean = raw.trim();
+    const atMatch = /@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/.exec(clean);
+    if (atMatch) return { lat: Number(atMatch[1]), lng: Number(atMatch[2]) };
+    const qMatch = /(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/.exec(clean);
+    if (!qMatch) return null;
+    const lat = Number(qMatch[1]);
+    const lng = Number(qMatch[2]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+    return { lat, lng };
+  };
+
+  const handleSaveManualLocation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!locatingStop) return;
+    const parsed = parseCoordsInput(coordsInput);
+    if (!parsed) {
+      toastHelpers.error('Ingresa coordenadas válidas (ej. 27.4950, -99.5120) o pega un link de Google Maps');
+      return;
+    }
+    try {
+      await updateLocation.mutateAsync({ id: locatingStop.id, lat: parsed.lat, lng: parsed.lng });
+      toastHelpers.success(`Ubicación fijada para entrega #${locatingStop.id}`);
+      setLocatingStop(null);
+      setCoordsInput('');
+      void refetch();
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo guardar la ubicación');
+    }
+  };
 
   const deliveryById = useMemo(() => new Map(deliveries.map((d) => [d.id, d])), [deliveries]);
 
@@ -333,18 +368,93 @@ export function DeliveryRoutesPanel({ date, canOperate, deliveries, onOpenCheckl
 
       {routes && routes.unlocated.length > 0 && (
         <Card>
-          <CardContent className="space-y-2">
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
-              <AlertTriangle className="h-4 w-4" /> Sin coordenadas ({routes.unlocated.length}) · no incluidas en la optimización
-            </p>
-            <ul className="text-xs text-neutral-600 dark:text-neutral-400 space-y-1">
+          <CardContent className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                <AlertTriangle className="h-4 w-4" /> Sin coordenadas ({routes.unlocated.length}) · no incluidas en la optimización
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                onClick={() => void refetch()}
+              >
+                Reintentar búsqueda GPS
+              </Button>
+            </div>
+            <ul className="text-xs text-neutral-600 dark:text-neutral-400 space-y-2">
               {routes.unlocated.map((s) => (
-                <li key={s.id}>#{formatFolio(s.sale_id)} · {s.customer ?? 'Cliente'} · {s.address ?? 'Sin dirección'}</li>
+                <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200/70 dark:border-amber-900/50 bg-amber-50/40 dark:bg-amber-950/20 px-3 py-2">
+                  <span>
+                    <strong className="text-neutral-900 dark:text-neutral-100">#{formatFolio(s.sale_id)}</strong> · {s.customer ?? 'Cliente'} · {s.address ?? 'Sin dirección'}
+                  </span>
+                  {canOperate && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      leftIcon={<MapPin className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        setLocatingStop(s);
+                        setCoordsInput('');
+                      }}
+                    >
+                      Fijar coords
+                    </Button>
+                  )}
+                </li>
               ))}
             </ul>
           </CardContent>
         </Card>
       )}
+
+      <Modal
+        isOpen={Boolean(locatingStop)}
+        onClose={() => setLocatingStop(null)}
+        title={`Fijar coordenadas · Folio #${formatFolio(locatingStop?.sale_id)}`}
+        size="sm"
+      >
+        <form onSubmit={(e) => void handleSaveManualLocation(e)} className="space-y-4">
+          <p className="text-xs text-neutral-500">
+            Cliente: <strong>{locatingStop?.customer ?? 'Cliente'}</strong>
+            <br />
+            Dirección: {locatingStop?.address ?? 'Sin dirección'}
+          </p>
+          <div>
+            <label htmlFor="manual-coords-input" className="block text-xs font-semibold mb-1">
+              Coordenadas o enlace de Google Maps *
+            </label>
+            <input
+              id="manual-coords-input"
+              type="text"
+              value={coordsInput}
+              onChange={(e) => setCoordsInput(e.target.value)}
+              placeholder="Ej. 27.4950, -99.5120 o URL de Google Maps"
+              className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+            />
+          </div>
+          {locatingStop?.address && (
+            <a
+              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(locatingStop.address)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-700 dark:text-primary-400 hover:underline"
+            >
+              <Navigation className="h-3.5 w-3.5" /> Buscar dirección en Google Maps para copiar coordenadas
+            </a>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setLocatingStop(null)}>
+              Cancelar
+            </Button>
+            <Button type="submit" loading={updateLocation.isPending}>
+              Guardar ubicación
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
       {routes && routes.trips.length > 0 && (
         <div className="nova-print-root hidden print:block bg-white p-8 text-black">

@@ -490,10 +490,29 @@ def list_driver_locations(user: dict[str, Any] = Depends(get_current_user)):
     rows = find("driver_locations", {}, sort=[("tracking", -1), ("updated_at", -1)], limit=50)
     delivery_ids = [int(r["delivery_id"]) for r in rows if r.get("delivery_id")]
     deliveries = lookup("deliveries", delivery_ids) if delivery_ids else {}
+    sales = lookup("sales", [d.get("sale_id") for d in deliveries.values() if d.get("sale_id")]) if deliveries else {}
+    customers = lookup("customers", [s.get("customer_id") for s in sales.values() if s.get("customer_id")]) if sales else {}
     drivers: list[dict[str, Any]] = []
     for row in rows:
         did = row.get("delivery_id")
         d = deliveries.get(int(did)) if did else None
+        sale = sales.get(d.get("sale_id"), {}) if d else {}
+        cust = customers.get(sale.get("customer_id"), {}) if sale else {}
+        cust_name = d.get("customer") if d else None
+        if not cust_name and cust:
+            cust_name = cust.get("name")
+        cust_addr = d.get("address") if d else None
+        if not cust_addr and cust:
+            cust_addr = ", ".join(x for x in [cust.get("address"), cust.get("neighborhood"), cust.get("city")] if x) or None
+        dist_m = row.get("distance_to_branch_m")
+        if dist_m is None and row.get("lat") is not None and row.get("lng") is not None and branch.get("lat") is not None and branch.get("lng") is not None:
+            dist_m = round(
+                _haversine_meters(
+                    {"lat": float(row["lat"]), "lng": float(row["lng"])},
+                    {"lat": float(branch["lat"]), "lng": float(branch["lng"])},
+                ),
+                1,
+            )
         drivers.append(
             {
                 "user_id": int(row.get("user_id") or row.get("id") or 0),
@@ -503,10 +522,10 @@ def list_driver_locations(user: dict[str, Any] = Depends(get_current_user)):
                 "lng": row.get("lng"),
                 "accuracy": row.get("accuracy"),
                 "delivery_id": int(did) if did else None,
-                "delivery_customer": d.get("customer") if d else None,
-                "delivery_address": d.get("address") if d else None,
+                "delivery_customer": cust_name,
+                "delivery_address": cust_addr,
                 "returning_to_branch": bool(row.get("returning_to_branch")),
-                "distance_to_branch_m": row.get("distance_to_branch_m"),
+                "distance_to_branch_m": dist_m,
                 "tracking": bool(row.get("tracking")),
                 "arrived_at_branch": bool(row.get("arrived_at_branch")),
                 "stopped_reason": row.get("stopped_reason"),

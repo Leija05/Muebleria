@@ -95,11 +95,16 @@ export function PurchasesPage() {
 
   useEffect(() => {
     if (showOrderModal && tutorialSession && products.length > 0 && orderItems.length === 0) {
-      const p = products[0]!;
+      const p = products.find((item) => item.id === tutorialSession.product_id) ?? products[0]!;
       const unitCost = p.cost && p.cost > 0 ? Number(p.cost) : Number(p.price_cash ?? 1000);
       setOrderItems([{ product_id: p.id, name: p.name, qty: 1, cost: unitCost }]);
     }
-  }, [showOrderModal, tutorialSession, products, orderItems.length]);
+    if (showOrderModal && tutorialSession && !supplierId && suppliers.length > 0) {
+      const preferred =
+        suppliers.find((s) => s.id === tutorialSession.supplier_id) ?? suppliers[0]!;
+      setSupplierId(String(preferred.id));
+    }
+  }, [showOrderModal, tutorialSession, products, orderItems.length, supplierId, suppliers]);
 
   const today = new Date();
   const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
