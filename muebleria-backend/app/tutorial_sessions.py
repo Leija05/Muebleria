@@ -44,44 +44,41 @@ def start_tutorial_session(user_id: int) -> dict[str, Any]:
     expires_at = now + timedelta(hours=SESSION_TTL_HOURS)
 
     def _run(db_session: ClientSession | None) -> dict[str, Any]:
-        products = find("products", {"active": True, "stock": {"$gt": 0}}, sort=[("name", 1)], limit=1, session=db_session)
-        product = products[0] if products else None
-        if not product:
-            product = insert(
-                "products",
-                {
-                    "sku": f"PRAC-{sid[:4].upper()}",
-                    "name": f"Sofá de Práctica ({sid[:4].upper()})",
-                    "category": "sala",
-                    "cost": 4200,
-                    "price_cash": 8500,
-                    "price_credit": 9800,
-                    "stock": 5,
-                    "min_stock": 1,
-                    "shape_3d": "sofa",
-                    "width_cm": 210,
-                    "height_cm": 85,
-                    "depth_cm": 92,
-                    "color_hex": "#b4532a",
-                    "active": True,
-                    "tutorial_session_id": sid,
-                    "created_at": now,
-                },
-                session=db_session,
-            )
-            insert(
-                "movements",
-                {
-                    "product_id": product["id"],
-                    "type": "entrada",
-                    "qty": 5,
-                    "reason": "Stock inicial de práctica (guía)",
-                    "user_id": int(user_id),
-                    "tutorial_session_id": sid,
-                    "created_at": now,
-                },
-                session=db_session,
-            )
+        product = insert(
+            "products",
+            {
+                "sku": f"PRAC-{sid[:4].upper()}",
+                "name": f"Sofá de Práctica ({sid[:4].upper()})",
+                "category": "sala",
+                "cost": 4200,
+                "price_cash": 8500,
+                "price_credit": 9800,
+                "stock": 5,
+                "min_stock": 1,
+                "shape_3d": "sofa",
+                "width_cm": 210,
+                "height_cm": 85,
+                "depth_cm": 92,
+                "color_hex": "#b4532a",
+                "active": True,
+                "tutorial_session_id": sid,
+                "created_at": now,
+            },
+            session=db_session,
+        )
+        insert(
+            "movements",
+            {
+                "product_id": product["id"],
+                "type": "entrada",
+                "qty": 5,
+                "reason": "Stock inicial de práctica (guía)",
+                "user_id": int(user_id),
+                "tutorial_session_id": sid,
+                "created_at": now,
+            },
+            session=db_session,
+        )
 
         customer = insert(
             "customers",
@@ -197,6 +194,8 @@ def cleanup_tutorial_session(session_id: Any, user_id: int) -> dict[str, Any]:
             col("payments").delete_many({"sale_id": {"$in": sale_ids}}, session=db_session)
             col("deliveries").delete_many({"sale_id": {"$in": sale_ids}}, session=db_session)
             col("warranties").delete_many({"folio": {"$in": sale_ids}}, session=db_session)
+            col("expenses").delete_many({"sale_id": {"$in": sale_ids}}, session=db_session)
+            col("movements").delete_many({"sale_id": {"$in": sale_ids}}, session=db_session)
 
         col("deliveries").delete_many({"tutorial_session_id": sid}, session=db_session)
         col("payments").delete_many({"tutorial_session_id": sid}, session=db_session)

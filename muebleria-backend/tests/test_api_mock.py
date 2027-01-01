@@ -24,6 +24,7 @@ def _make_client() -> TestClient:
 
     with unittest.mock.patch.object(httpx.Client, "__init__", _compat_init):
         return TestClient(app)
+from pymongo.errors import DuplicateKeyError
 from app.routes.sales import due_date
 from app.util import hash_password, today
 
@@ -82,6 +83,18 @@ def _match_filter(doc: dict[str, Any], flt: dict[str, Any]) -> bool:
                 sub_list = val if isinstance(val, list) else []
                 if not any(_match_filter(el, cond["$elemMatch"]) for el in sub_list if isinstance(el, dict)):
                     return False
+            if "$exists" in cond:
+                parts = k.split(".")
+                cur = doc
+                exists = True
+                for part in parts:
+                    if isinstance(cur, dict) and part in cur:
+                        cur = cur[part]
+                    else:
+                        exists = False
+                        break
+                if bool(cond["$exists"]) != exists:
+                    return False
         else:
             if val != cond:
                 return False
@@ -136,6 +149,8 @@ class _FakeCollection:
 
     def insert_one(self, doc: dict[str, Any], **_kwargs):
         copied = deepcopy(doc)
+        if copied.get("_id") is not None and any(r.get("_id") == copied.get("_id") for r in self._rows):
+            raise DuplicateKeyError("duplicate _id")
         self._rows.append(copied)
         return _FakeInsertRes(copied.get("_id"))
 
@@ -229,8 +244,9 @@ class _FakeCollection:
         return [{"_id": k, "n": v} for k, v in sums.items()]
 
 
-def _install_fake_db(monkeypatch):
+def _install_fake_db(monkeypatch, *, seed_license: bool = True):
     os.environ["JWT_SECRET"] = "test-secret-python-muebleria-2026"
+    os.environ["LICENSE_SECRET"] = "test-license-secret-python-2026"
     store: dict[str, list[dict[str, Any]]] = {}
 
     def fake_col(name: str):
@@ -252,6 +268,9 @@ def _install_fake_db(monkeypatch):
     monkeypatch.setattr("app.routes.delivery_routes.col", fake_col)
     monkeypatch.setattr("app.routes.settings.col", fake_col)
     monkeypatch.setattr("app.routes.ai.col", fake_col)
+    monkeypatch.setattr("app.routes.ai_actions.col", fake_col)
+    monkeypatch.setattr("app.routes.ai_actions.tx", fake_tx)
+    monkeypatch.setattr("app.licenses.col", fake_col)
     monkeypatch.setattr("app.tutorial_sessions.col", fake_col)
     monkeypatch.setattr("app.tutorial_sessions.tx", fake_tx)
     monkeypatch.setattr("app.main.col", fake_col)
@@ -272,6 +291,38 @@ def _install_fake_db(monkeypatch):
             "tutorial_pending": False,
         }
     )
+    if seed_license:
+        fake_col("counters").insert_one({"_id": "licenses", "n": 1})
+        fake_col("counters").insert_one({"_id": "license_activations", "n": 1})
+        fake_col("licenses").insert_one(
+            {
+                "_id": 9001,
+                "token_id": 9001,
+                "device_code": "NF-TEST-0000-0000-0001",
+                "plan_id": "anio",
+                "expires_at": "2099-12-31",
+                "computers_count": 5,
+                "web_max_uses": 5,
+                "mobile_max_uses": 5,
+                "max_uses": 10,
+                "allowed_slots": ["web", "mobile"],
+                "used_slots": ["web"],
+                "used_web_devices": ["NF-TEST-0000-0000-0001"],
+                "used_mobile_devices": [],
+                "revoked": False,
+            }
+        )
+        fake_col("license_activations").insert_one(
+            {
+                "_id": 1,
+                "token_id": 9001,
+                "device_code": "NF-TEST-0000-0000-0001",
+                "slot": "web",
+                "plan_id": "anio",
+                "expires_at": "2099-12-31",
+                "active": True,
+            }
+        )
     return store
 
 
@@ -727,6 +778,7 @@ def test_seed_nova_products_idempotente_sin_tocar_existencias(monkeypatch):
     store = _install_fake_db(monkeypatch)
     from scripts.seed_nova_products import CATALOG, main
 
+    store.setdefault("counters", []).append({"_id": "products", "n": 1})
     store.setdefault("products", []).append({"_id": 1, "sku": "COLOMBIA", "name": "Colombia", "category": "recamara", "price_cash": 10000, "price_credit": 10000, "stock": 7})
     first = main()
     assert first["created"] == len(CATALOG) - 1 and first["skipped"] == 1
@@ -739,7 +791,7 @@ def test_seed_nova_products_idempotente_sin_tocar_existencias(monkeypatch):
 
 
 def test_sistema_de_licencias_externo_dos_usos_y_aviso(monkeypatch):
-    store = _install_fake_db(monkeypatch)
+    store = _install_fake_db(monkeypatch, seed_license=False)
     from datetime import datetime, timedelta
     import sys
     from pathlib import Path
@@ -1080,7 +1132,7 @@ def test_deduccion_descuento_contado_20_porciento_y_groq_fallback(monkeypatch):
 
 
 def test_licencias_multiuso_independiente_pc_y_movil(monkeypatch):
-    store = _install_fake_db(monkeypatch)
+    store = _install_fake_db(monkeypatch, seed_license=False)
     import sys
     from pathlib import Path
 
@@ -1160,7 +1212,7 @@ def test_licencias_multiuso_independiente_pc_y_movil(monkeypatch):
 
 
 def test_offline_token_auto_registers_and_plans_expose_renewal_price(monkeypatch):
-    store = _install_fake_db(monkeypatch)
+    store = _install_fake_db(monkeypatch, seed_license=False)
     import sys
     from pathlib import Path
 
@@ -1226,6 +1278,196 @@ def test_tutorial_sandbox_autocreates_product_and_supplier_and_cleans_all(monkey
     assert len(store.get("suppliers", [])) == 0
     assert len(store.get("customers", [])) == 0
     assert len(store.get("movements", [])) == 0
+
+
+def test_phase1_ai_actions_rbac_replay_and_adjust_stock(monkeypatch):
+    store = _install_fake_db(monkeypatch)
+    client = _make_client()
+    admin_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'admin', 'password': 'secreto123'}).json()['token']}"}
+
+    client.post("/api/users", headers=admin_h, json={"username": "vend_ai", "name": "Vend AI", "password": "Password1!", "role": "vendedor"})
+    vend_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'vend_ai', 'password': 'Password1!'}).json()['token']}"}
+    prod = client.post("/api/products", headers=admin_h, json={"sku": "AI-STK-1", "name": "Mesa AI", "cost": 1000, "price_cash": 2000, "price_credit": 2200, "min_stock": 1}).json()
+    cust = client.post("/api/customers", headers=vend_h, json={"name": "Sin Credito", "phone": "8675559999"}).json()
+
+    # 1) Vendedor NO puede aprobar crédito vía update_customer ni create_customer del asistente
+    esc_upd = client.post(
+        "/api/ai/assistant",
+        headers=vend_h,
+        json={"question": "Modificar cliente\nBuscar: Sin Credito\nDirección: Calle Nueva 1\nCrédito: 25000"},
+    ).json()
+    if esc_upd.get("pending_action"):
+        res_conf = client.post(
+            "/api/ai/assistant/confirm",
+            headers=vend_h,
+            json={"confirmed": True, "action_token": esc_upd["pending_action"]["action_token"]},
+        )
+        assert res_conf.status_code in (400, 403) or res_conf.json().get("result", {}).get("credit_approved") is not True
+    cust_after = next(c for c in store["customers"] if c["_id"] == cust["id"])
+    assert not cust_after.get("credit_approved")
+    assert float(cust_after.get("credit_limit") or 0) == 0.0
+
+    # 2) Replay attack en AIA1: el mismo token NO puede ejecutarse dos veces
+    exp_act = client.post(
+        "/api/ai/assistant",
+        headers=admin_h,
+        json={"question": "Registrar gasto de 350 por flete local en efectivo"},
+    ).json()
+    # Si el LLM está offline, probamos directamente con sign_action
+    from app.routes.ai_actions import sign_action
+    tok = (exp_act.get("pending_action") or {}).get("action_token") or sign_action(
+        {"type": "create_expense", "label": "Registro de gasto", "summary": "Flete", "confirm_message": "ok", "payload": {"concept": "Flete", "amount": 350.0, "method": "efectivo"}},
+        {"id": 1, "role": "admin"},
+    )
+    first_use = client.post("/api/ai/assistant/confirm", headers=admin_h, json={"confirmed": True, "action_token": tok})
+    assert first_use.status_code == 200
+    replay_use = client.post("/api/ai/assistant/confirm", headers=admin_h, json={"confirmed": True, "action_token": tok})
+    assert replay_use.status_code == 400
+
+    # 3) adjust_stock desde asistente debe funcionar (antes crasheaba con TypeError por falta de session)
+    stk_res = client.post(
+        "/api/ai/assistant",
+        headers=admin_h,
+        json={"question": "Ajustar stock\nProducto: AI-STK-1\nCantidad: +4\nMotivo: Ingreso inicial"},
+    ).json()
+    assert stk_res.get("pending_action") is not None
+    stk_conf = client.post(
+        "/api/ai/assistant/confirm",
+        headers=admin_h,
+        json={"confirmed": True, "action_token": stk_res["pending_action"]["action_token"]},
+    )
+    assert stk_conf.status_code == 200
+    assert stk_conf.json()["result"]["stock"] == 4
+
+
+def test_phase1_cash_closing_immutability_and_return_rbac_commission(monkeypatch):
+    store, client, admin_h, prod, cust, sale = _setup_sale_for_returns(monkeypatch)
+    # Crear vendedor y cobrador para probar permisos de devolución con reembolso
+    client.post("/api/users", headers=admin_h, json={"username": "vend_ret", "name": "Vendedor Comision", "password": "Password1!", "role": "vendedor", "commission_pct": 10})
+    vend_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'vend_ret', 'password': 'Password1!'}).json()['token']}"}
+
+    # Vendedor registra venta de 2 piezas ($18,000, comisión 10% = $1,800) y 1 pieza se entrega
+    s2 = client.post(
+        "/api/sales",
+        headers=vend_h,
+        json={"customer_id": cust["id"], "type": "credito", "items": [{"product_id": prod["id"], "qty": 2}], "down_payment": 4000, "num_payments": 2, "frequency": "mensual"},
+    ).json()
+    s2_detail = client.get(f"/api/sales/{s2['id']}", headers=admin_h).json()
+    item_id = s2_detail["items"][0]["id"]
+    d = client.post("/api/deliveries", headers=admin_h, json={"sale_id": s2["id"], "scheduled_date": today(), "items": [{"sale_item_id": item_id, "qty": 1}]}).json()
+    assert client.post(f"/api/deliveries/{d['id']}/status", headers=admin_h, json={"status": "entregada", "received_by": cust["name"], "signature": PHOTO}).status_code == 200
+
+    # Vendedor NO puede autorizar reembolso en efectivo (refund > 0) -> 403
+    bad_ref = client.post(
+        f"/api/sales/{s2['id']}/return",
+        headers=vend_h,
+        json={"sale_item_id": item_id, "qty": 1, "reason": "Defecto", "condition": "vendible", "proof_photo": PHOTO, "refund": 500, "method": "efectivo"},
+    )
+    assert bad_ref.status_code == 403
+
+    # Vendedor SÍ puede devolver físicamente sin reembolso (refund=0), y comisión se recalcula de $1,800 a $900
+    ok_phys = client.post(
+        f"/api/sales/{s2['id']}/return",
+        headers=vend_h,
+        json={"sale_item_id": item_id, "qty": 1, "reason": "Cambio", "condition": "vendible", "proof_photo": PHOTO, "refund": 0},
+    )
+    assert ok_phys.status_code == 200
+    s2_after = client.get(f"/api/sales/{s2['id']}", headers=admin_h).json()
+    assert s2_after["total"] == 9000
+    assert s2_after["commission"] == 900
+
+    # Cerrar caja del día -> no deben permitirse egresos, abonos ni anular pagos de ese día
+    cash = client.get("/api/cash", headers=admin_h).json()
+    expected = cash["expected"]
+    assert client.post("/api/cash/close", headers=admin_h, json={"counted": expected, "expected_confirm": expected, "confirm_counted": expected}).status_code == 200
+
+    assert client.post("/api/expenses", headers=admin_h, json={"concept": "Tardio", "amount": 100, "method": "efectivo"}).status_code >= 400
+    assert client.post(f"/api/sales/{s2['id']}/payments", headers=admin_h, json={"amount": 100, "method": "efectivo"}).status_code >= 400
+    last_payment_id = s2_detail["payments"][0]["id"]
+    assert client.post(f"/api/payments/{last_payment_id}/void", headers=admin_h, json={"reason": "Intento post corte"}).status_code >= 400
+
+
+def test_phase1_tutorial_isolation_and_full_cleanup(monkeypatch):
+    store = _install_fake_db(monkeypatch)
+    client = _make_client()
+    admin_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'admin', 'password': 'secreto123'}).json()['token']}"}
+
+    # Producto real con costo 5000 y stock 2
+    real_prod = client.post("/api/products", headers=admin_h, json={"sku": "REAL-1", "name": "Real Sofa", "cost": 5000, "price_cash": 9000, "price_credit": 10000, "min_stock": 1}).json()
+    client.post(f"/api/products/{real_prod['id']}/adjust", headers=admin_h, json={"qty": 2, "reason": "real"})
+
+    # Sesión de práctica debe crear su PROPIO producto y no usar real_prod ni contaminar caja real
+    tut = client.post("/api/tutorial/session/start", headers=admin_h).json()
+    assert tut["product_id"] != real_prod["id"]
+    tut_sale = client.post(
+        "/api/sales",
+        headers=admin_h,
+        json={"customer_id": tut["customer_id"], "type": "contado", "method": "efectivo", "items": [{"product_id": tut["product_id"], "qty": 1}], "tutorial_session_id": tut["id"]},
+    ).json()
+
+    # Caja real debe seguir en 0 mientras el tutorial está activo
+    assert client.get("/api/cash", headers=admin_h).json()["expected"] == 0
+
+    # Cancelar venta de tutorial con reembolso -> tras limpiar sesión NO debe quedar gasto huérfano ni mutar real_prod
+    assert client.post(f"/api/sales/{tut_sale['id']}/cancel", headers=admin_h, json={"reason": "Prueba", "refund": 1000, "method": "efectivo"}).status_code == 200
+    assert client.post("/api/tutorial/session/cleanup", headers=admin_h, json={"session_id": tut["id"]}).status_code == 200
+    assert len(store.get("expenses", [])) == 0
+    assert len(store.get("sales", [])) == 0
+    assert next(p for p in store["products"] if p["_id"] == real_prod["id"])["stock"] == 2
+
+
+def test_phase1_quote_conversion_preserves_price_and_rejects_expired(monkeypatch):
+    store, client, admin_h, prod, cust, _ = _setup_sale_for_returns(monkeypatch)
+    # Cotización con precio contado 9000 / crédito 9000
+    quote = client.post("/api/quotes", headers=admin_h, json={"customer_id": cust["id"], "items": [{"product_id": prod["id"], "qty": 1}]}).json()
+    assert quote["total_cash"] == 9000
+
+    # Sube precio de catálogo después de cotizar
+    assert client.patch(f"/api/products/{prod['id']}/price", headers=admin_h, json={"price_cash": 12500, "price_credit": 14000}).status_code == 200
+
+    # Convertir cotización respeta precio cotizado (9000) y la marca convertida
+    conv = client.post(
+        "/api/sales",
+        headers=admin_h,
+        json={"customer_id": cust["id"], "type": "contado", "method": "efectivo", "quote_id": quote["id"], "items": [{"product_id": prod["id"], "qty": 1}]},
+    )
+    assert conv.status_code == 200
+    detail = client.get(f"/api/sales/{conv.json()['id']}", headers=admin_h).json()
+    assert detail["total"] == 9000
+
+    # No permite reconvertir la misma cotización ni convertir una vencida
+    assert client.post("/api/sales", headers=admin_h, json={"customer_id": cust["id"], "type": "contado", "quote_id": quote["id"], "items": [{"product_id": prod["id"], "qty": 1}]}).status_code == 400
+    expired_q = client.post("/api/quotes", headers=admin_h, json={"customer_id": cust["id"], "items": [{"product_id": prod["id"], "qty": 1}]}).json()
+    next(q for q in store["quotes"] if q["_id"] == expired_q["id"])["valid_until"] = "2020-01-01"
+    assert client.post("/api/sales", headers=admin_h, json={"customer_id": cust["id"], "type": "contado", "quote_id": expired_q["id"], "items": [{"product_id": prod["id"], "qty": 1}]}).status_code == 400
+
+
+def test_phase1_license_enforcement_blocks_revoked_or_unlicensed(monkeypatch):
+    store = _install_fake_db(monkeypatch, seed_license=False)
+    client = _make_client()
+    tok = client.post("/api/login", json={"username": "admin", "password": "secreto123"}).json()["token"]
+    admin_h = {"Authorization": f"Bearer {tok}"}
+
+    # Sin licencia activada, endpoints de negocio deben bloquearse (403)
+    assert client.get("/api/products", headers=admin_h).status_code == 403
+    assert client.get("/api/license/device").status_code == 200
+
+    # Activar licencia en un equipo y consultar enviando X-Device-Code + X-License-Slot
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "generador-licencias"))
+    import generate_token
+
+    pc = "NF-DEAD-BEEF-CAFE-0001"
+    issued = generate_token.build_token(pc, "mes", save=False, token_id=501)
+    assert client.post("/api/license/activate", json={"token": issued["token"], "slot": "web", "device_code": pc}).status_code == 200
+
+    licensed_h = {**admin_h, "X-Device-Code": pc, "X-License-Slot": "web"}
+    assert client.get("/api/products", headers=licensed_h).status_code == 200
+
+    # Revocar licencia en BD -> vuelve a bloquear con 403 inmediatamente
+    store["licenses"][0]["revoked"] = True
+    assert client.get("/api/products", headers=licensed_h).status_code == 403
 
 
 

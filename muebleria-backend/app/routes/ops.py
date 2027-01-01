@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from pymongo.client_session import ClientSession
 
-from ..db import by_id, col, find, insert, lookup, out, tx
+from ..db import assert_day_open, by_id, col, find, insert, lookup, out, tx
 from ..notifications import notify_admins
 from ..util import (
     add_days,
@@ -638,10 +638,10 @@ def mark_notification_read(notification_id: int, user: dict[str, Any] = Depends(
 
 
 # ---------- Caja ----------
-def _cash_day(day_str: str | None = None) -> dict[str, Any]:
+def _cash_day(day_str: str | None = None, session: ClientSession | None = None) -> dict[str, Any]:
     target_day = day_str or today()
-    payments = find("payments", {"day": target_day, "voided": False})
-    users = lookup("users", [p.get("user_id") for p in payments])
+    payments = find("payments", {"day": target_day, "voided": False, "tutorial_session_id": {"$exists": False}}, session=session)
+    users = lookup("users", [p.get("user_id") for p in payments], session=session)
     income = [
         {
             "id": p["id"],
@@ -653,7 +653,7 @@ def _cash_day(day_str: str | None = None) -> dict[str, Any]:
         }
         for p in payments
     ]
-    expenses = find("expenses", {"day": target_day})
+    expenses = find("expenses", {"day": target_day, "tutorial_session_id": {"$exists": False}}, session=session)
 
     def sum_m(rows: list[dict[str, Any]], m: str) -> int:
         return cents(total([x for x in rows if x.get("method") == m], "amount"))
@@ -668,7 +668,7 @@ def _cash_day(day_str: str | None = None) -> dict[str, Any]:
             "net": money(inc_c - exp_c),
         }
 
-    closings = find("closings", {"day": target_day})
+    closings = find("closings", {"day": target_day}, session=session)
     closing = closings[0] if closings else None
     return {
         "day": target_day,
@@ -700,7 +700,7 @@ def list_bitacora(
 
     base_c = cents(num(initial_balance, "saldo inicial"))
     entries: list[dict[str, Any]] = []
-    for p in find("payments", {"voided": False}):
+    for p in find("payments", {"voided": False, "tutorial_session_id": {"$exists": False}}):
         concept = p.get("concept") or "Abono"
         folio = p.get("sale_id")
         entries.append(
@@ -717,7 +717,7 @@ def list_bitacora(
                 "folio": folio,
             }
         )
-    for e in find("expenses"):
+    for e in find("expenses", {"tutorial_session_id": {"$exists": False}}):
         entries.append(
             {
                 "fecha": e.get("day") or today(),
@@ -776,58 +776,74 @@ def list_bitacora(
 @router.post("/expenses")
 async def create_expense(request: Request, user: dict[str, Any] = Depends(require_roles())):
     b = await request.json()
-    insert(
-        "expenses",
-        {
-            "concept": text(b.get("concept"), "concepto"),
-            "category": opt(b.get("category")) or "General",
-            "amount": num(b.get("amount"), "monto", min_val=0.01),
-            "method": method(b.get("method")),
-            "user_id": user["id"],
-            "day": today(),
-            "created_at": datetime.now(timezone.utc),
-        },
-    )
-    return {"ok": True}
+    concept = text(b.get("concept"), "concepto")
+    category = opt(b.get("category")) or "General"
+    amount = money(cents(num(b.get("amount"), "monto", min_val=0.01)))
+    pay_method = method(b.get("method"))
+    day_str = today()
+
+    def _run(session: ClientSession | None):
+        assert_day_open(day_str, session)
+        insert(
+            "expenses",
+            {
+                "concept": concept,
+                "category": category,
+                "amount": amount,
+                "method": pay_method,
+                "user_id": user["id"],
+                "day": day_str,
+                "created_at": datetime.now(timezone.utc),
+            },
+            session=session,
+        )
+        return {"ok": True}
+
+    return tx(_run)
 
 
 @router.post("/cash/close")
 async def close_cash(request: Request, user: dict[str, Any] = Depends(require_roles("admin", "cobrador"))):
     b = await request.json()
-    counted = num(b.get("counted"), "efectivo contado", min_val=0)
-    current = _cash_day()
-    if current.get("closing"):
-        fail("El corte de hoy ya se hizo")
-    expected = current["expected"]
+    counted = money(cents(num(b.get("counted"), "efectivo contado", min_val=0)))
     expected_confirm = num(b.get("expected_confirm"), "confirmación del esperado", min_val=0)
-    if cents(expected_confirm) != cents(expected):
-        fail("El efectivo esperado cambió; recarga la pantalla antes de cerrar")
     confirm_counted = num(b.get("confirm_counted"), "confirmación del contado", min_val=0)
     if cents(confirm_counted) != cents(counted):
         fail("La confirmación del efectivo contado no coincide")
-    difference = money(cents(counted) - cents(expected))
-    if difference != 0 and b.get("difference_ack") is not True:
-        fail("Confirma que revisaste la diferencia antes de cerrar la caja")
-    insert(
-        "closings",
-        {
-            "day": current["day"],
+
+    def _run(session: ClientSession | None):
+        current = _cash_day(session=session)
+        if current.get("closing"):
+            fail("El corte de hoy ya se hizo")
+        expected = current["expected"]
+        if cents(expected_confirm) != cents(expected):
+            fail("El efectivo esperado cambió; recarga la pantalla antes de cerrar")
+        difference = money(cents(counted) - cents(expected))
+        if difference != 0 and b.get("difference_ack") is not True:
+            fail("Confirma que revisaste la diferencia antes de cerrar la caja")
+        insert(
+            "closings",
+            {
+                "day": current["day"],
+                "expected": expected,
+                "counted": counted,
+                "difference": difference,
+                "notes": opt(b.get("notes")),
+                "user_id": user["id"],
+                "user_name": user["name"],
+                "created_at": datetime.now(timezone.utc),
+            },
+            session=session,
+        )
+        return {
             "expected": expected,
             "counted": counted,
             "difference": difference,
-            "notes": opt(b.get("notes")),
-            "user_id": user["id"],
-            "user_name": user["name"],
-            "created_at": datetime.now(timezone.utc),
-        },
-    )
-    return {
-        "expected": expected,
-        "counted": counted,
-        "difference": difference,
-        "day": current["day"],
-        "closed_by_name": user["name"],
-    }
+            "day": current["day"],
+            "closed_by_name": user["name"],
+        }
+
+    return tx(_run)
 
 
 # ---------- Garantías ----------
@@ -891,7 +907,7 @@ async def update_warranty(
 
 # ---------- Cobranza, dashboard y reportes ----------
 def _active_sales() -> list[dict[str, Any]]:
-    return summarize(find("sales", {"status": "activa"}))
+    return summarize(find("sales", {"status": "activa", "tutorial_session_id": {"$exists": False}}))
 
 
 @router.get("/collections")
@@ -904,10 +920,10 @@ def list_collections(user: dict[str, Any] = Depends(require_roles("cobrador"))):
 @router.get("/dashboard")
 def get_dashboard(user: dict[str, Any] = Depends(require_roles())):
     day_str = today()
-    month = find("sales", {"day": {"$gte": f"{day_str[:7]}-01"}, "status": {"$ne": "cancelada"}})
+    month = find("sales", {"day": {"$gte": f"{day_str[:7]}-01"}, "status": {"$ne": "cancelada"}, "tutorial_session_id": {"$exists": False}})
     active = _active_sales()
-    products = find("products", {}, sort=[("name", 1)])
-    purchases = find("purchases", {"status": {"$ne": "cancelada"}})
+    products = find("products", {"tutorial_session_id": {"$exists": False}}, sort=[("name", 1)])
+    purchases = find("purchases", {"status": {"$ne": "cancelada"}, "tutorial_session_id": {"$exists": False}})
     users = lookup("users", [s.get("seller_id") for s in month])
 
     by_seller = []
@@ -927,8 +943,8 @@ def get_dashboard(user: dict[str, Any] = Depends(require_roles())):
     receivable = total(active, "balance")
     return {
         "sales_today": total([s for s in month if s.get("day") == day_str], "total"),
-        "collected_today": total(find("payments", {"day": day_str, "voided": False}), "amount"),
-        "pending_deliveries": col("deliveries").count_documents({"status": {"$in": [*OPEN, "fallida"]}}),
+        "collected_today": total(find("payments", {"day": day_str, "voided": False, "tutorial_session_id": {"$exists": False}}), "amount"),
+        "pending_deliveries": col("deliveries").count_documents({"status": {"$in": [*OPEN, "fallida"]}, "tutorial_session_id": {"$exists": False}}),
         "receivable": receivable,
         "overdue": total(active, "overdue"),
         "payable": payable,
@@ -1012,9 +1028,9 @@ def get_customer_summary(customer_id: int, user: dict[str, Any] = Depends(requir
 def get_reports(user: dict[str, Any] = Depends(require_roles())):
     now_day = today()
     start14 = add_days(now_day, -13)
-    sales = find("sales", {"status": {"$ne": "cancelada"}}, sort=[("_id", -1)])
-    payments = find("payments", {"day": {"$gte": start14}, "voided": False})
-    products = find("products", {"active": True})
+    sales = find("sales", {"status": {"$ne": "cancelada"}, "tutorial_session_id": {"$exists": False}}, sort=[("_id", -1)])
+    payments = find("payments", {"day": {"$gte": start14}, "voided": False, "tutorial_session_id": {"$exists": False}})
+    products = find("products", {"active": True, "tutorial_session_id": {"$exists": False}})
     product_map = {p["id"]: p for p in products}
 
     daily_sales = []

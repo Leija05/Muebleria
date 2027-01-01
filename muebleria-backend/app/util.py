@@ -151,6 +151,12 @@ def get_current_user(request: Request) -> dict[str, Any]:
     user = by_id("users", user_id)
     if not user or not user.get("active"):
         fail("Sesión no válida", 401)
+    from .licenses import verify_active_license_for_request
+
+    verify_active_license_for_request(
+        request.headers.get("x-device-code"),
+        request.headers.get("x-license-slot"),
+    )
     return {
         "id": user["id"],
         "name": user["name"],

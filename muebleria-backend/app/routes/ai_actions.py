@@ -7,11 +7,13 @@ import json
 import os
 import re
 import time
+import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
+from pymongo.errors import DuplicateKeyError
 
-from ..db import by_id, col, find, insert
+from ..db import assert_day_open, by_id, col, find, insert, tx
 from ..util import fail, get_current_user, method, num, today
 
 router = APIRouter()
@@ -54,7 +56,10 @@ CUSTOMER_EXTRA_TEXT_FIELDS = (
 
 
 def _secret() -> str:
-    return os.getenv("JWT_SECRET", "nova-furniture-local") + ":ai-actions"
+    secret = os.getenv("JWT_SECRET", "")
+    if not secret:
+        raise RuntimeError("Falta JWT_SECRET en el archivo .env")
+    return secret + ":ai-actions"
 
 
 def _b64u(data: bytes) -> str:
@@ -69,6 +74,7 @@ def sign_action(action: dict[str, Any], user: dict[str, Any]) -> str:
     body = {
         "action": action,
         "uid": user["id"],
+        "jti": uuid.uuid4().hex,
         "exp": int(time.time()) + TOKEN_TTL_S,
     }
     raw = _b64u(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
@@ -93,6 +99,13 @@ def verify_action(token: Any, user: dict[str, Any]) -> dict[str, Any]:
         fail("La confirmación expiró; vuelve a solicitar la acción")
     if body.get("uid") != user["id"]:
         fail("Esta confirmación pertenece a otro usuario")
+    jti = body.get("jti")
+    if not isinstance(jti, str) or not jti:
+        fail("La confirmación no es válida; vuelve a solicitar la acción")
+    try:
+        col("ai_action_tokens").insert_one({"_id": jti, "uid": user["id"], "exp": int(body["exp"])})
+    except DuplicateKeyError:
+        fail("Esta confirmación ya fue utilizada; vuelve a solicitar la acción")
     return body["action"] if isinstance(body.get("action"), dict) else fail("Acción no válida")
 
 
@@ -159,12 +172,14 @@ def normalize_action(raw: Any) -> dict[str, Any] | None:
                 clean["product_id"] = int(pid)
     elif action_type == "adjust_stock":
         pid = _clean_number(payload.get("product_id"))
+        ref = _clean_text(payload.get("product_ref"), 120)
         qty = _clean_number(payload.get("qty"))
         reason = _clean_text(payload.get("reason"), 200)
-        if pid is None or qty is None or qty == 0 or not reason:
+        if (pid is None and not ref) or qty is None or qty == 0 or not reason:
             return None
-        clean = {"product_id": int(pid), "qty": int(qty), "reason": reason}
-        ref = _clean_text(payload.get("product_ref"), 120)
+        clean = {"qty": int(qty), "reason": reason}
+        if pid is not None and pid > 0:
+            clean["product_id"] = int(pid)
         if ref:
             clean["product_ref"] = ref
     elif action_type == "create_expense":
@@ -534,8 +549,13 @@ def execute_action(action: dict[str, Any], user: dict[str, Any]) -> dict[str, An
     if action_type == "create_customer":
         if not p.get("name") or not p.get("phone"):
             fail("El cliente necesita nombre y teléfono")
+        if user.get("role") != "admin" and (
+            p.get("credit_approved") or p.get("id_checked") or float(p.get("credit_limit") or 0) > 0
+        ):
+            fail("Solo un administrador puede autorizar o fijar límites de crédito", 403)
         if p.get("credit_approved") and not p.get("id_checked"):
             fail("Revisa la identificación antes de aprobar crédito")
+        is_admin = user.get("role") == "admin"
         doc = {
             "name": p["name"],
             "phone": p["phone"],
@@ -543,11 +563,11 @@ def execute_action(action: dict[str, Any], user: dict[str, Any]) -> dict[str, An
             "neighborhood": p.get("neighborhood"),
             "city": p.get("city"),
             "references_text": p.get("references_text"),
-            "id_checked": bool(p.get("id_checked")),
-            "credit_approved": bool(p.get("credit_approved")),
-            "credit_limit": float(p.get("credit_limit") or 0),
-            **{k: p[k] for k in (*CUSTOMER_EXTRA_TEXT_FIELDS, "monthly_income") if k in p},
-            **({"credit_officer_name": p.get("credit_officer_name") or user["name"]} if p.get("credit_approved") else {}),
+            "id_checked": bool(p.get("id_checked")) if is_admin else False,
+            "credit_approved": bool(p.get("credit_approved")) if is_admin else False,
+            "credit_limit": float(p.get("credit_limit") or 0) if is_admin else 0.0,
+            **{k: p[k] for k in (*CUSTOMER_EXTRA_TEXT_FIELDS, "monthly_income") if k in p and (is_admin or k != "credit_officer_name")},
+            **({"credit_officer_name": p.get("credit_officer_name") or user["name"]} if is_admin and p.get("credit_approved") else {}),
             "created_by_name": user["name"],
             "created_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc),
         }
@@ -555,12 +575,16 @@ def execute_action(action: dict[str, Any], user: dict[str, Any]) -> dict[str, An
         return {"message": f"Cliente agregado: {created['name']} (ID #{created['id']})", "result": created}
 
     if action_type in ("update_customer", "update_credit"):
+        if user.get("role") != "admin" and action_type == "update_customer":
+            if any(k in p for k in ("id_checked", "credit_approved", "credit_limit", "credit_officer_name")):
+                fail("Solo un administrador puede autorizar o modificar límites de crédito", 403)
         target = _find_customer(p)
-        editable = (
-            ("id_checked", "credit_approved", "credit_limit", *CUSTOMER_EXTRA_TEXT_FIELDS, "monthly_income")
-            if action_type == "update_credit"
-            else ("name", "phone", "address", "neighborhood", "city", "references_text", "id_checked", "credit_approved", "credit_limit", *CUSTOMER_EXTRA_TEXT_FIELDS, "monthly_income")
-        )
+        if action_type == "update_credit":
+            editable: tuple[str, ...] = ("id_checked", "credit_approved", "credit_limit", *CUSTOMER_EXTRA_TEXT_FIELDS, "monthly_income")
+        elif user.get("role") == "admin":
+            editable = ("name", "phone", "address", "neighborhood", "city", "references_text", "id_checked", "credit_approved", "credit_limit", *CUSTOMER_EXTRA_TEXT_FIELDS, "monthly_income")
+        else:
+            editable = ("name", "phone", "address", "neighborhood", "city", "references_text", *[k for k in CUSTOMER_EXTRA_TEXT_FIELDS if k != "credit_officer_name"], "monthly_income")
         changes = {k: p[k] for k in editable if k in p}
         if not changes:
             fail("No hay cambios para aplicar")
@@ -585,7 +609,7 @@ def execute_action(action: dict[str, Any], user: dict[str, Any]) -> dict[str, An
 
         product = _find_product(p)
         qty = int(p["qty"])
-        move_stock(product["id"], qty, p["reason"], None, user["id"])
+        tx(lambda s: move_stock(product["id"], qty, p["reason"], None, user["id"], s))
         updated = by_id("products", product["id"]) or {}
         return {
             "message": f"Stock de {product.get('name')} ajustado en {'+' if qty > 0 else ''}{qty}. Nuevo stock: {updated.get('stock')}",
@@ -617,16 +641,22 @@ def execute_action(action: dict[str, Any], user: dict[str, Any]) -> dict[str, An
         return {"message": f"Producto agregado: {created['name']} ({created['sku']})", "result": created}
 
     if action_type == "create_expense":
-        doc = {
-            "concept": p["concept"],
-            "category": p.get("category") or "Otros",
-            "amount": p["amount"],
-            "method": p["method"],
-            "day": today(),
-            "user_id": user["id"],
-            "created_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc),
-        }
-        created = insert("expenses", doc)
+        day_str = today()
+
+        def _exp_tx(s):
+            assert_day_open(day_str, s)
+            doc = {
+                "concept": p["concept"],
+                "category": p.get("category") or "Otros",
+                "amount": p["amount"],
+                "method": p["method"],
+                "day": day_str,
+                "user_id": user["id"],
+                "created_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc),
+            }
+            return insert("expenses", doc, session=s)
+
+        created = tx(_exp_tx)
         return {"message": f"Gasto registrado por ${p['amount']} · {p['concept']}", "result": created}
 
     fail("Acción no reconocida")

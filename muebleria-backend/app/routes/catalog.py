@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Request
 from pymongo import ReturnDocument
 from pymongo.client_session import ClientSession
 
-from ..db import by_id, col, find, insert, lookup, out, tx
+from ..db import assert_day_open, by_id, col, find, insert, lookup, out, tx
 from ..tutorial_sessions import assert_active_tutorial_session
 from ..util import (
     cents,
@@ -795,6 +795,8 @@ async def pay_purchase(
             fail("El pago excede lo que se debe")
         if c.get("tutorial_session_id"):
             assert_active_tutorial_session(c["tutorial_session_id"], user["id"], session)
+        else:
+            assert_day_open(today(), session)
         now = datetime.now(timezone.utc)
         entry: dict[str, Any] = {
             "amount": amount,
