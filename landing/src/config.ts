@@ -1,4 +1,4 @@
-export const contactEmail = 'leijahector5@gmai.com';
+export const contactEmail = 'leijahector5@gmail.com';
 export const contactPhone = '8674718298';
 export const contactWhatsApp = '528674718298';
 export const licenseUses = 2;
@@ -54,7 +54,7 @@ export const plans = [
     name: 'Primer trimestre',
     total: implementation + monthlyRent * 3 - quarterDiscount,
     includes: 'Implementación y 3 rentas',
-    detail: '2 meses con $1,000 de descuento',
+    detail: '3 meses con $2,000 de descuento',
     saving: quarterDiscount,
     featured: false,
   },
