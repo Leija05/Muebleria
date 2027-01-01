@@ -20,6 +20,7 @@ from ..util import (
     num,
     one_of,
     opt,
+    read_json_dict,
     require_roles,
     text,
     today,
@@ -275,7 +276,12 @@ async def create_delivery(request: Request, user: dict[str, Any] = Depends(requi
         d = insert("deliveries", doc, session=session)
         return {"id": d["id"]}
 
-    return tx(_run)
+    res = tx(_run)
+    if res.get("ok") and status == "entregada" and gps and not opt(b.get("gps_address")):
+        addr = reverse_geocode(gps)
+        if addr:
+            col("deliveries").update_one({"_id": int(delivery_id)}, {"$set": {"gps_address": addr}})
+    return res
 
 
 @router.put("/deliveries/{delivery_id}/location")
@@ -316,7 +322,12 @@ async def update_delivery_location(
             )
         return {"id": delivery["id"], **point, "saved": True}
 
-    return tx(_run)
+    res = tx(_run)
+    if res.get("ok") and status == "entregada" and gps and not opt(b.get("gps_address")):
+        addr = reverse_geocode(gps)
+        if addr:
+            col("deliveries").update_one({"_id": int(delivery_id)}, {"$set": {"gps_address": addr}})
+    return res
 
 
 @router.post("/deliveries/{delivery_id}/status")
@@ -325,8 +336,9 @@ async def update_delivery_status(
     request: Request,
     user: dict[str, Any] = Depends(require_roles("repartidor", "bodega")),
 ):
-    b = await request.json()
+    b = await read_json_dict(request)
     status = one_of(b.get("status"), ["en_ruta", "entregada", "fallida"], "estado")
+    gps = parse_coords(b.get("gps_coords"))
 
     def _run(session: ClientSession | None):
         d = by_id("deliveries", delivery_id, session=session)
@@ -345,7 +357,6 @@ async def update_delivery_status(
         set_fields: dict[str, Any] = {"status": status}
         if opt(b.get("notes")):
             set_fields["notes"] = opt(b.get("notes"))
-        gps = parse_coords(b.get("gps_coords"))
         if gps:
             set_fields["gps_coords"] = gps
             if b.get("gps_accuracy") is not None:
@@ -391,8 +402,6 @@ async def update_delivery_status(
             set_fields["condition_ok"] = b.get("condition_ok") is not False
             checklist = d.get("checklist") or {}
             set_fields["checklist_confirmed"] = bool(checklist.get("confirmed") and checklist.get("all_ok"))
-            if gps and not set_fields.get("gps_address"):
-                set_fields["gps_address"] = reverse_geocode(gps)
             payments = find("payments", {"sale_id": d["sale_id"], "voided": False}, session=session) if sale else []
             paid_c = total(payments, "amount")
             refunded_c = cents(sale.get("refunded", 0)) if sale else 0
@@ -492,7 +501,12 @@ async def update_delivery_status(
                 )
         return {"ok": True}
 
-    return tx(_run)
+    res = tx(_run)
+    if res.get("ok") and status == "entregada" and gps and not opt(b.get("gps_address")):
+        addr = reverse_geocode(gps)
+        if addr:
+            col("deliveries").update_one({"_id": int(delivery_id)}, {"$set": {"gps_address": addr}})
+    return res
 
 
 # ---------- Pagos reportados ----------
@@ -593,7 +607,12 @@ async def capture_pending_payment(
         )
         return {**payment, "reconciled": False}
 
-    return tx(_run)
+    res = tx(_run)
+    if res.get("ok") and status == "entregada" and gps and not opt(b.get("gps_address")):
+        addr = reverse_geocode(gps)
+        if addr:
+            col("deliveries").update_one({"_id": int(delivery_id)}, {"$set": {"gps_address": addr}})
+    return res
 
 
 @router.post("/pending-payments/{delivery_id}/dismiss")
@@ -843,7 +862,12 @@ async def close_cash(request: Request, user: dict[str, Any] = Depends(require_ro
             "closed_by_name": user["name"],
         }
 
-    return tx(_run)
+    res = tx(_run)
+    if res.get("ok") and status == "entregada" and gps and not opt(b.get("gps_address")):
+        addr = reverse_geocode(gps)
+        if addr:
+            col("deliveries").update_one({"_id": int(delivery_id)}, {"$set": {"gps_address": addr}})
+    return res
 
 
 # ---------- Garantías ----------
@@ -997,6 +1021,9 @@ def get_customer_summary(customer_id: int, user: dict[str, Any] = Depends(requir
     customer = by_id("customers", customer_id)
     if not customer:
         fail("Cliente no encontrado", 404)
+    if user["role"] != "admin":
+        hidden = {"rfc", "razon_social", "regimen_fiscal", "codigo_postal", "uso_cfdi", "email"}
+        customer = {k: v for k, v in customer.items() if k not in hidden}
     sales = summarize(find("sales", {"customer_id": customer["id"]}, sort=[("_id", -1)]))
     active = [s for s in sales if s.get("status") == "activa"]
     used_credit = total(active, "balance")

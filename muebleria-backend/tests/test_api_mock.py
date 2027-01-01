@@ -26,7 +26,7 @@ def _make_client() -> TestClient:
         return TestClient(app)
 from pymongo.errors import DuplicateKeyError
 from app.routes.sales import due_date
-from app.util import hash_password, today
+from app.util import add_days, hash_password, today
 
 
 class _FakeInsertRes:
@@ -805,7 +805,7 @@ def test_sistema_de_licencias_externo_dos_usos_y_aviso(monkeypatch):
     code = device["device_code"]
     assert code.startswith("NF-")
     assert device["activated"] is False
-    assert device["contact"]["email"] == "leijahector5@gmai.com"
+    assert device["contact"]["email"] == "leijahector5@gmail.com"
     assert device["contact"]["phone"] == "8674718298"
     assert {p["id"] for p in device["plans"]} == {"mes", "trimestre", "anio", "personalizado"}
 
@@ -1468,6 +1468,71 @@ def test_phase1_license_enforcement_blocks_revoked_or_unlicensed(monkeypatch):
     # Revocar licencia en BD -> vuelve a bloquear con 403 inmediatamente
     store["licenses"][0]["revoked"] = True
     assert client.get("/api/products", headers=licensed_h).status_code == 403
+
+
+def test_phase2_partial_puts_settings_discounts_rbac_and_roles(monkeypatch):
+    store = _install_fake_db(monkeypatch)
+    client = _make_client()
+    admin_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'admin', 'password': 'secreto123'}).json()['token']}"}
+
+    # 1) PUT /products parcial preserva cost, min_stock, spec_3d, etc.
+    p = client.post(
+        "/api/products",
+        headers=admin_h,
+        json={"sku": "PRT-1", "name": "Original", "cost": 950, "price_cash": 1000, "price_credit": 1200, "min_stock": 3, "color": "Nogal"},
+    ).json()
+    assert client.put(f"/api/products/{p['id']}", headers=admin_h, json={"name": "Renombrado"}).status_code == 200
+    p_after = next(x for x in store["products"] if x["_id"] == p["id"])
+    assert p_after["name"] == "Renombrado"
+    assert p_after["cost"] == 950 and p_after["min_stock"] == 3 and p_after["sku"] == "PRT-1"
+
+    # 2) PUT /customers parcial preserva name/phone/neighborhood
+    c = client.post("/api/customers", headers=admin_h, json={"name": "Cliente Parcial", "phone": "8671230000", "neighborhood": "Centro"}).json()
+    assert client.put(f"/api/customers/{c['id']}", headers=admin_h, json={"address": "Nueva 123"}).status_code == 200
+    c_after = next(x for x in store["customers"] if x["_id"] == c["id"])
+    assert c_after["address"] == "Nueva 123" and c_after["neighborhood"] == "Centro" and c_after["name"] == "Cliente Parcial"
+
+    # 3) Settings: 0 en seller_max_discount_pct NO se convierte en 10; quote_valid_days se respeta
+    assert client.put("/api/settings", headers=admin_h, json={"seller_max_discount_pct": 0, "quote_valid_days": 7}).status_code == 200
+    assert client.get("/api/settings", headers=admin_h).json()["seller_max_discount_pct"] == 0
+    q = client.post("/api/quotes", headers=admin_h, json={"customer_id": c["id"], "items": [{"product_id": p["id"], "qty": 1}]}).json()
+    assert q["valid_until"] == add_days(today(), 7)
+
+    # 4) Descuento contado nunca debajo del costo para vendedor (cost 950, price 1000 -> máx 50, rechaza 100)
+    assert client.post("/api/users", headers=admin_h, json={"username": "vend_p2", "name": "Vend P2", "password": "Password1!", "role": "vendedor"}).status_code == 200
+    assert client.post("/api/users", headers=admin_h, json={"username": "cob_p2", "name": "Cobrador P2", "password": "Password1!", "role": "cobrador"}).status_code == 200
+    assert client.post("/api/users", headers=admin_h, json={"username": "bod_p2", "name": "Bodega P2", "password": "Password1!", "role": "bodega"}).status_code == 200
+    assert client.post("/api/users", headers=admin_h, json={"username": "rep_p2", "name": "Repartidor P2", "password": "Password1!", "role": "repartidor"}).status_code == 200
+
+    vend_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'vend_p2', 'password': 'Password1!'}).json()['token']}"}
+    bod_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'bod_p2', 'password': 'Password1!'}).json()['token']}"}
+    rep_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'rep_p2', 'password': 'Password1!'}).json()['token']}"}
+
+    assert client.post("/api/sales", headers=vend_h, json={"customer_id": c["id"], "type": "contado", "discount": 100, "items": [{"product_id": p["id"], "qty": 1}]}).status_code == 400
+    ok_sale = client.post("/api/sales", headers=vend_h, json={"customer_id": c["id"], "type": "contado", "discount": 50, "items": [{"product_id": p["id"], "qty": 1}]})
+    assert ok_sale.status_code == 200
+
+    # 5) PII & AI isolation por rol
+    client.put(f"/api/customers/{c['id']}/credit", headers=admin_h, json={"id_checked": True, "credit_approved": True, "credit_limit": 5000, "curp": "CURP123", "ine_folio": "INE123", "email": "privado@test.mx", "spouse_name": "Esposo"})
+    bod_sale = client.get(f"/api/sales/{ok_sale.json()['id']}", headers=bod_h).json()
+    assert "curp" not in bod_sale.get("customerData", {})
+    assert "ine_folio" not in bod_sale.get("customerData", {})
+    assert "email" not in client.get(f"/api/customers/{c['id']}/summary", headers=vend_h).json()["customer"]
+    assert "ai_providers_status" not in client.get("/api/settings", headers=rep_h).json()
+
+    ai_rep = client.post("/api/ai/assistant", headers=rep_h, json={"question": "hola"}).json()
+    assert "total_ventas_hoy" not in ai_rep.get("context", {})
+    assert "por_cobrar" not in ai_rep.get("context", {})
+
+    # 6) reload_env no borra variables del entorno del sistema
+    from app.db import reload_env
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-system-preserved")
+    reload_env()
+    assert os.environ.get("OPENAI_API_KEY") == "sk-system-preserved"
+
+    # 7) /license/device no expone customer sin autenticar
+    dev_unauth = client.get("/api/license/device", params={"device_code": "NF-TEST-0000-0000-0001"}).json()
+    assert dev_unauth.get("customer") is None
 
 
 

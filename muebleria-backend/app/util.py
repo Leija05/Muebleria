@@ -107,6 +107,16 @@ def method(value: Any) -> str:
     return one_of(value or "efectivo", ["efectivo", "tarjeta", "transferencia"], "forma de pago")
 
 
+async def read_json_dict(request: Request) -> dict[str, Any]:
+    try:
+        data = await request.json()
+    except Exception:
+        fail("Cuerpo JSON no válido")
+    if not isinstance(data, dict):
+        fail("El cuerpo de la petición debe ser un objeto JSON")
+    return data
+
+
 def valid_date(value: Any, name: str) -> str:
     if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
         fail(f"Fecha no válida: {name}")

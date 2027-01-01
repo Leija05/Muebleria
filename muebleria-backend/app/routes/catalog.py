@@ -10,6 +10,7 @@ from pymongo.client_session import ClientSession
 from ..db import assert_day_open, by_id, col, find, insert, lookup, out, tx
 from ..tutorial_sessions import assert_active_tutorial_session
 from ..util import (
+    add_days,
     cents,
     fail,
     hash_password,
@@ -19,6 +20,7 @@ from ..util import (
     num,
     one_of,
     opt,
+    read_json_dict,
     require_roles,
     text,
     today,
@@ -28,7 +30,7 @@ from ..util import (
 router = APIRouter()
 
 ROLES = ["admin", "vendedor", "cobrador", "repartidor", "bodega"]
-NEW_USER_ROLES = ["admin", "vendedor", "repartidor"]
+NEW_USER_ROLES = list(ROLES)
 
 
 def _update(name: str, item_id: Any, set_fields: dict[str, Any]) -> dict[str, Any]:
@@ -222,8 +224,42 @@ async def update_customer(
     request: Request,
     user: dict[str, Any] = Depends(require_roles("vendedor")),
 ):
-    b = await request.json()
-    return _update("customers", customer_id, _customer_fields(b))
+    b = await read_json_dict(request)
+    existing = by_id("customers", customer_id)
+    if not existing:
+        fail("Registro no encontrado", 404)
+    update_fields: dict[str, Any] = {}
+    if "name" in b:
+        update_fields["name"] = text(b.get("name"), "nombre")
+    if "phone" in b:
+        update_fields["phone"] = text(b.get("phone"), "teléfono")
+    opt_keys = (
+        "email", "address", "neighborhood", "city", "references_text", "curp", "ine_folio",
+        "birth_date", "marital_status", "occupation", "workplace", "work_address",
+        "job_position", "work_phone", "housing_type", "years_at_address",
+        "spouse_name", "spouse_address", "spouse_phone", "spouse_email",
+        "spouse_marital_status", "spouse_occupation", "spouse_company",
+        "spouse_work_address", "spouse_work_phone", "spouse_position", "spouse_income",
+        "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relation",
+        "credit_officer_name", "credit_notes",
+    )
+    for key in opt_keys:
+        if key in b:
+            update_fields[key] = opt(b.get(key))
+    update_fields.update(_clean_credit_application_refs(b))
+    if "monthly_income" in b:
+        update_fields["monthly_income"] = (
+            num(b.get("monthly_income"), "ingreso mensual", min_val=0)
+            if b.get("monthly_income") not in (None, "")
+            else None
+        )
+    if "lat" in b:
+        update_fields["lat"] = num(b.get("lat"), "latitud", min_val=-90) if b.get("lat") not in (None, "") else None
+    if "lng" in b:
+        update_fields["lng"] = num(b.get("lng"), "longitud", min_val=-180) if b.get("lng") not in (None, "") else None
+    if not update_fields:
+        return existing
+    return _update("customers", customer_id, update_fields)
 
 
 @router.put("/customers/{customer_id}/credit")
@@ -491,8 +527,36 @@ async def update_product(
     request: Request,
     user: dict[str, Any] = Depends(require_roles()),
 ):
-    b = await request.json()
-    return _update("products", product_id, _product_fields(b))
+    b = await read_json_dict(request)
+    existing = by_id("products", product_id)
+    if not existing:
+        fail("Registro no encontrado", 404)
+    update_fields: dict[str, Any] = {}
+    if "sku" in b:
+        update_fields["sku"] = text(b.get("sku"), "clave")
+    if "name" in b:
+        update_fields["name"] = text(b.get("name"), "nombre")
+    for key in ("model", "color", "size", "category", "shape_3d", "material", "color_hex", "image_url", "zone"):
+        if key in b:
+            update_fields[key] = opt(b.get(key))
+    for key, label in (("width_cm", "ancho (cm)"), ("height_cm", "alto (cm)"), ("depth_cm", "fondo (cm)")):
+        if key in b:
+            update_fields[key] = _opt_num(b.get(key), label, min_val=1)
+    if "spec_3d" in b:
+        update_fields["spec_3d"] = _opt_spec_3d(b.get("spec_3d"))
+    if "cost" in b:
+        update_fields["cost"] = num(b.get("cost") if b.get("cost") is not None else 0, "costo")
+    if "price_cash" in b:
+        update_fields["price_cash"] = num(b.get("price_cash"), "precio contado")
+    if "price_credit" in b:
+        update_fields["price_credit"] = num(b.get("price_credit"), "precio crédito")
+    if "min_stock" in b:
+        update_fields["min_stock"] = num(b.get("min_stock") if b.get("min_stock") is not None else 0, "mínimo", integer=True)
+    if "parts" in b:
+        update_fields["parts"] = _parts(b.get("parts"))
+    if not update_fields:
+        return existing
+    return _update("products", product_id, update_fields)
 
 
 def _price_patch(b: dict[str, Any]) -> dict[str, int]:
@@ -730,7 +794,7 @@ async def create_purchase(request: Request, user: dict[str, Any] = Depends(requi
     if b.get("due_date"):
         due = valid_date(b.get("due_date"), "vencimiento")
     elif credit_days > 0:
-        due = (datetime.now(timezone.utc) + timedelta(days=credit_days)).strftime("%Y-%m-%d")
+        due = add_days(today(), credit_days)
     else:
         due = None
 

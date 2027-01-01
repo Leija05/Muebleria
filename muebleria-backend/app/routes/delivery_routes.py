@@ -423,7 +423,7 @@ async def update_driver_location(
     explicit_arrival = bool(b.get("arrived_at_branch"))
     arrived = explicit_arrival or (returning and dist_m is not None and dist_m <= BRANCH_ARRIVAL_RADIUS_M)
     now = datetime.now(timezone.utc)
-    delivery_id = int(b["delivery_id"]) if b.get("delivery_id") is not None else None
+    delivery_id = int(num(b["delivery_id"], "entrega", min_val=1, integer=True)) if b.get("delivery_id") is not None else None
 
     doc = {
         "user_id": int(user["id"]),
@@ -431,7 +431,7 @@ async def update_driver_location(
         "role": user.get("role") or "repartidor",
         "lat": coords["lat"],
         "lng": coords["lng"],
-        "accuracy": float(b["accuracy"]) if b.get("accuracy") is not None else None,
+        "accuracy": float(num(b["accuracy"], "precisión GPS", min_val=0)) if b.get("accuracy") is not None else None,
         "delivery_id": None if arrived else delivery_id,
         "returning_to_branch": False if arrived else returning,
         "distance_to_branch_m": dist_m,
@@ -485,9 +485,10 @@ async def stop_driver_location(
 
 
 @router.get("/driver-locations")
-def list_driver_locations(user: dict[str, Any] = Depends(get_current_user)):
+def list_driver_locations(user: dict[str, Any] = Depends(require_roles("bodega", "vendedor", "repartidor"))):
     branch = branch_location()
-    rows = find("driver_locations", {}, sort=[("tracking", -1), ("updated_at", -1)], limit=50)
+    flt = {"_id": int(user["id"])} if user["role"] == "repartidor" else {}
+    rows = find("driver_locations", flt, sort=[("tracking", -1), ("updated_at", -1)], limit=50)
     delivery_ids = [int(r["delivery_id"]) for r in rows if r.get("delivery_id")]
     deliveries = lookup("deliveries", delivery_ids) if delivery_ids else {}
     sales = lookup("sales", [d.get("sale_id") for d in deliveries.values() if d.get("sale_id")]) if deliveries else {}

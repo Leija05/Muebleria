@@ -23,7 +23,7 @@ SLOTS = ("web", "mobile")
 WARNING_DAYS = 7
 
 CONTACT = {
-    "email": "leijahector5@gmai.com",
+    "email": "leijahector5@gmail.com",
     "phone": "8674718298",
     "whatsapp": "528674718298",
 }
@@ -55,7 +55,7 @@ LICENSE_PLANS: dict[str, dict[str, Any]] = {
         "renewal_name": "Renovación trimestral",
         "includes": "Implementación y 3 rentas",
         "renewal_includes": "3 meses con $2,000 de descuento",
-        "detail": "2 meses con $2,000 de descuento",
+        "detail": "3 meses con $2,000 de descuento",
     },
     "anio": {
         "id": "anio",

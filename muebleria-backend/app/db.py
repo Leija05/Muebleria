@@ -29,8 +29,7 @@ def reload_env() -> None:
         val = (values.get(key) or "").strip()
         if val:
             os.environ[key] = val
-        else:
-            os.environ.pop(key, None)
+
 
 T = TypeVar("T")
 
@@ -43,7 +42,12 @@ def get_client() -> MongoClient:
         mongo_url = os.getenv("MONGO_URL")
         if not mongo_url:
             raise RuntimeError("Falta MONGO_URL en el archivo .env")
-        _client = MongoClient(mongo_url)
+        _client = MongoClient(
+            mongo_url,
+            tz_aware=True,
+            serverSelectionTimeoutMS=8000,
+            socketTimeoutMS=20000,
+        )
     return _client
 
 

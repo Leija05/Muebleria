@@ -21,6 +21,7 @@ from ..util import (
     num,
     one_of,
     opt,
+    read_json_dict,
     require_roles,
     text,
     today,
@@ -31,9 +32,26 @@ from .catalog import move_stock
 
 router = APIRouter()
 
-MAX_DISCOUNT_SELLER = 0.10
+DEFAULT_MAX_DISCOUNT_SELLER = 10.0
+DEFAULT_QUOTE_VALID_DAYS = 15
 CASH_DISCOUNT_PCT = 0.20
 DAYS = {"semanal": 7, "quincenal": 15}
+
+
+def _business_settings(session: ClientSession | None = None) -> dict[str, Any]:
+    return out(col("settings").find_one({"_id": 1}, session=session)) or {}
+
+
+def _quote_valid_days(session: ClientSession | None = None) -> int:
+    s = _business_settings(session)
+    raw = s.get("quote_valid_days")
+    return max(1, int(raw)) if raw is not None else DEFAULT_QUOTE_VALID_DAYS
+
+
+def _seller_max_discount_pct(session: ClientSession | None = None) -> float:
+    s = _business_settings(session)
+    raw = s.get("seller_max_discount_pct")
+    return max(0.0, float(raw)) if raw is not None else DEFAULT_MAX_DISCOUNT_SELLER
 
 
 def compute_max_cash_discount_c(items: list[dict[str, Any]], session: ClientSession | None) -> int:
@@ -179,7 +197,7 @@ async def create_quote(request: Request, user: dict[str, Any] = Depends(require_
         "items": items,
         "total_cash": money(_sum_items(items, "price_cash")),
         "total_credit": money(_sum_items(items, "price_credit")),
-        "valid_until": add_days(today(), 15),
+        "valid_until": add_days(today(), _quote_valid_days()),
         "created_at": datetime.now(timezone.utc),
     }
     if training:
@@ -209,6 +227,31 @@ def get_sale_detail(sale_id: int, user: dict[str, Any] = Depends(require_roles("
     sale = summarize([found])[0]
     stored_customer = by_id("customers", sale["customer_id"]) or {}
     hidden = {"rfc", "razon_social", "regimen_fiscal", "codigo_postal", "uso_cfdi", "email"}
+    if user["role"] == "bodega":
+        hidden |= {
+            "curp",
+            "ine_folio",
+            "birth_date",
+            "monthly_income",
+            "spouse_name",
+            "spouse_address",
+            "spouse_phone",
+            "spouse_email",
+            "spouse_marital_status",
+            "spouse_occupation",
+            "spouse_company",
+            "spouse_work_address",
+            "spouse_work_phone",
+            "spouse_position",
+            "spouse_income",
+            "personal_refs",
+            "commercial_refs",
+            "rental_info",
+            "emergency_contact_name",
+            "emergency_contact_phone",
+            "emergency_contact_relation",
+            "credit_officer_name",
+        }
     customer_data = {k: v for k, v in stored_customer.items() if k not in hidden}
     payments = find("payments", {"sale_id": sale["id"]})
     users = lookup("users", [p.get("user_id") for p in payments])
@@ -274,13 +317,14 @@ def get_sale_detail(sale_id: int, user: dict[str, Any] = Depends(require_roles("
 
 @router.post("/sales")
 async def create_sale(request: Request, user: dict[str, Any] = Depends(require_roles("vendedor"))):
-    b = await request.json()
+    b = await read_json_dict(request)
     sale_type = one_of(b.get("type"), ["contado", "credito"], "tipo de venta")
+    customer_id = int(num(b.get("customer_id"), "cliente", min_val=1, integer=True))
 
     def _run(session: ClientSession | None):
         now = datetime.now(timezone.utc)
         customer_doc = col("customers").find_one_and_update(
-            {"_id": int(b.get("customer_id") or 0)},
+            {"_id": customer_id},
             {"$set": {"last_sale_at": now}},
             session=session,
         )
@@ -323,10 +367,10 @@ async def create_sale(request: Request, user: dict[str, Any] = Depends(require_r
         if user["role"] != "admin":
             if sale_type == "contado":
                 max_cash_c = compute_max_cash_discount_c(items, session)
-                if discount_c > max(round(subtotal_c * MAX_DISCOUNT_SELLER), max_cash_c):
-                    fail("El descuento supera el 20% de contado permitido para estos productos")
-            elif discount_c > subtotal_c * MAX_DISCOUNT_SELLER:
-                fail("Ese descuento necesita a un administrador")
+                if discount_c > max_cash_c:
+                    fail("El descuento supera el límite de contado permitido sin vender debajo del costo")
+            elif discount_c > 0:
+                fail("Las ventas a crédito no admiten descuento sin autorización de administrador")
 
         sale_total_c = subtotal_c - discount_c
         down_c = sale_total_c if sale_type == "contado" else cents(num(b.get("down_payment", 0), "enganche"))
