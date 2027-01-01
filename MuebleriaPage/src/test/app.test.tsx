@@ -10,6 +10,8 @@ import { inferShape3D, resolveDimensionsCm } from '@components/three/furnitureBu
 import { aiPartsToZMeshes } from '@components/three/zbuffer3DRenderer';
 import { clearTutorialSession, getTutorialSession, storeTutorialSession } from '@lib/tutorialSession';
 import { buildWhatsAppUrl, formatProductWhatsApp } from '@lib/utils/whatsapp';
+import { PrintPriceList } from '@components/print/PrintPriceList';
+import { buildAutoTagLayouts, TAG_PAGE_HEIGHT } from '@lib/utils/priceList';
 
 describe('ThemeProvider y ThemeToggle', () => {
   beforeEach(() => {
@@ -173,5 +175,30 @@ describe('Motor 3D y utilidades comerciales', () => {
     expect(screen.getByText(/Nueva versión disponible/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Instalar ahora/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Actualizar después/i })).toBeInTheDocument();
+  });
+
+  it('usa encabezado en español en lista de precios y pagina más de 12 etiquetas sin cortarlas', () => {
+    const sampleProducts = Array.from({ length: 16 }, (_, idx) => ({
+      id: idx + 1,
+      sku: `SKU-${idx + 1}`,
+      name: `Mueble ${idx + 1}`,
+      price_cash: 2500 + idx * 100,
+      price_credit: 3000 + idx * 100,
+      min_stock: 1,
+      stock: 5,
+      reserved: 0,
+      available: 5,
+      active: true,
+    }));
+    render(<PrintPriceList products={sampleProducts.slice(0, 2)} />);
+    expect(screen.getByRole('heading', { name: /Lista de precios/i })).toBeInTheDocument();
+
+    const layouts = buildAutoTagLayouts(sampleProducts);
+    // Ninguna etiqueta debe cruzar el borde de página TAG_PAGE_HEIGHT
+    Object.values(layouts).forEach((lay) => {
+      const topPage = Math.floor(lay.y / TAG_PAGE_HEIGHT);
+      const bottomPage = Math.floor((lay.y + lay.height) / TAG_PAGE_HEIGHT);
+      expect(bottomPage).toBe(topPage);
+    });
   });
 });

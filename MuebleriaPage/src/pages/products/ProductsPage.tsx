@@ -13,6 +13,7 @@ import {
   TabsList,
   TabsTrigger,
   TabsContent,
+  QueryErrorState,
   toastHelpers,
   type Column,
 } from '@components/ui';
@@ -138,7 +139,7 @@ export function ProductsPage() {
   const [lowOnly, setLowOnly] = useState(false);
   const debouncedSearch = useDebounce(search, 250);
 
-  const { data: products = [], isLoading } = useProducts(debouncedSearch || undefined);
+  const { data: products = [], isLoading, isError, error, refetch } = useProducts(debouncedSearch || undefined);
   const { data: movements = [], isLoading: loadingMovements } = useMovements(canAdjust);
   const createProduct = useCreateProduct();
   const updateProduct = useUpdateProduct();
@@ -160,9 +161,12 @@ export function ProductsPage() {
     if (!editingProduct) setParts((PARTS_PRESETS[watchedCategory ?? ''] ?? []).map((p) => ({ ...p })));
   }, [watchedCategory, editingProduct]);
 
+  const isLowStock = (p: ProductRecord) =>
+    p.low_stock ?? (Number(p.min_stock || 0) > 0 && Number(p.available ?? 0) <= Number(p.min_stock || 0));
+
   const filtered = useMemo(() => {
     if (!lowOnly) return products;
-    return products.filter((p) => p.stock < p.min_stock);
+    return products.filter(isLowStock);
   }, [products, lowOnly]);
 
   const openNewModal = () => {
@@ -329,7 +333,7 @@ export function ProductsPage() {
         summary: [
           `ARTÍCULOS: ${filtered.length}`,
           `UNIDADES EN STOCK: ${filtered.reduce((sum, p) => sum + Number(p.stock || 0), 0)}`,
-          `BAJO MÍNIMO: ${filtered.filter((p) => Number(p.available || 0) <= Number(p.min_stock || 0)).length}`,
+          `BAJO MÍNIMO: ${filtered.filter((p) => isLowStock(p)).length}`,
         ],
       },
     );
@@ -402,7 +406,7 @@ export function ProductsPage() {
       align: 'center',
       sortable: true,
       cell: (r) => (
-        <Badge variant={r.stock === 0 ? 'error' : r.stock < r.min_stock ? 'warning' : 'success'} size="sm">
+        <Badge variant={r.available <= 0 ? 'error' : isLowStock(r) ? 'warning' : 'success'} size="sm">
           {r.stock}
         </Badge>
       ),
@@ -496,6 +500,10 @@ export function ProductsPage() {
           </div>
         }
       />
+
+      {isError && (
+        <QueryErrorState title="No se pudo cargar el inventario" error={error} onRetry={() => void refetch()} />
+      )}
 
       <Tabs defaultValue="catalog" value={tab} onChange={setTab}>
         <TabsList>

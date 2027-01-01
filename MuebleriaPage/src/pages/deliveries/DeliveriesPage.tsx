@@ -7,6 +7,7 @@ import {
   Button,
   Badge,
   Modal,
+  QueryErrorState,
   toastHelpers,
   type Column,
 } from '@components/ui';
@@ -45,7 +46,7 @@ export function DeliveriesPage() {
   const [checklistTarget, setChecklistTarget] = useState<DeliveryRecord | null>(null);
   const [selectedDriverId, setSelectedDriverId] = useState<number | null>(null);
 
-  const { data: deliveries = [], isLoading } = useDeliveries(date || undefined);
+  const { data: deliveries = [], isLoading, isError, error, refetch } = useDeliveries(date || undefined);
   const { data: liveTracking, refetch: refetchTracking, isFetching: trackingFetching } = useDriverLocations(activeTab === 'tracking');
   const updateStatus = useUpdateDeliveryStatus();
 
@@ -434,6 +435,10 @@ export function DeliveriesPage() {
                 <option value="fallida">No se pudo</option>
               </select>
             </div>
+
+      {isError && (
+        <QueryErrorState title="No se pudieron cargar las entregas" error={error} onRetry={() => void refetch()} />
+      )}
 
             <Table
               columns={columns}

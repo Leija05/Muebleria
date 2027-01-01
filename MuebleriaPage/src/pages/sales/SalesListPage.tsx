@@ -9,6 +9,7 @@ import {
   Table,
   SearchFilterBar,
   KpiCard,
+  QueryErrorState,
   type Column,
 } from '@components/ui';
 import { useSales } from '@hooks/useApi';
@@ -34,7 +35,7 @@ export function SalesListPage() {
   const [typeFilter, setTypeFilter] = useState('');
   const debouncedSearch = useDebounce(search, 250);
 
-  const { data: sales = [], isLoading } = useSales(debouncedSearch || undefined);
+  const { data: sales = [], isLoading, isError, error, refetch } = useSales(debouncedSearch || undefined);
 
   const filteredSales = useMemo(() => {
     return sales.filter((s) => {
@@ -181,6 +182,10 @@ export function SalesListPage() {
           )
         }
       />
+
+      {isError && (
+        <QueryErrorState title="No se pudieron cargar las ventas" error={error} onRetry={() => void refetch()} />
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard label="Registros" value={stats.count} icon={Receipt} tone="neutral" loading={isLoading} />

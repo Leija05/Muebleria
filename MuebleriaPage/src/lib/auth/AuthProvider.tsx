@@ -35,6 +35,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refreshUser();
+    if (import.meta.env.MODE !== 'test' && getToken()) {
+      void api.get('/alerts').catch(() => undefined);
+    }
+    const onCleared = () => setUserState(null);
+    window.addEventListener('nova:auth-cleared', onCleared);
+    return () => window.removeEventListener('nova:auth-cleared', onCleared);
   }, [refreshUser]);
 
   const login = async (username: string, password: string, keepSession = false) => {

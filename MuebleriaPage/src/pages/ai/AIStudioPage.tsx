@@ -1,9 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '@components/layout';
 import { Button, Card, CardContent, CardHeader, Tabs, TabsContent, TabsList, TabsTrigger, toastHelpers } from '@components/ui';
-import { Furniture3DViewerEnhanced, analyzePhotoLocally } from '@components/three';
+import { Furniture3DViewer, analyzePhotoLocally } from '@components/three';
 import { RoomPlanner3D, type PlacedRoomItem } from '@components/three/RoomPlanner3D';
-import type { FurnitureBuildOptions } from '@components/three/furnitureBuilderEnhanced';
 import {
   useAIAssistant,
   useAIDescribeProduct,
@@ -498,11 +497,10 @@ export function AIStudioPage() {
                 </div>
               )}
               {spec ? (
-                <Furniture3DViewerEnhanced
+                <Furniture3DViewer
                   product={previewProduct}
                   aiSpec={spec}
                   heightClassName="h-[520px]"
-                  styleOverrides={spec.style as Partial<FurnitureBuildOptions>}
                 />
               ) : (
                 <div className="flex h-[520px] flex-col items-center justify-center rounded-2xl bg-neutral-50 text-center dark:bg-neutral-900/60">

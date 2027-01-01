@@ -44,7 +44,8 @@ export function LiveDriversMap({
     return { lat: 27.4858, lng: -99.5075 };
   });
   const [failedTiles, setFailedTiles] = useState<Record<string, boolean>>({});
-  const dragRef = useRef<{ startX: number; startY: number; startWorldX: number; startWorldY: number } | null>(null);
+  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const dragRef = useRef<{ startX: number; startY: number; startWorldX: number; startWorldY: number; dx: number; dy: number } | null>(null);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -158,6 +159,8 @@ export function LiveDriversMap({
             startY: e.clientY,
             startWorldX: centerWorld.x,
             startWorldY: centerWorld.y,
+            dx: 0,
+            dy: 0,
           };
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
@@ -165,13 +168,25 @@ export function LiveDriversMap({
           if (!dragRef.current) return;
           const dx = e.clientX - dragRef.current.startX;
           const dy = e.clientY - dragRef.current.startY;
-          setCenter(worldToLatLng(dragRef.current.startWorldX - dx, dragRef.current.startWorldY - dy));
+          dragRef.current.dx = dx;
+          dragRef.current.dy = dy;
+          setDragOffset({ x: dx, y: dy });
         }}
         onPointerUp={() => {
-          dragRef.current = null;
+          if (dragRef.current) {
+            setCenter(
+              worldToLatLng(
+                dragRef.current.startWorldX - dragRef.current.dx,
+                dragRef.current.startWorldY - dragRef.current.dy
+              )
+            );
+            dragRef.current = null;
+            setDragOffset({ x: 0, y: 0 });
+          }
         }}
         onPointerCancel={() => {
           dragRef.current = null;
+          setDragOffset({ x: 0, y: 0 });
         }}
       >
         {/* Fondo cuadriculado de respaldo si los mosaicos tardan o están bloqueados */}
@@ -184,6 +199,13 @@ export function LiveDriversMap({
           }}
         />
 
+        <div
+          className="absolute inset-0"
+          style={{
+            transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)`,
+            willChange: dragOffset.x !== 0 || dragOffset.y !== 0 ? 'transform' : undefined,
+          }}
+        >
         {/* Mosaicos OpenStreetMap */}
         {tiles.map((t) =>
           failedTiles[t.key] ? null : (
@@ -262,6 +284,7 @@ export function LiveDriversMap({
             </button>
           );
         })}
+        </div>
 
         {/* Controles superiores */}
         <div className="absolute top-3 left-3 z-30 flex flex-wrap items-center gap-2">

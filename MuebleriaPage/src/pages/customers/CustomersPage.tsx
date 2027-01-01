@@ -11,6 +11,7 @@ import {
   FormField,
   SearchFilterBar,
   KpiCard,
+  QueryErrorState,
   toastHelpers,
   type Column,
 } from '@components/ui';
@@ -124,7 +125,7 @@ export function CustomersPage() {
   const [creditFilter, setCreditFilter] = useState('');
   const debouncedSearch = useDebounce(search, 250);
 
-  const { data: customers = [], isLoading } = useCustomers(debouncedSearch || undefined);
+  const { data: customers = [], isLoading, isError, error, refetch } = useCustomers(debouncedSearch || undefined);
   const { data: settings } = useSettings();
   const createCustomer = useCreateCustomer();
   const updateCustomer = useUpdateCustomer();
@@ -439,6 +440,10 @@ export function CustomersPage() {
           </div>
         }
       />
+
+      {isError && (
+        <QueryErrorState title="No se pudieron cargar los clientes" error={error} onRetry={() => void refetch()} />
+      )}
 
       <Card>
         <CardContent>

@@ -52,10 +52,11 @@ export function LoginPage() {
           <div className="relative shrink-0 translate-y-3">
             <div className="pointer-events-none absolute -inset-4 rounded-full bg-orange-500/15 blur-xl" />
             <BrandLogo
-              size="xl"
+              size="custom"
               animated
               tone="light"
-              className="relative h-14 w-auto sm:h-16"
+              className="relative"
+              svgClassName="h-14 w-auto sm:h-16"
             />
           </div>
 

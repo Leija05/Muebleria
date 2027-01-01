@@ -105,7 +105,7 @@ describe('Lista de precios imprimible', () => {
     ];
     render(<PrintPriceList products={items} updatedAt="2026-12-30" />);
     expect(screen.getByRole('img', { name: 'Nova Furniture' })).toBeInTheDocument();
-    expect(screen.getByText('Price list')).toBeInTheDocument();
+    expect(screen.getByText('Lista de precios')).toBeInTheDocument();
     expect(screen.getByText('Recámaras')).toBeInTheDocument();
     expect(screen.getByText('Sofá cama')).toBeInTheDocument();
     expect(screen.getByText('$12,900')).toBeInTheDocument();

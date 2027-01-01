@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { BrandLogo } from '@components/ui/BrandLogo';
 import type { ProductRecord } from '@lib/types';
 import {
+  TAG_PAGE_HEIGHT,
   TAG_SHEET_WIDTH,
   buildAutoTagLayouts,
   formatPriceShort,
@@ -38,7 +39,7 @@ export function PrintPriceList({ products, categoryFilter, updatedAt }: PrintPri
         <div className="mx-auto inline-flex items-center justify-center rounded-xl border-2 border-neutral-900 bg-white px-4 py-2 shadow-sm">
           <BrandLogo size="custom" tone="dark" svgClassName="h-24 w-auto" />
         </div>
-        <h1 className="text-[15pt] font-extrabold uppercase tracking-[0.12em] mt-1">Price list</h1>
+        <h1 className="text-[15pt] font-extrabold uppercase tracking-[0.12em] mt-1">Lista de precios</h1>
         <p className="text-[10pt] text-neutral-600">
           {lastUpdate ? `Fecha de actualización: ${lastUpdate}` : `Fecha: ${day(new Date())}`} · Precios en MXN
         </p>
@@ -121,7 +122,7 @@ export function PrintPriceTags({
       <div className="nova-print-root nova-print-sheet bg-white text-neutral-900">
         <div className="nova-price-tags-grid">
           {products.map((product) => (
-            <div key={product.id} className="nova-price-tag-item flex flex-col items-center justify-center text-center border border-dashed border-neutral-400 rounded-lg px-3 py-2">
+            <div key={product.id} className="nova-price-tag-item break-inside-avoid flex flex-col items-center justify-center text-center border border-dashed border-neutral-400 rounded-lg px-3 py-2">
               <div className="rounded-lg border-2 border-neutral-900 bg-white px-2.5 py-1 inline-flex items-center justify-center">
                 <BrandLogo size="custom" tone="dark" svgClassName="h-14 w-auto" />
               </div>
@@ -170,6 +171,17 @@ export function PrintPriceTags({
         style={{ width: `${TAG_SHEET_WIDTH}px`, minHeight: `${Math.max(560, maxBottom)}px` }}
         className="relative mx-auto bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] print:bg-none select-none touch-none"
       >
+        {Array.from({ length: Math.max(0, Math.floor((maxBottom - 1) / TAG_PAGE_HEIGHT)) }, (_, idx) => (
+          <div
+            key={`page-break-${idx}`}
+            style={{ top: `${(idx + 1) * TAG_PAGE_HEIGHT}px` }}
+            className="print-hidden pointer-events-none absolute inset-x-0 border-t border-dashed border-amber-500/70"
+          >
+            <span className="ml-2 -mt-2.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
+              Salto de página {idx + 2}
+            </span>
+          </div>
+        ))}
         {products.map((product) => {
           const lay = layouts[product.id] ?? fallbackLayouts[product.id]!;
           const isSelected = selectedTagId === product.id;

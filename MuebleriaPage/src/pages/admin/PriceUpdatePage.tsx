@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { QueryErrorState } from '@components/ui';
 import { useAuth } from '@lib/auth';
 import { usePriceHistory, useProducts, useUpdateManyProductPrices } from '@hooks/useApi';
 import { day, mxn } from '@lib/utils/format';
@@ -16,7 +17,7 @@ function getDraft(drafts: Record<number, DraftPrice>, price_cash: number, price_
 export function PriceUpdatePage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
-  const { data: products = [], isLoading } = useProducts();
+  const { data: products = [], isLoading, isError, error, refetch } = useProducts();
   const { data: history = [] } = usePriceHistory();
   const updatePrices = useUpdateManyProductPrices();
 
@@ -46,17 +47,22 @@ export function PriceUpdatePage() {
           const product = products.find((p) => p.id === Number(id));
           if (!product) return null;
           const draft = getDraft(drafts, product.price_cash, product.price_credit, product.id);
-          const cash = Number(draft.price_cash);
-          const credit = Number(draft.price_credit);
-          if (!draft.price_cash.trim() && !draft.price_credit.trim()) return null;
+          const cashStr = draft.price_cash.trim();
+          const creditStr = draft.price_credit.trim();
+          if (!cashStr && !creditStr) return null;
+          const cash = cashStr === '' ? undefined : Number(cashStr);
+          const credit = creditStr === '' ? undefined : Number(creditStr);
+          if ((cash !== undefined && (!Number.isFinite(cash) || cash < 0)) || (credit !== undefined && (!Number.isFinite(credit) || credit < 0))) {
+            return null;
+          }
           return {
             product_id: product.id,
             name: product.name,
             sku: product.sku,
             previous_cash: product.price_cash,
             previous_credit: product.price_credit,
-            price_cash: draft.price_cash.trim() === '' ? undefined : cash,
-            price_credit: draft.price_credit.trim() === '' ? undefined : credit,
+            price_cash: cash,
+            price_credit: credit,
           };
         })
         .filter((x): x is NonNullable<typeof x> => Boolean(x)),
@@ -107,6 +113,10 @@ export function PriceUpdatePage() {
           <Search className="h-4 w-4 text-neutral-400" />
         </div>
       </div>
+
+      {isError && (
+        <QueryErrorState title="No se pudo cargar el catálogo de precios" error={error} onRetry={() => void refetch()} />
+      )}
 
       {message && (
         <div className="p-3 rounded-lg bg-neutral-100 dark:bg-neutral-800 text-sm flex items-center gap-2">

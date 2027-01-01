@@ -153,6 +153,9 @@ export function clearAuth(): void {
     sessionStorage.removeItem('user');
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('nova:auth-cleared'));
+    }
   } catch {
     // ignore
   }

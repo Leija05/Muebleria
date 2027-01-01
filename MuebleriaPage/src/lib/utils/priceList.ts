@@ -85,6 +85,7 @@ export interface PriceTagLayout {
 }
 
 export const TAG_SHEET_WIDTH = 720;
+export const TAG_PAGE_HEIGHT = 960;
 
 export function buildAutoTagLayouts(products: ProductRecord[]): Record<number, PriceTagLayout> {
   const count = products.length;
@@ -95,13 +96,23 @@ export function buildAutoTagLayouts(products: ProductRecord[]): Record<number, P
   const rowH = count === 1 ? 300 : cols === 2 ? 210 : 175;
   const defaultScale = count === 1 ? 1.55 : cols === 2 ? 1.1 : 0.92;
   const map: Record<number, PriceTagLayout> = {};
+  let pageOffset = 0;
+  let lastRow = 0;
   products.forEach((p, idx) => {
     const col = idx % cols;
     const row = Math.floor(idx / cols);
+    if (row !== lastRow) {
+      lastRow = row;
+      const candidateY = padding + row * (rowH + gap) + pageOffset;
+      const pagePos = candidateY % TAG_PAGE_HEIGHT;
+      if (pagePos + rowH > TAG_PAGE_HEIGHT - padding) {
+        pageOffset += TAG_PAGE_HEIGHT - pagePos + padding;
+      }
+    }
     map[p.id] = {
       id: p.id,
       x: padding + col * (colW + gap),
-      y: padding + row * (rowH + gap),
+      y: padding + row * (rowH + gap) + pageOffset,
       width: colW,
       height: rowH,
       fontScale: defaultScale,

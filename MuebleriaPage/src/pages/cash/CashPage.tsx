@@ -10,6 +10,7 @@ import {
   FormField,
   Badge,
   KpiCard,
+  QueryErrorState,
   toastHelpers,
   type Column,
 } from '@components/ui';
@@ -58,7 +59,7 @@ export function CashPage() {
   const canClose = userRole === 'admin' || userRole === 'cobrador';
 
   const [selectedDate, setSelectedDate] = useState('');
-  const { data: cash, isLoading } = useCashToday(selectedDate || undefined);
+  const { data: cash, isLoading, isError, error, refetch } = useCashToday(selectedDate || undefined);
   const createExpense = useCreateExpense();
   const closeCash = useCloseCash();
 
@@ -209,6 +210,10 @@ export function CashPage() {
           </div>
         }
       />
+
+      {isError && (
+        <QueryErrorState title="No se pudo cargar el corte de caja" error={error} onRetry={() => void refetch()} />
+      )}
 
       {isClosed && cash?.closing && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-3 text-sm">
