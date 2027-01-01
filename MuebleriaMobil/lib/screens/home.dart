@@ -47,6 +47,7 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> {
   int _index = 0;
   Future<AlertsData>? _alertsFuture;
+  AlertsData? _lastAlerts;
   Timer? _alertsTimer;
   bool _tutorialShown = false;
   bool _interactiveGuide = false;
@@ -218,7 +219,7 @@ class _HomeState extends State<Home> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _showFirstRunTutorial());
     }
     _alertsTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted) _refreshAlerts();
+      if (mounted && Session.isLoggedIn) _refreshAlerts();
     });
   }
 
@@ -273,8 +274,17 @@ class _HomeState extends State<Home> {
   }
 
   Future<AlertsData> _loadAlerts() async {
-    final map = await Api.getMap('/alerts');
-    return AlertsData.fromJson(map);
+    if (!Session.isLoggedIn) {
+      return _lastAlerts ?? AlertsData.fromJson({});
+    }
+    try {
+      final map = await Api.getMap('/alerts');
+      final parsed = AlertsData.fromJson(map);
+      _lastAlerts = parsed;
+      return parsed;
+    } catch (_) {
+      return _lastAlerts ?? AlertsData.fromJson({});
+    }
   }
 
   void _openTabByLabel(String label) {

@@ -199,13 +199,38 @@ class LicenseService {
   }
 
   static Future<LicenseState> activate(String token) async {
+    final cleanedToken = token.replaceAll(RegExp(r'\s+'), '');
     final code = await getStableDeviceCode();
-    final data = await Api.post('/license/activate', {
-      'token': token.trim(),
-      'slot': slot,
-      'device_code': code,
-    }) as Map<String, dynamic>;
-    final state = LicenseState.fromJson(data);
+    dynamic rawData;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        rawData = await Api.post(
+          '/license/activate',
+          {
+            'token': cleanedToken,
+            'slot': slot,
+            'device_code': code,
+          },
+          const Duration(seconds: 35),
+        );
+        break;
+      } on ApiException catch (e) {
+        if (attempt == 0 && (e.statusCode == 0 || e.statusCode >= 502)) {
+          await Future<void>.delayed(const Duration(milliseconds: 900));
+          continue;
+        }
+        rethrow;
+      }
+    }
+    var state = LicenseState.fromJson(Map<String, dynamic>.from(rawData as Map));
+    if (state.needsActivation) {
+      final confirmData = await Api.get(
+        '/license/status',
+        {'slot': slot, 'device_code': code},
+        const Duration(seconds: 20),
+      ) as Map<String, dynamic>;
+      state = LicenseState.fromJson(confirmData);
+    }
     await _save(state);
     return state;
   }

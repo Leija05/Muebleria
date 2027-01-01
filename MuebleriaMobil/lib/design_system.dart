@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 class AppColors {
@@ -5,6 +7,7 @@ class AppColors {
   static const Color brandDark = Color(0xFF8C4222);
   static const Color brandLight = Color(0xFFD47B54);
   static const Color brandPale = Color(0xFFF5E8E0);
+  static const Color gold = Color(0xFFD4A662);
 
   static const Color success = Color(0xFF2E7D4F);
   static const Color warning = Color(0xFFC98A00);
@@ -267,7 +270,7 @@ class AppSpacing {
   static const double radius20 = 20;
 }
 
-class AppCard extends StatelessWidget {
+class AppCard extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
   final EdgeInsetsGeometry padding;
@@ -284,27 +287,60 @@ class AppCard extends StatelessWidget {
   });
 
   @override
+  State<AppCard> createState() => _AppCardState();
+}
+
+class _AppCardState extends State<AppCard> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final card = Container(
-      padding: padding,
+    final dark = scheme.brightness == Brightness.dark;
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
+    final card = AnimatedContainer(
+      duration: Duration(milliseconds: reduceMotion ? 0 : 160),
+      curve: Curves.easeOutCubic,
+      padding: widget.padding,
       decoration: BoxDecoration(
-        color: backgroundColor ?? scheme.surface,
+        color: widget.backgroundColor ?? scheme.surface,
         borderRadius: BorderRadius.circular(18),
         border: Border.fromBorderSide(
-          borderSide ??
-              BorderSide(color: scheme.outlineVariant.withValues(alpha: .55)),
+          widget.borderSide ??
+              BorderSide(
+                color: _pressed
+                    ? scheme.primary.withValues(alpha: .45)
+                    : scheme.outlineVariant.withValues(alpha: dark ? .48 : .62),
+              ),
         ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.shadow.withValues(alpha: dark ? .24 : .045),
+            blurRadius: _pressed ? 6 : 16,
+            offset: Offset(0, _pressed ? 2 : 6),
+          ),
+        ],
       ),
-      child: child,
+      child: widget.child,
     );
-    if (onTap == null) return card;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: card,
+    if (widget.onTap == null) return card;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
+      child: AnimatedScale(
+        scale: _pressed && !reduceMotion ? .982 : 1,
+        duration: Duration(milliseconds: reduceMotion ? 0 : 130),
+        curve: Curves.easeOutCubic,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: widget.onTap,
+            borderRadius: BorderRadius.circular(18),
+            child: card,
+          ),
+        ),
       ),
     );
   }
@@ -691,71 +727,89 @@ class HeroBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: colors ?? [scheme.primary, AppColors.brandDark],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: reduceMotion ? 1.0 : 0.96, end: 1.0),
+      duration: Duration(milliseconds: reduceMotion ? 0 : 420),
+      curve: Curves.easeOutCubic,
+      builder: (context, scale, built) => Transform.scale(scale: scale, child: built),
+      child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: colors ?? const [Color(0xFF9E4420), Color(0xFF6B2D14), Color(0xFF3E1C0E)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: AppColors.gold.withValues(alpha: .35)),
+          boxShadow: [
+            BoxShadow(
+              color: (colors?.first ?? scheme.primary).withValues(alpha: .28),
+              blurRadius: 24,
+              offset: const Offset(0, 10),
+            ),
+          ],
         ),
-        borderRadius: BorderRadius.circular(22),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -30,
-            top: -40,
-            child: Container(
-              width: 150,
-              height: 150,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: .08),
-              ),
-            ),
-          ),
-          Positioned(
-            right: 40,
-            bottom: -55,
-            child: Container(
-              width: 110,
-              height: 110,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: .06),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: child ?? Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: const TextStyle(
-                            color: Colors.white70, fontSize: 13),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        subtitle,
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 21,
-                            fontWeight: FontWeight.w800),
-                      ),
-                    ],
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: Stack(
+            children: [
+              Positioned(
+                right: -30,
+                top: -40,
+                child: Container(
+                  width: 150,
+                  height: 150,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.gold.withValues(alpha: .14),
                   ),
                 ),
-                if (trailing != null) trailing!,
-              ],
-            ),
+              ),
+              Positioned(
+                right: 40,
+                bottom: -55,
+                child: Container(
+                  width: 110,
+                  height: 110,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: .08),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: child ?? Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: const TextStyle(
+                                color: Colors.white70, fontSize: 13),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            subtitle,
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 21,
+                                fontWeight: FontWeight.w800),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (trailing != null) trailing!,
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -843,6 +897,67 @@ InputDecoration fieldDecoration(String label, {String? hint, Widget? prefix}) =>
       border: const OutlineInputBorder(),
     );
 
+class PulseDot extends StatefulWidget {
+  final Color color;
+  final double size;
+
+  const PulseDot({super.key, this.color = AppColors.success, this.size = 8});
+
+  @override
+  State<PulseDot> createState() => _PulseDotState();
+}
+
+class _PulseDotState extends State<PulseDot> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.of(context).disableAnimations) {
+      return Container(
+        width: widget.size,
+        height: widget.size,
+        decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle),
+      );
+    }
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) {
+        final glow = 0.25 + 0.45 * _ctrl.value;
+        return Container(
+          width: widget.size,
+          height: widget.size,
+          decoration: BoxDecoration(
+            color: widget.color,
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: widget.color.withValues(alpha: glow),
+                blurRadius: 6 + 6 * _ctrl.value,
+                spreadRadius: 1.5 * _ctrl.value,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 class StaggeredReveal extends StatefulWidget {
   final Widget child;
   final int index;
@@ -857,6 +972,7 @@ class _StaggeredRevealState extends State<StaggeredReveal> with SingleTickerProv
   late final AnimationController _ctrl;
   late final Animation<double> _opacity;
   late final Animation<Offset> _slide;
+  Timer? _timer;
 
   @override
   void initState() {
@@ -869,13 +985,18 @@ class _StaggeredRevealState extends State<StaggeredReveal> with SingleTickerProv
     _opacity = curve;
     _slide = Tween<Offset>(begin: const Offset(0, 0.06), end: Offset.zero).animate(curve);
     final delayMs = (widget.index * 45).clamp(0, 260);
-    Future<void>.delayed(Duration(milliseconds: delayMs), () {
-      if (mounted) _ctrl.forward();
-    });
+    if (delayMs == 0) {
+      _ctrl.forward();
+    } else {
+      _timer = Timer(Duration(milliseconds: delayMs), () {
+        if (mounted) _ctrl.forward();
+      });
+    }
   }
 
   @override
   void dispose() {
+    _timer?.cancel();
     _ctrl.dispose();
     super.dispose();
   }

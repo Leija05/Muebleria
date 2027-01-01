@@ -54,63 +54,104 @@ class _LoginState extends State<Login> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final dark = scheme.brightness == Brightness.dark;
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: 20),
-                  const Center(child: NovaLogo(size: 280, animated: true)),
-                  const SizedBox(height: 20),
-                  Text(
-                    'Nova Furniture',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.5,
-                      color: scheme.onSurface,
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: dark
+                ? const [Color(0xFF1A1410), Color(0xFF120E0B)]
+                : const [Color(0xFFFBF5EE), Color(0xFFF2E6DC)],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 12),
+                    StaggeredReveal(
+                      index: 0,
+                      child: Column(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                            decoration: BoxDecoration(
+                              color: scheme.surface.withValues(alpha: dark ? .75 : .92),
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(
+                                color: AppColors.gold.withValues(alpha: .38),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.brand.withValues(alpha: .14),
+                                  blurRadius: 28,
+                                  offset: const Offset(0, 10),
+                                ),
+                              ],
+                            ),
+                            child: const NovaLogo(size: 250, animated: true),
+                          ),
+                          const SizedBox(height: 18),
+                          Text(
+                            'Nova Furniture',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 30,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.5,
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Gestión móvil · Ventas, cobranza y entregas',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Gestión móvil · Ventas, cobranza y entregas',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.center,
-                    children: const [
-                      StatusChip(
-                          label: 'Foto → Modelo 3D',
-                          color: AppColors.brand,
-                          icon: Icons.view_in_ar_outlined,
-                          compact: true),
-                      StatusChip(
-                          label: 'Asistente IA',
-                          color: AppColors.info,
-                          icon: Icons.auto_awesome,
-                          compact: true),
-                      StatusChip(
-                          label: 'Ventas y cobranza',
-                          color: AppColors.success,
-                          icon: Icons.payments_outlined,
-                          compact: true),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  AppCard(
-                    padding: const EdgeInsets.all(24),
-                    child: Form(
+                    const SizedBox(height: 16),
+                    StaggeredReveal(
+                      index: 1,
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.center,
+                        children: const [
+                          StatusChip(
+                              label: 'Foto → Modelo 3D',
+                              color: AppColors.brand,
+                              icon: Icons.view_in_ar_outlined,
+                              compact: true),
+                          StatusChip(
+                              label: 'Asistente IA',
+                              color: AppColors.info,
+                              icon: Icons.auto_awesome,
+                              compact: true),
+                          StatusChip(
+                              label: 'Ventas y cobranza',
+                              color: AppColors.success,
+                              icon: Icons.payments_outlined,
+                              compact: true),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    StaggeredReveal(
+                      index: 2,
+                      child: AppCard(
+                        padding: const EdgeInsets.all(24),
+                        borderSide: BorderSide(color: AppColors.gold.withValues(alpha: .35)),
+                        child: Form(
                       key: _formKey,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -178,11 +219,12 @@ class _LoginState extends State<Login> {
                           ),
                           if (_error != null) ...[
                             const SizedBox(height: 14),
-                            Container(
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 220),
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
                                 color: scheme.errorContainer,
-                                borderRadius: BorderRadius.circular(10),
+                                borderRadius: BorderRadius.circular(12),
                               ),
                               child: Row(
                                 children: [
@@ -224,20 +266,29 @@ class _LoginState extends State<Login> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Servidor: $apiUrl',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: scheme.onSurfaceVariant.withValues(alpha: .8),
-                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const PulseDot(color: AppColors.success, size: 7),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Conectado a la nube',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurfaceVariant.withValues(alpha: .85),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
           ),
         ),
+      ),
       ),
     );
   }

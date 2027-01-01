@@ -200,60 +200,67 @@ class _DashboardPageState extends State<DashboardPage> {
                   ),
                 )
               else
-                ...d.lowStock.take(6).map(
-                      (p) => Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: AppCard(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
+                ...d.lowStock.take(6).toList().asMap().entries.map(
+                      (entry) {
+                        final idx = entry.key;
+                        final p = entry.value;
+                        return StaggeredReveal(
+                          index: 5 + idx,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: AppCard(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          p.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.w700, fontSize: 14),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              p.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                  fontWeight: FontWeight.w700, fontSize: 14),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '${p.sku} · Mínimo ${p.minStock}',
+                                              style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: Theme.of(context).colorScheme.onSurfaceVariant),
+                                            ),
+                                          ],
                                         ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          '${p.sku} · Mínimo ${p.minStock}',
-                                          style: TextStyle(
-                                              fontSize: 12,
-                                              color: Theme.of(context).colorScheme.onSurfaceVariant),
-                                        ),
-                                      ],
-                                    ),
+                                      ),
+                                      StatusChip(
+                                        label: 'Disp: ${p.available}',
+                                        color: p.stockColor,
+                                        compact: true,
+                                      ),
+                                    ],
                                   ),
-                                  StatusChip(
-                                    label: 'Disp: ${p.available}',
-                                    color: p.stockColor,
-                                    compact: true,
+                                  const SizedBox(height: 8),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(4),
+                                    child: LinearProgressIndicator(
+                                      value: p.minStock > 0
+                                          ? (p.available / (p.minStock * 2)).clamp(0.0, 1.0)
+                                          : 0,
+                                      minHeight: 5,
+                                      backgroundColor: p.stockColor.withValues(alpha: .15),
+                                      valueColor: AlwaysStoppedAnimation(p.stockColor),
+                                    ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 8),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(4),
-                                child: LinearProgressIndicator(
-                                  value: p.minStock > 0
-                                      ? (p.available / (p.minStock * 2)).clamp(0.0, 1.0)
-                                      : 0,
-                                  minHeight: 5,
-                                  backgroundColor: p.stockColor.withValues(alpha: .15),
-                                  valueColor: AlwaysStoppedAnimation(p.stockColor),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
               if (d.bySeller.isNotEmpty) ...[
                 const SizedBox(height: 20),

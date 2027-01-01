@@ -39,7 +39,7 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
     super.initState();
     _reload();
     _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (mounted) _reload();
+      if (mounted && Session.isLoggedIn) _reload(silent: true);
     });
   }
 
@@ -133,12 +133,30 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
     if (mounted) toast(context, 'Rastreo detenido en sucursal');
   }
 
-  Future<void> _reload() async {
+  List<Delivery>? _lastRows;
+
+  Future<void> _reload({bool silent = false}) async {
     final request = Api.getList('/deliveries', _date == null ? null : {'date': _date!})
-        .then((rows) => rows.map(Delivery.fromJson).toList());
-    setState(() {
-      _future = request;
-    });
+        .then((rows) {
+          final parsed = rows.map(Delivery.fromJson).toList();
+          _lastRows = parsed;
+          return parsed;
+        })
+        .catchError((Object err, StackTrace st) {
+          if (silent && _lastRows != null) return _lastRows!;
+          return Future<List<Delivery>>.error(err, st);
+        });
+    if (!silent || _future == null) {
+      setState(() {
+        _future = request;
+      });
+    } else {
+      try {
+        final refreshed = await request;
+        if (mounted) setState(() => _future = Future.value(refreshed));
+      } catch (_) {}
+      return;
+    }
     try {
       await request;
     } catch (_) {

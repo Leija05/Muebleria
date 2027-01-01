@@ -172,31 +172,32 @@ class Api {
     String path, {
     Map<String, String>? query,
     Object? body,
+    Duration timeout = const Duration(seconds: 22),
   }) async {
     final uri = _uri(path, query);
     late http.Response res;
     try {
       switch (method) {
         case 'GET':
-          res = await http.get(uri, headers: _headers).timeout(
-                const Duration(seconds: 20),
-              );
+          res = await http.get(uri, headers: _headers).timeout(timeout);
           break;
         case 'POST':
           res = await http
               .post(uri, headers: _headers, body: body == null ? null : jsonEncode(body))
-              .timeout(const Duration(seconds: 20));
+              .timeout(timeout);
           break;
         case 'PUT':
           res = await http
               .put(uri, headers: _headers, body: body == null ? null : jsonEncode(body))
-              .timeout(const Duration(seconds: 20));
+              .timeout(timeout);
           break;
         default:
           throw ArgumentError('Método no soportado: $method');
       }
     } on SocketException {
       throw ApiException(0, 'No se pudo conectar al servidor.\nRevisa tu conexión y la URL configurada.');
+    } on http.ClientException {
+      throw ApiException(0, 'Sin conexión estable con el servidor.\nRevisa tu internet e intenta de nuevo.');
     } on TimeoutException {
       throw ApiException(0, 'El servidor tardó demasiado en responder.');
     }
@@ -221,10 +222,18 @@ class Api {
     return data;
   }
 
-  static Future<dynamic> get(String path, [Map<String, String>? query]) =>
-      _send('GET', path, query: query);
-  static Future<dynamic> post(String path, [Map<String, dynamic>? body]) =>
-      _send('POST', path, body: body);
+  static Future<dynamic> get(
+    String path, [
+    Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 22),
+  ]) =>
+      _send('GET', path, query: query, timeout: timeout);
+  static Future<dynamic> post(
+    String path, [
+    Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 22),
+  ]) =>
+      _send('POST', path, body: body, timeout: timeout);
   static Future<dynamic> put(String path, [Map<String, dynamic>? body]) =>
       _send('PUT', path, body: body);
 

@@ -253,6 +253,6 @@ async def activate_license(request: Request):
                 },
                 session=session,
             )
-        return _status_for(device_code, slot)
 
-    return tx(_run)
+    tx(_run)
+    return _status_for(device_code, slot)
