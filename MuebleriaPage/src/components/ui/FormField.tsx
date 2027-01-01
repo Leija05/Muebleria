@@ -1,5 +1,5 @@
 import type { Control, FieldValues, Path, ArrayPath } from 'react-hook-form';
-import { useFieldArray } from 'react-hook-form';
+import { useFieldArray, useFormState } from 'react-hook-form';
 import { cn } from '@lib/utils/cn';
 import { Trash2, Plus, GripVertical } from 'lucide-react';
 import { Button } from './Button';
@@ -98,26 +98,35 @@ interface InputProps<T extends FieldValues = FieldValues> {
 }
 
 export function Input<T extends FieldValues = FieldValues>({ control, name, type = 'text', placeholder, disabled, required, helperText, min, max, step }: InputProps<T>) {
+  const { errors } = useFormState({ control, name });
+  const fieldError = (errors as Record<string, { message?: string }>)[name as string]?.message;
+
   return (
-    <input
-      id={name}
-      {...control.register(name, {
-        required: required ? 'Este campo es requerido' : undefined,
-        min: min !== undefined ? { value: min, message: `Mínimo ${min}` } : undefined,
-        max: max !== undefined ? { value: max, message: `Máximo ${max}` } : undefined,
-        pattern: type === 'number' ? { value: /^\d*\.?\d*$/, message: 'Debe ser un número' } : undefined,
-      })}
-      type={type}
-      placeholder={placeholder}
-      disabled={disabled}
-      required={required}
-      min={min}
-      max={max}
-      step={step}
-      className="w-full px-3 py-2 text-sm bg-white border border-neutral-300 rounded-md placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed dark:bg-neutral-900 dark:border-neutral-600 dark:placeholder:text-neutral-500 dark:focus:ring-primary-400 dark:disabled:bg-neutral-800 dark:disabled:text-neutral-400"
-      aria-describedby={helperText ? `${name}-helper` : undefined}
-      aria-invalid={false}
-    />
+    <div>
+      <input
+        id={name}
+        {...control.register(name, {
+          required: required ? 'Este campo es requerido' : undefined,
+          min: min !== undefined ? { value: min, message: `Mínimo ${min}` } : undefined,
+          max: max !== undefined ? { value: max, message: `Máximo ${max}` } : undefined,
+        })}
+        type={type}
+        placeholder={placeholder}
+        disabled={disabled}
+        required={required}
+        min={min}
+        max={max}
+        step={step}
+        className="w-full px-3 py-2 text-sm bg-white border border-neutral-300 rounded-md placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed dark:bg-neutral-900 dark:border-neutral-600 dark:placeholder:text-neutral-500 dark:focus:ring-primary-400 dark:disabled:bg-neutral-800 dark:disabled:text-neutral-400"
+        aria-describedby={fieldError ? `${name}-error` : helperText ? `${name}-helper` : undefined}
+        aria-invalid={Boolean(fieldError)}
+      />
+      {fieldError && (
+        <p id={`${name}-error`} className="mt-1 text-xs text-red-600 dark:text-red-400">
+          {fieldError}
+        </p>
+      )}
+    </div>
   );
 }
 

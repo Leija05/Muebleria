@@ -226,6 +226,8 @@ export interface QuoteRecord {
   total_cash: number;
   total_credit: number;
   valid_until: string;
+  status?: 'activa' | 'convertida';
+  converted_sale_id?: number | null;
   created_at: string;
 }
 

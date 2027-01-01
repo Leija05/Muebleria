@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { useForm } from 'react-hook-form';
+import { FormField } from '@components/ui/FormField';
+import { buildMeshTriangles } from '@components/three/zbuffer3DRenderer';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { PrintPriceList, PrintPriceTags } from '@components/print/PrintPriceList';
 import { BrandLogo } from '@components/ui/BrandLogo';
@@ -326,5 +329,48 @@ describe('Mapa de rastreo en vivo', () => {
     expect(screen.getAllByText(/Pedro Reparto/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/Entrega #10 · Ana López Pérez/i)).toBeInTheDocument();
     expect(screen.getByText(/Sucursal: 1\.45 km/i)).toBeInTheDocument();
+  });
+});
+
+describe('Fase 1 Crítico · FormField y Cilindros 3D', () => {
+  it('FormField type=number acepta cantidades negativas (ajustes de stock)', async () => {
+    const onSubmit = vi.fn();
+    function TestNegativeForm() {
+      const { control, handleSubmit } = useForm<{ qty: string }>({ defaultValues: { qty: '-3' } });
+      return (
+        <form onSubmit={(e) => { void handleSubmit(onSubmit)(e); }}>
+          <FormField control={control} name="qty" label="Cantidad" type="number" required />
+          <button type="submit">Aplicar</button>
+        </form>
+      );
+    }
+    render(<TestNegativeForm />);
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual({ qty: '-3' });
+  });
+
+  it('zbuffer3DRenderer mantiene visibles las caras frontales de cilindros', () => {
+    const tris = buildMeshTriangles(
+      {
+        kind: 'cylinder',
+        x: 0,
+        y: 0,
+        z: 0,
+        w: 0.4,
+        h: 1.0,
+        d: 0.4,
+        color: '#8b5e3c',
+        segments: 12,
+      },
+      0,
+      0.2,
+      200,
+      200,
+      200
+    );
+    // Debe haber triángulos laterales frontales con normal apuntando hacia +z (normal.z > 0.2)
+    const frontSideTris = tris.filter((t) => t.normal.z > 0.2 && Math.abs(t.normal.y) < 0.5);
+    expect(frontSideTris.length).toBeGreaterThanOrEqual(4);
   });
 });

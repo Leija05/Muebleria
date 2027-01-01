@@ -24,7 +24,7 @@ import {
 } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
 import { useTutorialSession } from '@lib/tutorialSession';
-import { day, mxn } from '@lib/utils/format';
+import { day, mxn, todayMatamorosIso } from '@lib/utils/format';
 import { FREQUENCIES, PAYMENT_METHODS, type Frequency, type PaymentMethod } from '@lib/utils/constants';
 import type { ProductRecord, QuoteRecord } from '@lib/types';
 import {
@@ -237,7 +237,7 @@ export function NewSalePage() {
 
   const schedulePreview = useMemo(() => {
     if (!isCredit || financedBalance <= 0 || numPayments <= 0) return [];
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = todayMatamorosIso();
     const totalCents = Math.round(financedBalance * 100);
     const baseCents = Math.floor(totalCents / numPayments);
     return Array.from({ length: numPayments }, (_, idx) => {
@@ -287,6 +287,10 @@ export function NewSalePage() {
   const validateBeforeSale = (): string | null => {
     if (cart.length === 0) return 'Agrega al menos un producto a la venta';
     if (!customerId) return 'Selecciona un cliente';
+    if (quoteSeed) {
+      if (quoteSeed.status === 'convertida') return 'Esta cotización ya fue convertida en venta';
+      if (quoteSeed.valid_until < todayMatamorosIso()) return 'La cotización ya venció; genera una nueva';
+    }
     if (discountNum > subtotal) return 'El descuento no puede superar el subtotal';
     if (needsAdminDiscount) return 'Un vendedor puede descontar hasta 10%; solicita autorización de administrador';
     if (isCredit) {
@@ -315,6 +319,7 @@ export function NewSalePage() {
         num_payments: isCredit ? numPayments : undefined,
         frequency: isCredit ? frequency : undefined,
         notes: notes.trim() || undefined,
+        ...(quoteSeed?.id ? { quote_id: quoteSeed.id } : {}),
         ...(tutorialSession ? { tutorial_session_id: tutorialSession.id } : {}),
         items: cart.map((item) => ({ product_id: item.product.id, qty: item.qty })),
       });

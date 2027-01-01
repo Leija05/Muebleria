@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, Table, Button, Badge, SearchFilterBar, type Column } from '@components/ui';
 import { PageHeader } from '@components/layout';
 import { useQuotes, useSettings } from '@hooks/useApi';
-import { day, mxn } from '@lib/utils/format';
+import { day, mxn, todayMatamorosIso } from '@lib/utils/format';
 import { formatQuoteWhatsApp } from '@lib/utils/whatsapp';
 import type { QuoteRecord } from '@lib/types';
 import { Plus, Printer, ArrowRight, Share2 } from 'lucide-react';
@@ -26,7 +26,7 @@ export function QuotesPage() {
     );
   }, [quotes, search]);
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = todayMatamorosIso();
 
   const columns: Column<QuoteRecord>[] = [
     { key: 'id', header: '#', cell: (r) => <span className="font-mono font-semibold">#{String(r.id).padStart(3, '0')}</span> },
@@ -47,6 +47,13 @@ export function QuotesPage() {
       key: 'valid_until',
       header: 'Vigencia',
       cell: (r) => {
+        if (r.status === 'convertida') {
+          return (
+            <Badge variant="info" size="sm">
+              Convertida #{r.converted_sale_id ?? ''}
+            </Badge>
+          );
+        }
         const expired = r.valid_until < todayIso;
         return (
           <Badge variant={expired ? 'error' : 'success'} size="sm">
@@ -59,31 +66,35 @@ export function QuotesPage() {
       key: 'actions',
       header: '',
       align: 'right',
-      cell: (r) => (
-        <div className="flex justify-end gap-1.5">
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            leftIcon={<Share2 className="h-3.5 w-3.5" />}
-            onClick={() => {
-              const msg = formatQuoteWhatsApp(r, settings?.name ?? 'Mueblería');
-              window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
-            }}
-          >
-            WhatsApp
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            rightIcon={<ArrowRight className="h-3.5 w-3.5" />}
-            onClick={() => navigate('/nueva-venta', { state: { fromQuote: r } })}
-          >
-            Vender
-          </Button>
-        </div>
-      ),
+      cell: (r) => {
+        const disabled = r.status === 'convertida' || r.valid_until < todayIso;
+        return (
+          <div className="flex justify-end gap-1.5">
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              leftIcon={<Share2 className="h-3.5 w-3.5" />}
+              onClick={() => {
+                const msg = formatQuoteWhatsApp(r, settings?.name ?? 'Mueblería');
+                window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+              }}
+            >
+              WhatsApp
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={disabled}
+              rightIcon={<ArrowRight className="h-3.5 w-3.5" />}
+              onClick={() => navigate('/nueva-venta', { state: { fromQuote: r } })}
+            >
+              Vender
+            </Button>
+          </div>
+        );
+      },
     },
   ];
 

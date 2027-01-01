@@ -347,7 +347,7 @@ function computeShadeFactor(
   return { factor, specular };
 }
 
-function buildMeshTriangles(
+export function buildMeshTriangles(
   mesh: ZTriMesh,
   yaw: number,
   pitch: number,
@@ -426,8 +426,8 @@ function buildMeshTriangles(
       const sideN = { x: Math.cos(midA), y: (rBot - rTop) / Math.max(0.04, mesh.h), z: Math.sin(midA) };
       const sideU = { x: -Math.sin(midA), y: 0, z: Math.cos(midA) };
       const sideV = { x: 0, y: 1, z: 0 };
-      pushTri(botRing[i]!, botRing[next]!, topRing[next]!, sideN, sideU, sideV);
-      pushTri(botRing[i]!, topRing[next]!, topRing[i]!, sideN, sideU, sideV);
+      pushTri(botRing[next]!, botRing[i]!, topRing[next]!, sideN, sideU, sideV);
+      pushTri(botRing[i]!, topRing[i]!, topRing[next]!, sideN, sideU, sideV);
       pushTri(topCenter, topRing[next]!, topRing[i]!, { x: 0, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: -1 });
       pushTri(botCenter, botRing[i]!, botRing[next]!, { x: 0, y: -1, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
     }
