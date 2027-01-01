@@ -728,7 +728,7 @@ export function AIStudioPage() {
                 <RoomPlanner3D
                   roomWidthM={roomW}
                   roomDepthM={roomD}
-                  finishKey="roble-claro"
+                  finishKey="roble"
                   items={placed}
                   selectedUid={selectedUid}
                   onSelectUid={setSelectedUid}

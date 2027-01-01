@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { useState, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { cn } from '@lib/utils/cn';
 
 interface TooltipProps {
@@ -63,7 +62,7 @@ export function Tooltip({ content, children, position = 'top', delay = 200, clas
   return (
     <div className="relative inline-block" onMouseEnter={showTooltip} onMouseLeave={hideTooltip} onFocus={showTooltip} onBlur={hideTooltip}>
       {typeof children === 'function' ? (children as (props: { isVisible: boolean }) => ReactNode)({ isVisible }) : children}
-      {createPortal(tooltipContent, document.body)}
+      {tooltipContent}
     </div>
   );
 }
@@ -92,7 +91,7 @@ export function HoverCard({ trigger, content, position = 'bottom', className }: 
   const cardContent = isOpen ? (
     <div
       className={cn(
-        'absolute z-50 w-72 px-3 py-2 text-sm bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-lg shadow-lg animate-in',
+        'absolute z-50 w-72 px-3 py-2 text-sm bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-xl shadow-lg animate-in',
         positionClasses[position],
         className
       )}
@@ -104,7 +103,7 @@ export function HoverCard({ trigger, content, position = 'bottom', className }: 
   return (
     <div className="relative inline-block" onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
       {trigger}
-      {createPortal(cardContent, document.body)}
+      {cardContent}
     </div>
   );
 }

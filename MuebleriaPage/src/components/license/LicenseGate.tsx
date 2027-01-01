@@ -148,7 +148,7 @@ export function LicenseGate({ children, slot = 'web' }: LicenseGateProps) {
             className={`print-hidden flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm border-b ${
               status.expired
                 ? 'bg-red-950 text-red-100 border-red-800'
-                : 'bg-amber-50 text-amber-950 border-amber-300'
+                : 'bg-amber-50 text-amber-950 border-amber-300 dark:bg-amber-950/75 dark:text-amber-100 dark:border-amber-700'
             }`}
           >
             <div className="flex items-center gap-2">

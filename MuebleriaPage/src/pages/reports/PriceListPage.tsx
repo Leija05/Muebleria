@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Button, Card, CardContent, QueryErrorState } from '@components/ui';
+import { PageHeader } from '@components/layout';
 import { PrintPriceList, PrintPriceTags } from '@components/print/PrintPriceList';
 import { buildAutoTagLayouts, type PriceTagLayout } from '@lib/utils/priceList';
 import { useProducts } from '@hooks/useApi';
@@ -7,7 +9,7 @@ import { Download, FileDown, LayoutGrid, Printer, Tag } from 'lucide-react';
 import { exportStructuredPdf, printCleanSheet } from '@lib/utils/print';
 
 export function PriceListPage() {
-  const { data: products = [], isLoading } = useProducts();
+  const { data: products = [], isLoading, isError, error, refetch } = useProducts();
   const [mode, setMode] = useState<'list' | 'tags'>('list');
   const [selectedIds, setSelectedIds] = useState<Record<number, boolean>>({});
   const [tagQuery, setTagQuery] = useState('');
@@ -28,6 +30,9 @@ export function PriceListPage() {
   };
 
   const handleCsv = () => {
+    const prices = products.map((p) => Number(p.price_cash || 0));
+    const minPrice = prices.length ? Math.min(...prices) : 0;
+    const maxPrice = prices.length ? Math.max(...prices) : 0;
     downloadCsv(
       `lista-precios-${todayMatamorosIso()}.csv`,
       ['Clave', 'Producto', 'Categoría', 'Precio contado'],
@@ -37,8 +42,8 @@ export function PriceListPage() {
         subtitle: `${products.length} productos · Precios en MXN`,
         summary: [
           `PRODUCTOS LISTADOS: ${products.length}`,
-          `PRECIO MÍNIMO: ${mxn(Math.min(...products.map((p) => Number(p.price_cash || 0))))}`,
-          `PRECIO MÁXIMO: ${mxn(Math.max(...products.map((p) => Number(p.price_cash || 0))))}`,
+          `PRECIO MÍNIMO: ${mxn(minPrice)}`,
+          `PRECIO MÁXIMO: ${mxn(maxPrice)}`,
         ],
       },
     );
@@ -78,54 +83,37 @@ export function PriceListPage() {
 
   return (
     <div className="space-y-5">
-      <div className="print-hidden flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Lista de precios</h1>
-          <p className="text-sm text-neutral-500">
-            Imprimible en carta con precios de contado (nunca se muestra el costo).
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setMode('list')}
-            className={`px-3 py-2 rounded-lg text-sm font-medium ${mode === 'list' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300'}`}
-          >
-            Lista completa
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('tags')}
-            className={`px-3 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-1.5 ${mode === 'tags' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300'}`}
-          >
-            <Tag className="h-4 w-4" /> Etiquetas de precio
-          </button>
-          <button
-            type="button"
-            onClick={() => void exportStructuredPdf(mode === 'tags' ? 'etiquetas-precios.pdf' : 'lista-precios.pdf')}
-            className="px-4 py-2 rounded-lg text-sm font-medium bg-[#b4532a] text-white inline-flex items-center gap-1.5"
-          >
-            <FileDown className="h-4 w-4" /> Guardar PDF
-          </button>
-          <button
-            type="button"
-            onClick={() => printCleanSheet()}
-            className="px-3 py-2 rounded-lg text-sm font-medium border border-neutral-300 dark:border-neutral-700 inline-flex items-center gap-1.5"
-          >
-            <Printer className="h-4 w-4" /> Imprimir
-          </button>
-          <button
-            type="button"
-            onClick={handleCsv}
-            className="px-3 py-2 rounded-lg text-sm font-medium border border-neutral-300 dark:border-neutral-700 inline-flex items-center gap-1.5"
-          >
-            <Download className="h-4 w-4" /> CSV
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Lista de precios"
+        description="Imprimible en carta con precios de contado (nunca se muestra el costo)."
+        className="print-hidden"
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" size="sm" variant={mode === 'list' ? 'primary' : 'secondary'} onClick={() => setMode('list')}>
+              Lista completa
+            </Button>
+            <Button type="button" size="sm" variant={mode === 'tags' ? 'primary' : 'secondary'} leftIcon={<Tag className="h-4 w-4" />} onClick={() => setMode('tags')}>
+              Etiquetas de precio
+            </Button>
+            <Button type="button" size="sm" leftIcon={<FileDown className="h-4 w-4" />} onClick={() => void exportStructuredPdf(mode === 'tags' ? 'etiquetas-precios.pdf' : 'lista-precios.pdf')}>
+              Guardar PDF
+            </Button>
+            <Button type="button" size="sm" variant="outline" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()}>
+              Imprimir
+            </Button>
+            <Button type="button" size="sm" variant="outline" leftIcon={<Download className="h-4 w-4" />} onClick={handleCsv} disabled={products.length === 0}>
+              CSV
+            </Button>
+          </div>
+        }
+      />
+
+      {isError && (
+        <QueryErrorState title="No se pudo cargar la lista de precios" error={error} onRetry={() => void refetch()} />
+      )}
 
       {isLoading ? (
-        <div className="p-8 text-center text-sm text-neutral-500">Cargando productos...</div>
+        <Card><CardContent><p className="p-8 text-center text-sm text-neutral-500">Cargando productos...</p></CardContent></Card>
       ) : mode === 'tags' ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
           <div className="print-hidden rounded-xl border p-4 space-y-3 bg-white dark:bg-neutral-900">

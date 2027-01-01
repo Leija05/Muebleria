@@ -408,13 +408,13 @@ export function NewSalePage() {
               }
             />
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-12 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
                 <input
                   type="search"
                   value={productQuery}
                   onChange={(e) => setProductQuery(e.target.value)}
                   placeholder="Filtrar catálogo por clave o nombre..."
-                  className="min-w-0 sm:col-span-1 2xl:col-span-4 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  className="min-w-0 sm:col-span-1 lg:col-span-4 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-xl bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
                 />
                 <select
                   value={selectedProductId}
@@ -422,7 +422,7 @@ export function NewSalePage() {
                   disabled={loadingProducts}
                   aria-label="Seleccionar producto"
                   data-tour="sale-product"
-                  className="min-w-0 sm:col-span-2 2xl:col-span-5 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  className="min-w-0 sm:col-span-2 lg:col-span-5 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-xl bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
                 >
                   <option value="">{loadingProducts ? 'Cargando catálogo...' : 'Seleccionar producto...'}</option>
                   {filteredProducts.map((p) => (
@@ -431,7 +431,7 @@ export function NewSalePage() {
                     </option>
                   ))}
                 </select>
-                <div className="min-w-0 sm:col-span-2 2xl:col-span-3 flex gap-2">
+                <div className="min-w-0 sm:col-span-2 lg:col-span-3 flex gap-2">
                   <input
                     type="number"
                     min={1}

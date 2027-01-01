@@ -341,18 +341,19 @@ export function DeliveriesPage() {
 
   return (
     <>
-    <div className="space-y-6 print-hidden">
-      <PageHeader
-        title="Entregas y rutas"
-        description="Seguimiento de reparto, confirmación de entrega e impresión de rutas"
-        actions={
-          <Button type="button" variant="outline" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()} className="print-hidden">
-            Imprimir hoja de ruta
-          </Button>
-        }
-      />
+    <div className="space-y-6">
+      <div className="space-y-6 print-hidden">
+        <PageHeader
+          title="Entregas y rutas"
+          description="Seguimiento de reparto, confirmación de entrega e impresión de rutas"
+          actions={
+            <Button type="button" variant="outline" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()} className="print-hidden">
+              Imprimir hoja de ruta
+            </Button>
+          }
+        />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 p-1">
           <button
             type="button"
@@ -417,9 +418,10 @@ export function DeliveriesPage() {
           </div>
         </div>
       </div>
+      </div>
 
       {activeTab === 'list' ? (
-        <Card>
+        <Card className="print-hidden">
           <CardContent>
             <div className="flex flex-wrap items-center gap-3 mb-4 print-hidden">
               <select
@@ -459,7 +461,7 @@ export function DeliveriesPage() {
           onOpenChecklist={(d) => setChecklistTarget(d)}
         />
       ) : (
-        <Card>
+        <Card className="print-hidden">
           <CardContent className="space-y-4 pt-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -826,6 +828,51 @@ export function DeliveriesPage() {
         </form>
       </Modal>
     </div>
+    {activeTab === 'list' && !evidenceTarget && (
+      <div className="nova-print-root hidden print:block bg-white p-8 text-black">
+        <div className="flex items-center justify-between gap-4 mb-4 border-b-2 border-neutral-900 pb-3">
+          <div>
+            <h1 className="text-xl font-bold">Hoja de entregas programadas</h1>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-[#b4532a] mt-0.5">
+              Nova Furniture · {date ? `Fecha ${day(date)}` : 'Pendientes y en curso'} · {filtered.length} registro(s)
+            </p>
+          </div>
+          <div className="shrink-0 rounded-xl border-2 border-neutral-900 bg-white px-3 py-1.5">
+            <BrandLogo size="custom" tone="dark" svgClassName="h-14 w-auto" />
+          </div>
+        </div>
+        <table className="nova-ledger">
+          <thead>
+            <tr>
+              <th align="left">Folio</th>
+              <th align="left">Cliente</th>
+              <th align="left">Domicilio</th>
+              <th align="left">Artículos</th>
+              <th align="left">Cobro</th>
+              <th align="left">Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map((r) => (
+              <tr key={r.id}>
+                <td>#{formatFolio(r.sale_id)}</td>
+                <td>{r.customer ?? '—'} {r.phone ? `(${r.phone})` : ''}</td>
+                <td>{r.address ?? '—'}</td>
+                <td>{r.detail}</td>
+                <td>
+                  {(r.sale_balance ?? 0) <= 0 || r.sale_status === 'liquidada'
+                    ? 'Pagado'
+                    : r.collect_on_delivery && (r.amount_to_collect ?? 0) > 0
+                      ? `Cobrar ${mxn(r.amount_to_collect)}`
+                      : `Saldo ${mxn(r.sale_balance)}`}
+                </td>
+                <td>{(STATUS_BADGE[r.status] ?? { label: r.status }).label}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
     {evidenceTarget && evidence && (
       <div className="nova-print-root hidden print:block bg-white p-8 text-black">
         <header className="mb-6 flex items-center justify-between gap-4 border-b-2 border-[#b4532a] pb-4">

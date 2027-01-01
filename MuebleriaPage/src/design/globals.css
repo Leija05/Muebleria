@@ -80,112 +80,6 @@
 }
 
 @layer components {
-  .btn {
-    @apply inline-flex items-center justify-center gap-2 font-medium transition-colors duration-150
-           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2
-           disabled:opacity-50 disabled:pointer-events-none;
-  }
-
-  .btn-primary {
-    @apply btn bg-primary-700 text-white hover:bg-primary-800 active:bg-primary-900
-           dark:bg-primary-600 dark:hover:bg-primary-700 dark:active:bg-primary-800
-           shadow-sm hover:shadow;
-  }
-
-  .btn-secondary {
-    @apply btn bg-neutral-100 text-neutral-900 hover:bg-neutral-200 active:bg-neutral-300
-           dark:bg-neutral-800 dark:text-neutral-100 dark:hover:bg-neutral-700 dark:active:bg-neutral-600
-           border border-neutral-300 dark:border-neutral-600;
-  }
-
-  .btn-ghost {
-    @apply btn bg-transparent text-neutral-700 hover:bg-neutral-100 active:bg-neutral-200
-           dark:text-neutral-300 dark:hover:bg-neutral-800 dark:active:bg-neutral-700;
-  }
-
-  .btn-danger {
-    @apply btn bg-error-DEFAULT text-white hover:bg-error-dark active:bg-error-dark
-           shadow-sm hover:shadow;
-  }
-
-  .btn-outline {
-    @apply btn border-2 border-primary-700 text-primary-700 hover:bg-primary-50 active:bg-primary-100
-           dark:border-primary-400 dark:text-primary-400 dark:hover:bg-primary-900/20 dark:active:bg-primary-900/30;
-  }
-
-  .input {
-    @apply w-full px-3 py-2 text-sm bg-white border border-neutral-300 rounded-md
-           placeholder:text-neutral-400
-           focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent
-           disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed
-           dark:bg-neutral-900 dark:border-neutral-600 dark:placeholder:text-neutral-500
-           dark:focus:ring-primary-400 dark:disabled:bg-neutral-800 dark:disabled:text-neutral-400;
-  }
-
-  .input-error {
-    @apply border-error-DEFAULT focus:ring-error-DEFAULT;
-  }
-
-  .label {
-    @apply block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1;
-  }
-
-  .card {
-    @apply bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200/90 dark:border-neutral-700/80 shadow-[0_1px_2px_rgba(39,28,21,0.04),0_8px_24px_rgba(39,28,21,0.035)];
-  }
-
-  .card-hover {
-    @apply card transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md;
-  }
-
-  .badge {
-    @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium;
-  }
-
-  .badge-success {
-    @apply badge bg-success-bg text-success-dark dark:bg-success-bgDark dark:text-success-light;
-  }
-
-  .badge-warning {
-    @apply badge bg-warning-bg text-warning-dark dark:bg-warning-bgDark dark:text-warning-light;
-  }
-
-  .badge-error {
-    @apply badge bg-error-bg text-error-dark dark:bg-error-bgDark dark:text-error-light;
-  }
-
-  .badge-info {
-    @apply badge bg-info-bg text-info-dark dark:bg-info-bgDark dark:text-info-light;
-  }
-
-  .badge-neutral {
-    @apply badge bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300;
-  }
-
-  .table-container {
-    @apply overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-700;
-  }
-
-  .table {
-    @apply w-full text-sm text-left;
-  }
-
-  .table th {
-    @apply px-4 py-3 font-semibold text-neutral-600 dark:text-neutral-400 bg-neutral-50 dark:bg-neutral-800/50 border-b border-neutral-200 dark:border-neutral-700;
-  }
-
-  .table td {
-    @apply px-4 py-3 text-neutral-900 dark:text-neutral-100 border-b border-neutral-100 dark:border-neutral-800;
-  }
-
-  .table tbody tr {
-    @apply transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/50;
-  }
-
-  .table tbody tr:last-child td {
-    @apply border-b-0;
-  }
-
   .skeleton {
     @apply animate-pulse bg-neutral-200 dark:bg-neutral-700 rounded;
   }
@@ -335,12 +229,6 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    button:not(:disabled) { transition: transform 160ms ease, filter 160ms ease, box-shadow 160ms ease; }
-    button:not(:disabled):hover { filter: brightness(1.035); }
-    button:not(:disabled):active { transform: translateY(1px) scale(0.985); }
-  }
-
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       animation-duration: 0.01ms !important;
@@ -443,29 +331,6 @@
   .print-visible {
     @media print {
       display: block !important;
-    }
-  }
-
-  @media print {
-    .no-print {
-      display: none !important;
-    }
-
-    body {
-      @apply bg-white text-black;
-    }
-
-    .card {
-      @apply border border-neutral-300 shadow-none;
-    }
-
-    .btn {
-      @apply hidden;
-    }
-
-    a {
-      text-decoration: none;
-      color: inherit;
     }
   }
 }

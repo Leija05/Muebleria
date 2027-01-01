@@ -196,7 +196,7 @@ export function RoomPlanner3D({
   }, [viewMode, angles]);
 
   return (
-    <div className="relative rounded-2xl overflow-hidden border border-neutral-200 dark:border-neutral-800 bg-[#f4efe8]">
+    <div className="relative rounded-2xl overflow-hidden border border-neutral-200 dark:border-neutral-800 bg-[#f4efe8] dark:bg-[#191512]">
       <div ref={mountRef} className="w-full h-[470px] cursor-grab active:cursor-grabbing" />
 
       {/* Floating view controls */}

@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { Button, Card, CardContent, QueryErrorState } from '@components/ui';
 import { BrandLogo } from '@components/ui/BrandLogo';
+import { PageHeader } from '@components/layout';
 import { useBitacora } from '@hooks/useApi';
 import { downloadCsv, mxn, todayMatamorosIso } from '@lib/utils/format';
 import { Download, FileDown, Printer } from 'lucide-react';
@@ -9,7 +11,7 @@ export function BitacoraPage() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [initialBalance, setInitialBalance] = useState(0);
-  const { data, isLoading, error } = useBitacora(startDate || null, endDate || null, initialBalance);
+  const { data, isLoading, isError, error, refetch } = useBitacora(startDate || null, endDate || null, initialBalance);
   const rows = data?.rows ?? [];
 
   const handleDownloadCSV = () => {
@@ -40,66 +42,66 @@ export function BitacoraPage() {
 
   return (
     <div className="space-y-5">
-      <div className="print-hidden border rounded-lg p-4 bg-neutral-50 dark:bg-neutral-900">
-        <h2 className="font-bold text-neutral-900 dark:text-neutral-100 mb-3">Filtros de bitácora</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label htmlFor="bit-start" className="block text-sm font-medium text-neutral-600 dark:text-neutral-400 mb-1">Fecha inicial</label>
-            <input
-              id="bit-start"
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-950"
-            />
+      <PageHeader
+        title="Bitácora CONTNOVA-01"
+        description="Libro diario de ingresos, egresos y saldo acumulado"
+        className="print-hidden"
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" leftIcon={<FileDown className="h-4 w-4" />} onClick={() => void exportStructuredPdf(`bitacora-CONTNOVA-01-${todayMatamorosIso()}.pdf`)}>
+              Guardar PDF
+            </Button>
+            <Button type="button" size="sm" variant="outline" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()}>
+              Imprimir
+            </Button>
+            <Button type="button" size="sm" variant="outline" leftIcon={<Download className="h-4 w-4" />} onClick={handleDownloadCSV} disabled={rows.length === 0}>
+              Descargar CSV
+            </Button>
           </div>
-          <div>
-            <label htmlFor="bit-end" className="block text-sm font-medium text-neutral-600 dark:text-neutral-400 mb-1">Fecha final</label>
-            <input
-              id="bit-end"
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-950"
-            />
+        }
+      />
+
+      {isError && (
+        <QueryErrorState title="No se pudo cargar la bitácora" error={error} onRetry={() => void refetch()} />
+      )}
+
+      <Card className="print-hidden">
+        <CardContent>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label htmlFor="bit-start" className="block text-sm font-medium text-neutral-600 dark:text-neutral-400 mb-1">Fecha inicial</label>
+              <input
+                id="bit-start"
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 rounded-xl bg-white dark:bg-neutral-950"
+              />
+            </div>
+            <div>
+              <label htmlFor="bit-end" className="block text-sm font-medium text-neutral-600 dark:text-neutral-400 mb-1">Fecha final</label>
+              <input
+                id="bit-end"
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 rounded-xl bg-white dark:bg-neutral-950"
+              />
+            </div>
+            <div>
+              <label htmlFor="bit-initial" className="block text-sm font-medium text-neutral-600 dark:text-neutral-400 mb-1">Saldo inicial ($)</label>
+              <input
+                id="bit-initial"
+                type="number"
+                step={0.01}
+                value={initialBalance}
+                onChange={(e) => setInitialBalance(Number(e.target.value) || 0)}
+                className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 rounded-xl bg-white dark:bg-neutral-950"
+              />
+            </div>
           </div>
-          <div>
-            <label htmlFor="bit-initial" className="block text-sm font-medium text-neutral-600 dark:text-neutral-400 mb-1">Saldo inicial ($)</label>
-            <input
-              id="bit-initial"
-              type="number"
-              step={0.01}
-              value={initialBalance}
-              onChange={(e) => setInitialBalance(Number(e.target.value) || 0)}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-950"
-            />
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2 mt-4">
-          <button
-            type="button"
-            onClick={() => void exportStructuredPdf(`bitacora-CONTNOVA-01-${todayMatamorosIso()}.pdf`)}
-            className="px-4 py-2 rounded-lg text-sm font-medium bg-[#b4532a] text-white inline-flex items-center gap-1.5"
-          >
-            <FileDown className="h-4 w-4" /> Guardar PDF
-          </button>
-          <button
-            type="button"
-            onClick={() => printCleanSheet()}
-            className="px-3 py-2 rounded-lg text-sm font-medium border border-neutral-300 dark:border-neutral-700 inline-flex items-center gap-1.5"
-          >
-            <Printer className="h-4 w-4" /> Imprimir
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadCSV}
-            disabled={rows.length === 0}
-            className="px-4 py-2 rounded-lg text-sm font-medium border border-neutral-300 dark:border-neutral-700 inline-flex items-center gap-1.5 disabled:opacity-50"
-          >
-            <Download className="h-4 w-4" /> Descargar CSV
-          </button>
-        </div>
-      </div>
+        </CardContent>
+      </Card>
 
       <div className="nova-print-root nova-print-sheet bg-white text-neutral-900 p-4 sm:p-6 rounded-lg border border-neutral-200">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-neutral-900 pb-3 mb-3">

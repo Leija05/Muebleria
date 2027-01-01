@@ -117,7 +117,7 @@ export function Input<T extends FieldValues = FieldValues>({ control, name, type
         min={min}
         max={max}
         step={step}
-        className="w-full px-3 py-2 text-sm bg-white border border-neutral-300 rounded-md placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed dark:bg-neutral-900 dark:border-neutral-600 dark:placeholder:text-neutral-500 dark:focus:ring-primary-400 dark:disabled:bg-neutral-800 dark:disabled:text-neutral-400"
+        className="w-full px-3 py-2 text-sm bg-white border border-neutral-300 rounded-xl placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed dark:bg-neutral-900 dark:border-neutral-600 dark:placeholder:text-neutral-500 dark:focus:ring-primary-400 dark:disabled:bg-neutral-800 dark:disabled:text-neutral-400"
         aria-describedby={fieldError ? `${name}-error` : helperText ? `${name}-helper` : undefined}
         aria-invalid={Boolean(fieldError)}
       />
@@ -140,16 +140,27 @@ interface TextareaProps<T extends FieldValues = FieldValues> {
 }
 
 export function Textarea<T extends FieldValues = FieldValues>({ control, name, placeholder, disabled, required, helperText }: TextareaProps<T>) {
+  const { errors } = useFormState({ control, name });
+  const fieldError = (errors as Record<string, { message?: string }>)[name as string]?.message;
+
   return (
-    <textarea
-      id={name}
-      {...control.register(name, { required: required ? 'Este campo es requerido' : undefined })}
-      placeholder={placeholder}
-      disabled={disabled}
-      required={required}
-      className="w-full px-3 py-2 text-sm bg-white border border-neutral-300 rounded-md resize-y min-h-[80px] placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed dark:bg-neutral-900 dark:border-neutral-600 dark:placeholder:text-neutral-500 dark:focus:ring-primary-400 dark:disabled:bg-neutral-800 dark:disabled:text-neutral-400"
-      aria-describedby={helperText ? `${name}-helper` : undefined}
-    />
+    <div>
+      <textarea
+        id={name}
+        {...control.register(name, { required: required ? 'Este campo es requerido' : undefined })}
+        placeholder={placeholder}
+        disabled={disabled}
+        required={required}
+        className="w-full px-3 py-2 text-sm bg-white border border-neutral-300 rounded-xl resize-y min-h-[80px] placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed dark:bg-neutral-900 dark:border-neutral-600 dark:placeholder:text-neutral-500 dark:focus:ring-primary-400 dark:disabled:bg-neutral-800 dark:disabled:text-neutral-400"
+        aria-describedby={fieldError ? `${name}-error` : helperText ? `${name}-helper` : undefined}
+        aria-invalid={Boolean(fieldError)}
+      />
+      {fieldError && (
+        <p id={`${name}-error`} className="mt-1 text-xs text-red-600 dark:text-red-400">
+          {fieldError}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -163,21 +174,33 @@ interface SelectProps<T extends FieldValues = FieldValues> {
 }
 
 export function Select<T extends FieldValues = FieldValues>({ control, name, options, placeholder, disabled, required }: SelectProps<T>) {
+  const { errors } = useFormState({ control, name });
+  const fieldError = (errors as Record<string, { message?: string }>)[name as string]?.message;
+
   return (
-    <select
-      id={name}
-      {...control.register(name, { required: required ? 'Este campo es requerido' : undefined })}
-      disabled={disabled}
-      required={required}
-      className="w-full px-3 py-2 text-sm bg-white border border-neutral-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed dark:bg-neutral-900 dark:border-neutral-600 dark:focus:ring-primary-400 dark:disabled:bg-neutral-800"
-    >
-      {placeholder && <option value="" disabled>{placeholder}</option>}
-      {options.map((opt) => (
-        <option key={opt.value} value={opt.value}>
-          {opt.label}
-        </option>
-      ))}
-    </select>
+    <div>
+      <select
+        id={name}
+        {...control.register(name, { required: required ? 'Este campo es requerido' : undefined })}
+        disabled={disabled}
+        required={required}
+        aria-invalid={Boolean(fieldError)}
+        aria-describedby={fieldError ? `${name}-error` : undefined}
+        className="w-full px-3 py-2 text-sm bg-white border border-neutral-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed dark:bg-neutral-900 dark:border-neutral-600 dark:focus:ring-primary-400 dark:disabled:bg-neutral-800"
+      >
+        {placeholder && <option value="" disabled>{placeholder}</option>}
+        {options.map((opt) => (
+          <option key={opt.value} value={opt.value}>
+            {opt.label}
+          </option>
+        ))}
+      </select>
+      {fieldError && (
+        <p id={`${name}-error`} className="mt-1 text-xs text-red-600 dark:text-red-400">
+          {fieldError}
+        </p>
+      )}
+    </div>
   );
 }
 

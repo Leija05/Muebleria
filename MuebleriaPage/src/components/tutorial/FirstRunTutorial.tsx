@@ -487,7 +487,7 @@ export function FirstRunTutorial() {
       target.style.outlineOffset = '4px';
       target.style.boxShadow = '0 0 0 8px rgba(234,88,12,.26), 0 10px 24px rgba(0,0,0,.28)';
       target.style.borderRadius = target.style.borderRadius || '12px';
-      target.style.zIndex = '1201';
+      target.style.zIndex = '1245';
       if (!target.style.position) target.style.position = 'relative';
 
       const pulse = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -637,7 +637,7 @@ export function FirstRunTutorial() {
 
       {guided && activeGuided && (
         <>
-          <div className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-[119] flex items-center gap-2 rounded-full border border-emerald-300 bg-emerald-50/95 px-4 py-1.5 text-xs font-semibold text-emerald-900 shadow-lg backdrop-blur dark:border-emerald-700 dark:bg-emerald-950/90 dark:text-emerald-100">
+          <div className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-[1240] flex items-center gap-2 rounded-full border border-emerald-300 bg-emerald-50/95 px-4 py-1.5 text-xs font-semibold text-emerald-900 shadow-lg backdrop-blur dark:border-emerald-700 dark:bg-emerald-950/90 dark:text-emerald-100">
             <FlaskConical className="h-3.5 w-3.5 shrink-0" />
             <span>
               Modo Práctica · {sandboxSession?.customer_name ?? 'Cliente de Prueba'} · Todo se borrará al salir
@@ -645,7 +645,7 @@ export function FirstRunTutorial() {
           </div>
 
           <section
-            className="pointer-events-auto fixed bottom-4 right-4 z-[120] w-[min(26rem,calc(100vw-2rem))] rounded-2xl border-2 border-primary-400 bg-white p-4 shadow-2xl dark:border-primary-700 dark:bg-neutral-900"
+            className="pointer-events-auto fixed bottom-4 right-4 z-[1250] w-[min(26rem,calc(100vw-2rem))] rounded-2xl border-2 border-primary-400 bg-white p-4 shadow-2xl dark:border-primary-700 dark:bg-neutral-900"
             aria-live="polite"
           >
             <div className="flex items-center justify-between gap-2">

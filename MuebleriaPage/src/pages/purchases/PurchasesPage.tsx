@@ -373,10 +373,6 @@ export function PurchasesPage() {
       {/* Modal nuevo pedido */}
       <Modal isOpen={showOrderModal} onClose={() => setShowOrderModal(false)} title="Nuevo pedido a proveedor (CPP)" size="lg">
         <form onSubmit={(e) => void handleCreateOrder(e)} className="space-y-5">
-          {isError && (
-        <QueryErrorState title="No se pudieron cargar las compras" error={error} onRetry={() => void refetch()} />
-      )}
-
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="lg:col-span-2">
               <label htmlFor="order-supplier" className="block text-sm font-medium mb-1">Proveedor *</label>

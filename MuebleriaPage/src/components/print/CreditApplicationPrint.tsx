@@ -81,7 +81,7 @@ export function CreditApplicationPrint({ customer, blank = false }: CreditApplic
   const rental = c?.rental_info ?? {};
 
   return (
-    <div className="nova-print-root bg-white text-[#0F172A] mx-auto w-full max-w-[216mm] p-3 sm:p-4 rounded-xl border border-neutral-200 print:border-0 print:rounded-none print:p-0 print:max-w-none font-sans">
+    <div className="nova-print-root bg-white text-[#0F172A] mx-auto w-full max-w-[216mm] p-3 sm:p-4 rounded-xl border border-neutral-200 print:!p-0 print:border-0 print:rounded-none print:max-w-none font-sans">
       <style>{`@media print { @page { size: letter portrait; margin: 11mm 12mm; } }`}</style>
 
       {/* Encabezado */}

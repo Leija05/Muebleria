@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { QueryErrorState } from '@components/ui';
+import { Button, Card, CardContent, Modal, QueryErrorState, SearchFilterBar, toastHelpers } from '@components/ui';
+import { PageHeader } from '@components/layout';
 import { useAuth } from '@lib/auth';
 import { usePriceHistory, useProducts, useUpdateManyProductPrices } from '@hooks/useApi';
 import { day, mxn } from '@lib/utils/format';
-import { CheckCircle2, History, Search } from 'lucide-react';
+import { History } from 'lucide-react';
 
 interface DraftPrice {
   price_cash: string;
@@ -25,7 +26,6 @@ export function PriceUpdatePage() {
   const [drafts, setDrafts] = useState<Record<number, DraftPrice>>({});
   const [selected, setSelected] = useState<Record<number, boolean>>({});
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [message, setMessage] = useState('');
 
   const visibleProducts = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -78,76 +78,66 @@ export function PriceUpdatePage() {
       .filter((p) => p.price_cash !== undefined || p.price_credit !== undefined)
       .map(({ product_id, price_cash, price_credit }) => ({ product_id, price_cash, price_credit }));
     if (updates.length === 0) {
-      setMessage('No hay cambios de precio por aplicar.');
+      toastHelpers.warning('No hay cambios de precio por aplicar.');
       setConfirmOpen(false);
       return;
     }
     try {
       await updatePrices.mutateAsync({ updates });
-      setMessage(`Se actualizaron ${updates.length} producto(s). Las ventas y cotizaciones anteriores no cambiaron.`);
+      toastHelpers.success(`Se actualizaron ${updates.length} producto(s). Ventas y cotizaciones anteriores conservan sus precios.`);
       setSelected({});
       setDrafts({});
       setConfirmOpen(false);
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'No se pudieron actualizar los precios');
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudieron actualizar los precios');
       setConfirmOpen(false);
     }
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Actualizar precios</h1>
-          <p className="text-sm text-neutral-500">
-            Cambia solo precios de contado y crédito. Ventas y cotizaciones ya emitidas conservan sus precios.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar por nombre o clave..."
-            className="px-3 py-2 rounded-lg text-sm border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900"
-          />
-          <Search className="h-4 w-4 text-neutral-400" />
-        </div>
-      </div>
+      <PageHeader
+        title="Actualizar precios"
+        description="Cambia solo precios de contado y crédito. Ventas y cotizaciones ya emitidas conservan sus precios."
+      />
 
       {isError && (
         <QueryErrorState title="No se pudo cargar el catálogo de precios" error={error} onRetry={() => void refetch()} />
       )}
 
-      {message && (
-        <div className="p-3 rounded-lg bg-neutral-100 dark:bg-neutral-800 text-sm flex items-center gap-2">
-          <CheckCircle2 className="h-4 w-4 shrink-0" /> {message}
-        </div>
-      )}
-
-      <div className="border rounded-xl overflow-hidden bg-white dark:bg-neutral-900">
-        <div className="flex flex-wrap items-center justify-between gap-2 p-3 border-b border-neutral-200 dark:border-neutral-800">
-          <label className="flex items-center gap-2 text-sm font-medium">
-            <input
-              type="checkbox"
-              checked={visibleProducts.length > 0 && visibleProducts.every((p) => selected[p.id])}
-              onChange={(e) => {
-                const next: Record<number, boolean> = {};
-                if (e.target.checked) visibleProducts.forEach((p) => { next[p.id] = true; });
-                setSelected(next);
-              }}
-            />
-            Seleccionar visibles ({visibleProducts.length})
-          </label>
-          <button
-            type="button"
-            disabled={pending.length === 0 || updatePrices.isPending}
-            onClick={() => setConfirmOpen(true)}
-            className="px-4 py-2 rounded-lg text-sm font-semibold text-white bg-[#b4532a] disabled:opacity-50"
-          >
-            Aplicar cambios ({pending.length})
-          </button>
-        </div>
-        <div className="max-h-[55vh] overflow-auto">
+      <Card>
+        <CardContent className="space-y-4">
+          <SearchFilterBar
+            search={query}
+            onSearchChange={setQuery}
+            placeholder="Buscar por nombre o clave..."
+            resultCount={visibleProducts.length}
+            actions={
+              <Button
+                type="button"
+                disabled={pending.length === 0 || updatePrices.isPending}
+                onClick={() => setConfirmOpen(true)}
+              >
+                Aplicar cambios ({pending.length})
+              </Button>
+            }
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+            <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={visibleProducts.length > 0 && visibleProducts.every((p) => selected[p.id])}
+                onChange={(e) => {
+                  const next: Record<number, boolean> = {};
+                  if (e.target.checked) visibleProducts.forEach((p) => { next[p.id] = true; });
+                  setSelected(next);
+                }}
+                className="h-4 w-4 rounded text-primary-700"
+              />
+              Seleccionar visibles ({visibleProducts.length})
+            </label>
+          </div>
+          <div className="max-h-[55vh] overflow-auto rounded-xl border border-neutral-200 dark:border-neutral-800">
           <table className="w-full text-sm">
             <thead className="sticky top-0 bg-neutral-50 dark:bg-neutral-800 text-xs uppercase text-neutral-500">
               <tr>
@@ -205,71 +195,76 @@ export function PriceUpdatePage() {
             </tbody>
           </table>
         </div>
-      </div>
+        </CardContent>
+      </Card>
 
-      {confirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-xl bg-white dark:bg-neutral-900 p-5 shadow-xl space-y-4">
-            <h2 className="text-lg font-bold">Confirmar actualización de precios</h2>
-            <p className="text-sm text-neutral-500">Se registrarán {pending.length} cambio(s) en el historial con tu usuario y fecha.</p>
-            <div className="max-h-60 overflow-auto border rounded-lg">
-              <table className="w-full text-xs">
-                <thead className="bg-neutral-50 dark:bg-neutral-800 text-neutral-500">
-                  <tr><th className="p-2 text-left">Producto</th><th className="p-2 text-right">Anterior</th><th className="p-2 text-right">Nuevo</th></tr>
-                </thead>
-                <tbody>
-                  {pending.map((p) => (
-                    <tr key={p.product_id} className="border-t border-neutral-100 dark:border-neutral-800">
-                      <td className="p-2">{p.name}</td>
-                      <td className="p-2 text-right tabular-nums">{mxn(p.previous_cash)} / {mxn(p.previous_credit)}</td>
-                      <td className="p-2 text-right tabular-nums font-bold">
-                        {p.price_cash !== undefined ? mxn(p.price_cash) : '—'} / {p.price_credit !== undefined ? mxn(p.price_credit) : '—'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setConfirmOpen(false)} className="px-4 py-2 rounded-lg text-sm border border-neutral-300 dark:border-neutral-700">Cancelar</button>
-              <button type="button" onClick={() => void apply()} disabled={updatePrices.isPending} className="px-4 py-2 rounded-lg text-sm font-semibold text-white bg-[#b4532a] disabled:opacity-50">
-                {updatePrices.isPending ? 'Aplicando...' : 'Confirmar y aplicar'}
-              </button>
-            </div>
+      <Modal
+        isOpen={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        title="Confirmar actualización de precios"
+        description={`Se registrarán ${pending.length} cambio(s) en el historial con tu usuario y fecha.`}
+        size="md"
+      >
+        <div className="space-y-4">
+          <div className="max-h-60 overflow-auto rounded-xl border border-neutral-200 dark:border-neutral-800">
+            <table className="w-full text-xs">
+              <thead className="bg-neutral-50 dark:bg-neutral-800 text-neutral-500">
+                <tr><th className="p-2 text-left">Producto</th><th className="p-2 text-right">Anterior</th><th className="p-2 text-right">Nuevo</th></tr>
+              </thead>
+              <tbody>
+                {pending.map((p) => (
+                  <tr key={p.product_id} className="border-t border-neutral-100 dark:border-neutral-800">
+                    <td className="p-2">{p.name}</td>
+                    <td className="p-2 text-right tabular-nums">{mxn(p.previous_cash)} / {mxn(p.previous_credit)}</td>
+                    <td className="p-2 text-right tabular-nums font-bold">
+                      {p.price_cash !== undefined ? mxn(p.price_cash) : '—'} / {p.price_credit !== undefined ? mxn(p.price_credit) : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setConfirmOpen(false)}>Cancelar</Button>
+            <Button type="button" onClick={() => void apply()} loading={updatePrices.isPending}>
+              Confirmar y aplicar
+            </Button>
           </div>
         </div>
-      )}
+      </Modal>
 
-      <div className="border rounded-xl overflow-hidden bg-white dark:bg-neutral-900">
-        <div className="p-3 border-b border-neutral-200 dark:border-neutral-800 flex items-center gap-2 font-semibold">
-          <History className="h-4 w-4" /> Historial de cambios de precio
-        </div>
-        <div className="max-h-72 overflow-auto">
-          <table className="w-full text-xs">
-            <thead className="bg-neutral-50 dark:bg-neutral-800 text-neutral-500 uppercase">
-              <tr>
-                <th className="p-2 text-left">Fecha</th>
-                <th className="p-2 text-left">Producto</th>
-                <th className="p-2 text-right">Anterior (contado / crédito)</th>
-                <th className="p-2 text-right">Nuevo (contado / crédito)</th>
-                <th className="p-2 text-left">Usuario</th>
-              </tr>
-            </thead>
-            <tbody>
-              {history.map((h) => (
-                <tr key={h.id} className="border-t border-neutral-100 dark:border-neutral-800">
-                  <td className="p-2 whitespace-nowrap">{day(h.created_at)}</td>
-                  <td className="p-2">{h.name ?? h.sku ?? `#${h.product_id}`}</td>
-                  <td className="p-2 text-right tabular-nums">{mxn(h.previous_price_cash)} / {mxn(h.previous_price_credit)}</td>
-                  <td className="p-2 text-right tabular-nums font-semibold">{mxn(h.new_price_cash)} / {mxn(h.new_price_credit)}</td>
-                  <td className="p-2">{h.user_name ?? `Usuario #${h.user_id}`}</td>
+      <Card>
+        <CardContent className="p-0">
+          <div className="p-4 border-b border-neutral-200 dark:border-neutral-800 flex items-center gap-2 font-semibold text-sm">
+            <History className="h-4 w-4 text-primary-700" /> Historial de cambios de precio
+          </div>
+          <div className="max-h-72 overflow-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-neutral-50 dark:bg-neutral-800 text-neutral-500 uppercase">
+                <tr>
+                  <th className="p-2.5 text-left">Fecha</th>
+                  <th className="p-2.5 text-left">Producto</th>
+                  <th className="p-2.5 text-right">Anterior (contado / crédito)</th>
+                  <th className="p-2.5 text-right">Nuevo (contado / crédito)</th>
+                  <th className="p-2.5 text-left">Usuario</th>
                 </tr>
-              ))}
-              {history.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-neutral-500">Aún no hay cambios registrados.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </div>
+              </thead>
+              <tbody>
+                {history.map((h) => (
+                  <tr key={h.id} className="border-t border-neutral-100 dark:border-neutral-800">
+                    <td className="p-2.5 whitespace-nowrap">{day(h.created_at)}</td>
+                    <td className="p-2.5">{h.name ?? h.sku ?? `#${h.product_id}`}</td>
+                    <td className="p-2.5 text-right tabular-nums">{mxn(h.previous_price_cash)} / {mxn(h.previous_price_credit)}</td>
+                    <td className="p-2.5 text-right tabular-nums font-semibold">{mxn(h.new_price_cash)} / {mxn(h.new_price_credit)}</td>
+                    <td className="p-2.5">{h.user_name ?? `Usuario #${h.user_id}`}</td>
+                  </tr>
+                ))}
+                {history.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-neutral-500">Aún no hay cambios registrados.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

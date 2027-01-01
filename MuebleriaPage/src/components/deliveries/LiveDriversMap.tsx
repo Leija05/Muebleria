@@ -379,7 +379,7 @@ export function LiveDriversMap({
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 border text-xs font-semibold transition-colors ${
                 selectedDriverId === d.user_id
                   ? 'border-primary-700 bg-primary-700 text-white'
-                  : 'border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:bg-neutral-50'
+                  : 'border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-neutral-800'
               }`}
             >
               <span className={`h-2 w-2 rounded-full ${d.tracking ? 'bg-emerald-400' : 'bg-neutral-400'}`} />

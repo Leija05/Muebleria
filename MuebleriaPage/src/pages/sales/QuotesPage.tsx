@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Card, CardContent, Table, Button, Badge, SearchFilterBar, type Column } from '@components/ui';
+import { Card, CardContent, Table, Button, Badge, SearchFilterBar, QueryErrorState, type Column } from '@components/ui';
+import { BrandLogo } from '@components/ui/BrandLogo';
 import { PageHeader } from '@components/layout';
 import { useQuotes, useSettings } from '@hooks/useApi';
 import { day, mxn, todayMatamorosIso } from '@lib/utils/format';
@@ -11,7 +12,7 @@ import { printCleanSheet } from '@lib/utils/print';
 
 export function QuotesPage() {
   const navigate = useNavigate();
-  const { data: quotes = [], isLoading } = useQuotes();
+  const { data: quotes = [], isLoading, isError, error, refetch } = useQuotes();
   const { data: settings } = useSettings();
   const [search, setSearch] = useState('');
 
@@ -76,7 +77,7 @@ export function QuotesPage() {
               variant="ghost"
               leftIcon={<Share2 className="h-3.5 w-3.5" />}
               onClick={() => {
-                const msg = formatQuoteWhatsApp(r, settings?.name ?? 'Mueblería');
+                const msg = formatQuoteWhatsApp(r, settings?.name ?? 'Nova Furniture');
                 window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
               }}
             >
@@ -99,7 +100,8 @@ export function QuotesPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <>
+    <div className="space-y-6 print-hidden">
       <PageHeader
         title="Cotizaciones"
         description={`Presupuestos generados con vigencia de ${settings?.quote_valid_days ?? 15} días`}
@@ -114,6 +116,10 @@ export function QuotesPage() {
           </div>
         }
       />
+
+      {isError && (
+        <QueryErrorState title="No se pudieron cargar las cotizaciones" error={error} onRetry={() => void refetch()} />
+      )}
 
       <Card>
         <CardContent>
@@ -137,5 +143,44 @@ export function QuotesPage() {
         </CardContent>
       </Card>
     </div>
+
+    <div className="nova-print-root hidden print:block bg-white p-8 text-black">
+      <div className="flex items-center justify-between gap-4 mb-4 border-b-2 border-neutral-900 pb-3">
+        <div>
+          <h1 className="text-xl font-bold">Lista de cotizaciones</h1>
+          <p className="text-[10px] font-bold uppercase tracking-widest text-[#b4532a] mt-0.5">
+            {settings?.name ?? 'Nova Furniture'} · {filtered.length} cotización(es) · {day(todayIso)}
+          </p>
+        </div>
+        <div className="shrink-0 rounded-xl border-2 border-neutral-900 bg-white px-3 py-1.5">
+          <BrandLogo size="custom" tone="dark" svgClassName="h-14 w-auto" />
+        </div>
+      </div>
+      <table className="nova-ledger">
+        <thead>
+          <tr>
+            <th align="left">Folio</th>
+            <th align="left">Cliente</th>
+            <th align="left">Productos</th>
+            <th align="right">Contado</th>
+            <th align="right">Crédito</th>
+            <th align="left">Vigencia</th>
+          </tr>
+        </thead>
+        <tbody>
+          {filtered.map((r) => (
+            <tr key={r.id}>
+              <td>#{String(r.id).padStart(3, '0')}</td>
+              <td>{r.customer ?? '—'}</td>
+              <td>{r.items.map((i) => `${i.qty} × ${i.name}`).join(', ')}</td>
+              <td align="right">{mxn(r.total_cash)}</td>
+              <td align="right">{mxn(r.total_credit)}</td>
+              <td>{r.status === 'convertida' ? `Convertida #${r.converted_sale_id ?? ''}` : day(r.valid_until)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    </>
   );
 }

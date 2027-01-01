@@ -32,7 +32,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             ref={ref}
             id={inputId}
             className={cn(
-              'w-full px-3 py-2 text-sm bg-white border rounded-md',
+              'w-full px-3 py-2 text-sm bg-white border rounded-xl',
               'placeholder:text-neutral-400',
               'focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent',
               'disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed',
@@ -95,7 +95,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
           ref={ref}
           id={textareaId}
           className={cn(
-            'w-full px-3 py-2 text-sm bg-white border rounded-md resize-y min-h-[80px]',
+            'w-full px-3 py-2 text-sm bg-white border rounded-xl resize-y min-h-[80px]',
             'placeholder:text-neutral-400',
             'focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent',
             'disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed',

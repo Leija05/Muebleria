@@ -388,7 +388,7 @@ export function CashPage() {
         <form onSubmit={(e) => void handleCloseSubmit(e)} className="space-y-4">
           {closeStep === 1 ? (
             <>
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/50 p-3">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Ingresos</p>
                   <p className="mt-1 text-base font-extrabold tabular-nums text-emerald-700 dark:text-emerald-400">{mxn(cashIncomeTotal)}</p>
