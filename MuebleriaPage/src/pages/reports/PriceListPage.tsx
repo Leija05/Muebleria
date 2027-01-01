@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { PrintPriceList, PrintPriceTags } from '@components/print/PrintPriceList';
 import { buildAutoTagLayouts, type PriceTagLayout } from '@lib/utils/priceList';
 import { useProducts } from '@hooks/useApi';
-import { downloadCsv, mxn } from '@lib/utils/format';
+import { downloadCsv, mxn, todayMatamorosIso } from '@lib/utils/format';
 import { Download, FileDown, LayoutGrid, Printer, Tag } from 'lucide-react';
 import { exportStructuredPdf, printCleanSheet } from '@lib/utils/print';
 
@@ -29,7 +29,7 @@ export function PriceListPage() {
 
   const handleCsv = () => {
     downloadCsv(
-      `lista-precios-${new Date().toISOString().slice(0, 10)}.csv`,
+      `lista-precios-${todayMatamorosIso()}.csv`,
       ['Clave', 'Producto', 'Categoría', 'Precio contado'],
       products.map((p) => [p.sku, p.name, p.category ?? '', p.price_cash]),
       {

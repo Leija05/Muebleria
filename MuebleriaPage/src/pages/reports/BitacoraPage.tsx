@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { BrandLogo } from '@components/ui/BrandLogo';
 import { useBitacora } from '@hooks/useApi';
-import { downloadCsv, mxn } from '@lib/utils/format';
+import { downloadCsv, mxn, todayMatamorosIso } from '@lib/utils/format';
 import { Download, FileDown, Printer } from 'lucide-react';
 import { exportStructuredPdf, printCleanSheet } from '@lib/utils/print';
 
@@ -14,7 +14,7 @@ export function BitacoraPage() {
 
   const handleDownloadCSV = () => {
     downloadCsv(
-      `bitacora-CONTNOVA-01-${new Date().toISOString().slice(0, 10)}.csv`,
+      `bitacora-CONTNOVA-01-${todayMatamorosIso()}.csv`,
       ['No.', 'Fecha', 'Descripción', 'Ingreso', 'Egreso', 'Método de pago', 'Saldo'],
       rows.map((r) => [
         r.no,
@@ -78,7 +78,7 @@ export function BitacoraPage() {
         <div className="flex flex-wrap gap-2 mt-4">
           <button
             type="button"
-            onClick={() => void exportStructuredPdf(`bitacora-CONTNOVA-01-${new Date().toISOString().slice(0, 10)}.pdf`)}
+            onClick={() => void exportStructuredPdf(`bitacora-CONTNOVA-01-${todayMatamorosIso()}.pdf`)}
             className="px-4 py-2 rounded-lg text-sm font-medium bg-[#b4532a] text-white inline-flex items-center gap-1.5"
           >
             <FileDown className="h-4 w-4" /> Guardar PDF

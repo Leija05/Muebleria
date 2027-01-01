@@ -35,7 +35,7 @@ import {
   useVoidPayment,
 } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
-import { day, formatFolio, mxn } from '@lib/utils/format';
+import { compressImageToDataUrl, day, formatFolio, mxn, todayMatamorosIso } from '@lib/utils/format';
 import { buildWhatsAppUrl, formatSaleWhatsApp } from '@lib/utils/whatsapp';
 import { PAYMENT_METHODS, type Role } from '@lib/utils/constants';
 import type {
@@ -115,7 +115,7 @@ export function SaleDetailPage() {
     amount_to_collect: string;
   }>({
     defaultValues: {
-      scheduled_date: new Date().toISOString().slice(0, 10),
+      scheduled_date: todayMatamorosIso(),
       driver_id: '',
       route: '',
       stop_order: 1,
@@ -269,14 +269,15 @@ export function SaleDetailPage() {
 
   const handleReturnPhoto = (file?: File) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const data = typeof reader.result === 'string' ? reader.result : '';
-      setReturnPhoto(data);
-      setPhotoPreview(data);
-      returnForm.setValue('proof_photo', data, { shouldValidate: true });
-    };
-    reader.readAsDataURL(file);
+    void compressImageToDataUrl(file, 800, 0.8)
+      .then((data) => {
+        setReturnPhoto(data);
+        setPhotoPreview(data);
+        returnForm.setValue('proof_photo', data, { shouldValidate: true });
+      })
+      .catch(() => {
+        toastHelpers.error('No se pudo procesar la foto seleccionada');
+      });
   };
 
   const openDeliveryModal = () => {

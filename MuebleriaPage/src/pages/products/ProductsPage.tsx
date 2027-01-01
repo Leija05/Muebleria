@@ -29,7 +29,7 @@ import {
 } from '@hooks/useApi';
 import { useDebounce } from '@hooks/useDebounce';
 import { useAuth } from '@lib/auth';
-import { dayTime, downloadCsv, mxn } from '@lib/utils/format';
+import { dayTime, downloadCsv, mxn, todayMatamorosIso } from '@lib/utils/format';
 import type { ProductPart, ProductRecord, StockMovement } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
 import { Plus, Package, Edit, Download, ArrowUpDown, History, Box, Upload, Sparkles, Trash2, Layers } from 'lucide-react';
@@ -308,7 +308,7 @@ export function ProductsPage() {
 
   const handleExport = () => {
     downloadCsv(
-      `inventario-${new Date().toISOString().slice(0, 10)}.csv`,
+      `inventario-${todayMatamorosIso()}.csv`,
       ['Clave', 'Nombre', 'Modelo', 'Color', 'Medidas cm', 'Zona', 'Contado', 'Crédito', 'Existencia', 'Apartado', 'Disponible'],
       filtered.map((p) => [
         p.sku,

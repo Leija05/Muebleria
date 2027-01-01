@@ -15,7 +15,7 @@ import { useSales } from '@hooks/useApi';
 import { useDebounce } from '@hooks/useDebounce';
 import { useAuth } from '@lib/auth';
 import { canAccessPage } from '@lib/auth/permissions';
-import { day, downloadCsv, formatFolio, mxn } from '@lib/utils/format';
+import { day, downloadCsv, formatFolio, mxn, todayMatamorosIso } from '@lib/utils/format';
 import type { SaleSummary } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
 import { Plus, Download, Receipt, DollarSign, AlertTriangle, CheckCircle2 } from 'lucide-react';
@@ -58,7 +58,7 @@ export function SalesListPage() {
 
   const handleExport = () => {
     downloadCsv(
-      `ventas-${new Date().toISOString().slice(0, 10)}.csv`,
+      `ventas-${todayMatamorosIso()}.csv`,
       ['Folio', 'Fecha', 'Cliente', 'Teléfono', 'Tipo', 'Estado', 'Total', 'Pagado', 'Saldo', 'Atraso'],
       filteredSales.map((s) => [
         formatFolio(s.id),

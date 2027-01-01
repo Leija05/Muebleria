@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { useForm } from 'react-hook-form';
 import { FormField } from '@components/ui/FormField';
 import { buildMeshTriangles } from '@components/three/zbuffer3DRenderer';
+import { todayMatamorosIso } from '@lib/utils/format';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { PrintPriceList, PrintPriceTags } from '@components/print/PrintPriceList';
 import { BrandLogo } from '@components/ui/BrandLogo';
@@ -372,5 +373,11 @@ describe('Fase 1 Crítico · FormField y Cilindros 3D', () => {
     // Debe haber triángulos laterales frontales con normal apuntando hacia +z (normal.z > 0.2)
     const frontSideTris = tris.filter((t) => t.normal.z > 0.2 && Math.abs(t.normal.y) < 0.5);
     expect(frontSideTris.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('todayMatamorosIso mantiene el día local de Nuevo Laredo por la noche cuando UTC ya cambió de día', () => {
+    // 2027-01-02T03:30:00Z = 2027-01-01 21:30 CST en America/Matamoros
+    const nightUtc = new Date('2027-01-02T03:30:00.000Z');
+    expect(todayMatamorosIso(nightUtc)).toBe('2027-01-01');
   });
 });

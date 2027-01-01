@@ -40,6 +40,21 @@ export function Warehouse3DScene({ products, selectedId, onSelectProduct }: Ware
     });
   }, [products, zoneFilter, statusFilter]);
 
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const sceneRef = useRef({ filteredProducts, selectedId, showRacks });
+  sceneRef.current = { filteredProducts, selectedId, showRacks };
+  const viewRef = useRef({ yaw: 0.62, pitch: 0.52, zoom: 1, hoveredId: null as number | null });
+  const hitsRef = useRef<ReturnType<typeof renderSoftwareWarehouseFrame>>([]);
+
+  const drawScene = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return [];
+    const { filteredProducts: list, selectedId: sel, showRacks: racks } = sceneRef.current;
+    const { yaw, pitch, zoom: z, hoveredId } = viewRef.current;
+    hitsRef.current = renderSoftwareWarehouseFrame(canvas, list, sel, hoveredId, yaw, pitch, z, racks);
+    return hitsRef.current;
+  };
+
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -58,28 +73,13 @@ export function Warehouse3DScene({ products, selectedId, onSelectProduct }: Ware
     canvas.style.display = 'block';
     container.innerHTML = '';
     container.appendChild(canvas);
+    canvasRef.current = canvas;
 
-    let yaw = cameraAngles.yaw;
-    let pitch = cameraAngles.pitch;
-    let curZoom = zoom;
-    let hoveredId: number | null = hoveredProduct?.id ?? null;
     let dragging = false;
     let downPos = { x: 0, y: 0 };
     let last = { x: 0, y: 0 };
 
-    const draw = () =>
-      renderSoftwareWarehouseFrame(
-        canvas,
-        filteredProducts,
-        selectedId,
-        hoveredId,
-        yaw,
-        pitch,
-        curZoom,
-        showRacks
-      );
-
-    let hits = draw();
+    drawScene();
 
     const onDown = (e: PointerEvent) => {
       dragging = true;
@@ -93,19 +93,19 @@ export function Warehouse3DScene({ products, selectedId, onSelectProduct }: Ware
       const py = e.clientY - rect.top;
 
       if (dragging) {
-        yaw += (e.clientX - last.x) * 0.008;
-        pitch = Math.max(0.18, Math.min(1.22, pitch + (e.clientY - last.y) * 0.006));
+        viewRef.current.yaw += (e.clientX - last.x) * 0.008;
+        viewRef.current.pitch = Math.max(0.18, Math.min(1.22, viewRef.current.pitch + (e.clientY - last.y) * 0.006));
         last = { x: e.clientX, y: e.clientY };
-        hits = draw();
+        drawScene();
         return;
       }
 
-      const hit = hits.find((h) => Math.hypot(px - h.cx, py - h.cy) <= h.radius);
+      const hit = hitsRef.current.find((h) => Math.hypot(px - h.cx, py - h.cy) <= h.radius);
       const nextHoverId = hit?.product.id ?? null;
-      if (nextHoverId !== hoveredId) {
-        hoveredId = nextHoverId;
+      if (nextHoverId !== viewRef.current.hoveredId) {
+        viewRef.current.hoveredId = nextHoverId;
         setHoveredProduct(hit?.product ?? null);
-        hits = draw();
+        drawScene();
       }
     };
 
@@ -116,16 +116,17 @@ export function Warehouse3DScene({ products, selectedId, onSelectProduct }: Ware
         const rect = canvas.getBoundingClientRect();
         const px = e.clientX - rect.left;
         const py = e.clientY - rect.top;
-        const hit = hits.find((h) => Math.hypot(px - h.cx, py - h.cy) <= h.radius);
+        const hit = hitsRef.current.find((h) => Math.hypot(px - h.cx, py - h.cy) <= h.radius);
         if (hit) onSelectRef.current(hit.product);
       }
     };
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      curZoom = Math.max(0.65, Math.min(2.2, Number((curZoom - e.deltaY * 0.001).toFixed(2))));
-      setZoom(curZoom);
-      hits = draw();
+      const nextZoom = Math.max(0.65, Math.min(2.2, Number((viewRef.current.zoom - e.deltaY * 0.001).toFixed(2))));
+      viewRef.current.zoom = nextZoom;
+      setZoom(nextZoom);
+      drawScene();
     };
 
     canvas.addEventListener('pointerdown', onDown);
@@ -141,7 +142,7 @@ export function Warehouse3DScene({ products, selectedId, onSelectProduct }: Ware
       canvas.height = Math.round(ch * nextDpr);
       canvas.dataset.cw = String(cw);
       canvas.dataset.ch = String(ch);
-      hits = draw();
+      drawScene();
     });
     resizeObserver.observe(container);
 
@@ -151,8 +152,20 @@ export function Warehouse3DScene({ products, selectedId, onSelectProduct }: Ware
       canvas.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       canvas.removeEventListener('wheel', onWheel);
+      canvasRef.current = null;
     };
-  }, [filteredProducts, selectedId, showRacks, zoom, cameraAngles, hoveredProduct?.id]);
+  }, []);
+
+  useEffect(() => {
+    viewRef.current.zoom = zoom;
+    drawScene();
+  }, [filteredProducts, selectedId, showRacks, zoom]);
+
+  useEffect(() => {
+    viewRef.current.yaw = cameraAngles.yaw;
+    viewRef.current.pitch = cameraAngles.pitch;
+    drawScene();
+  }, [cameraAngles]);
 
   return (
     <div className="relative rounded-2xl overflow-hidden border border-neutral-800 bg-[#1a1715]">

@@ -102,7 +102,7 @@ export function QuotesPage() {
     <div className="space-y-6">
       <PageHeader
         title="Cotizaciones"
-        description="Presupuestos generados con vigencia de 15 días"
+        description={`Presupuestos generados con vigencia de ${settings?.quote_valid_days ?? 15} días`}
         actions={
           <div className="flex items-center gap-2 print-hidden">
             <Button type="button" variant="outline" size="sm" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()}>

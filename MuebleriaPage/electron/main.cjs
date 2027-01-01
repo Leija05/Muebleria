@@ -31,6 +31,15 @@ function isPortOpen(port) {
   });
 }
 
+async function waitForPort(port, maxWaitMs = 4000) {
+  const started = Date.now();
+  while (Date.now() - started < maxWaitMs) {
+    if (await isPortOpen(port)) return true;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return await isPortOpen(port);
+}
+
 async function ensureLocalPythonBackend() {
   if (await isPortOpen(8000)) return;
   const candidateDirs = [
@@ -40,15 +49,24 @@ async function ensureLocalPythonBackend() {
   const backendDir = candidateDirs.find((dir) => fs.existsSync(path.join(dir, 'run.py')));
   if (!backendDir) return;
   const pythonBin = process.platform === 'win32' ? 'python' : 'python3';
+  const logFile = path.join(app.getPath('userData'), 'backend-sidecar.log');
+  let outFd = 'ignore';
+  try {
+    fs.mkdirSync(path.dirname(logFile), { recursive: true });
+    outFd = fs.openSync(logFile, 'a');
+  } catch {
+    outFd = 'ignore';
+  }
   backendProcess = spawn(pythonBin, ['run.py'], {
     cwd: backendDir,
     env: { ...process.env, PORT: '8000' },
-    stdio: 'ignore',
+    stdio: ['ignore', outFd, outFd],
     windowsHide: true,
   });
   backendProcess.on('error', () => {
     backendProcess = null;
   });
+  await waitForPort(8000, 3500);
 }
 
 function emitUpdate(payload) {
@@ -193,6 +211,8 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
     },
   });
   if (iconPath && typeof mainWindow.setIcon === 'function') {
@@ -208,7 +228,7 @@ function createWindow() {
       shell.openExternal(url);
       return { action: 'deny' };
     }
-    return { action: 'allow' };
+    return { action: 'deny' };
   });
 
   const devUrl = process.env.ELECTRON_DEV_URL;
@@ -225,7 +245,7 @@ ipcMain.handle('nova:print', () => {
     silent: false,
     printBackground: true,
     displayHeaderFooter: false,
-    marginsType: 0,
+    margins: { marginType: 'default' },
     pageSize: 'Letter',
   }, () => {});
   return { ok: true };
@@ -306,9 +326,13 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
-  if (backendProcess && !backendProcess.killed) {
+  if (backendProcess && !backendProcess.killed && backendProcess.pid) {
     try {
-      backendProcess.kill();
+      if (process.platform === 'win32') {
+        execFileSync('taskkill', ['/pid', String(backendProcess.pid), '/T', '/F'], { windowsHide: true });
+      } else {
+        backendProcess.kill();
+      }
     } catch {}
   }
   if (process.platform !== 'darwin') app.quit();

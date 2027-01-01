@@ -25,7 +25,7 @@ import type { LucideIcon } from 'lucide-react';
 import { Button, Modal, toastHelpers } from '@components/ui';
 import { useAuth } from '@lib/auth';
 import { getDefaultRouteForRole } from '@lib/auth/permissions';
-import { api, updateStoredUser } from '@lib/api';
+import { api, getApiBaseUrl, getToken, updateStoredUser } from '@lib/api';
 import {
   clearTutorialSession,
   getTutorialSession,
@@ -349,6 +349,42 @@ export function FirstRunTutorial() {
       await queryClient.invalidateQueries();
     }
   }, [user?.id, sandboxSession, queryClient]);
+
+  // Limpia sesión huérfana tras recarga o cierre inesperado de pestaña/ventana
+  useEffect(() => {
+    if (!user?.id || guided || open) return;
+    const orphan = getTutorialSession(user.id);
+    if (orphan) {
+      void cleanupSandbox();
+    }
+  }, [user?.id, guided, open, cleanupSandbox]);
+
+  useEffect(() => {
+    if (!sandboxSession?.id) return;
+    const onPageHide = () => {
+      const token = getToken();
+      if (!token) return;
+      let deviceCode: string | null = null;
+      try {
+        deviceCode = localStorage.getItem('nova:device_code');
+      } catch {
+        deviceCode = null;
+      }
+      void fetch(`${getApiBaseUrl()}/api/tutorial/session/cleanup`, {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-License-Slot': 'web',
+          ...(deviceCode ? { 'X-Device-Code': deviceCode } : {}),
+        },
+        body: JSON.stringify({ session_id: sandboxSession.id }),
+      }).catch(() => undefined);
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => window.removeEventListener('pagehide', onPageHide);
+  }, [sandboxSession?.id]);
 
   const finish = useCallback(
     async (wasGuided = false) => {

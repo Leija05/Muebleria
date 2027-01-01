@@ -1,5 +1,5 @@
 export const LICENSE_CONTACT = {
-  email: 'leijahector5@gmai.com',
+  email: 'leijahector5@gmail.com',
   phone: '8674718298',
   whatsapp: '528674718298',
 };

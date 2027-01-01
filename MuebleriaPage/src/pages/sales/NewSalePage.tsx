@@ -21,6 +21,7 @@ import {
   useCustomerSummary,
   useCustomers,
   useProducts,
+  useSettings,
 } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
 import { useTutorialSession } from '@lib/tutorialSession';
@@ -76,6 +77,7 @@ export function NewSalePage() {
 
   const { user } = useAuth();
   const tutorialSession = useTutorialSession();
+  const { data: settings } = useSettings();
   const { data: products = [], isLoading: loadingProducts } = useProducts();
   const { data: customers = [], isLoading: loadingCustomers } = useCustomers();
   const createSale = useCreateSale();
@@ -225,9 +227,7 @@ export function NewSalePage() {
   }, [cart, isCredit]);
 
   const discountNum = Math.max(0, Number(discount || 0));
-  const maxSellerDiscount = isCredit
-    ? subtotal * 0.1
-    : Math.max(subtotal * 0.1, discountDeduction.eligibleTotal);
+  const maxSellerDiscount = isCredit ? 0 : discountDeduction.eligibleTotal;
   const needsAdminDiscount = user?.role !== 'admin' && discountNum > maxSellerDiscount + 0.01;
   const total = Math.max(0, subtotal - discountNum);
   const downNum = isCredit ? Math.max(0, Number(downPayment || 0)) : total;
@@ -292,11 +292,19 @@ export function NewSalePage() {
       if (quoteSeed.valid_until < todayMatamorosIso()) return 'La cotización ya venció; genera una nueva';
     }
     if (discountNum > subtotal) return 'El descuento no puede superar el subtotal';
-    if (needsAdminDiscount) return 'Un vendedor puede descontar hasta 10%; solicita autorización de administrador';
+    if (needsAdminDiscount) {
+      return isCredit
+        ? 'Las ventas a crédito no admiten descuento de vendedor; solicita autorización de administrador'
+        : 'El descuento rebasa el margen permitido al contado; solicita autorización de administrador';
+    }
     if (isCredit) {
       if (!selectedCustomer?.credit_approved) return 'El cliente seleccionado no tiene crédito aprobado';
       if (downNum > total) return 'El enganche no puede ser mayor al total';
       if (numPayments < 1 || numPayments > 104) return 'El número de pagos debe estar entre 1 y 104';
+      const availableCredit = customerCreditSummary?.available_credit ?? selectedCustomer.credit_limit ?? 0;
+      if (financedBalance > availableCredit + 0.01) {
+        return `El saldo a financiar (${mxn(financedBalance)}) supera el crédito disponible (${mxn(availableCredit)})`;
+      }
     }
     return null;
   };
@@ -350,7 +358,7 @@ export function NewSalePage() {
       toastHelpers.success(
         tutorialSession
           ? 'Cotización de práctica guardada (se limpiará al salir de la guía)'
-          : 'Cotización guardada con vigencia de 15 días'
+          : `Cotización guardada con vigencia de ${settings?.quote_valid_days ?? 15} días`
       );
       if (tutorialSession) {
         window.dispatchEvent(new CustomEvent('nova:tour-advance'));
@@ -623,7 +631,10 @@ export function NewSalePage() {
                   <button
                     type="button"
                     data-tour="sale-credit"
-                    onClick={() => setSaleType('credito')}
+                    onClick={() => {
+                      setSaleType('credito');
+                      if (user?.role !== 'admin') setDiscount('');
+                    }}
                     className={cn(
                       'flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all',
                       saleType === 'credito'
@@ -688,6 +699,7 @@ export function NewSalePage() {
                     step="any"
                     value={discount}
                     onChange={(e) => setDiscount(e.target.value)}
+                    disabled={isCredit && user?.role !== 'admin'}
                     placeholder="0.00"
                     className={cn(
                       'w-full px-3 py-2 text-sm border rounded-lg bg-white dark:bg-neutral-900 tabular-nums focus:outline-none focus:ring-2',
@@ -701,7 +713,7 @@ export function NewSalePage() {
                       {needsAdminDiscount
                         ? `Excede el máximo permitido (${mxn(maxSellerDiscount)})`
                         : isCredit
-                          ? `Venta a crédito: no aplica descuento de contado (máx. ${mxn(maxSellerDiscount)})`
+                          ? 'Venta a crédito: no aplica descuento de vendedor'
                           : discountDeduction.eligibleTotal > 0
                             ? `Descuento contado (hasta 20% en ${discountDeduction.eligibleCount} prod.): ${mxn(discountDeduction.eligibleTotal)}`
                             : 'Sin margen para descuento de contado en los productos elegidos'}

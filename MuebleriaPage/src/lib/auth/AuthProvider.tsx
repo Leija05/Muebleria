@@ -1,8 +1,9 @@
 import type { ReactNode} from 'react';
 import { useState, useEffect, useCallback } from 'react';
 import type { User } from '../api';
-import { getToken, getUser, setToken, setUser, clearAuth } from '../api';
+import { api, getToken, getUser, setToken, setUser, clearAuth } from '../api';
 import { authApi } from '../api';
+import { clearTutorialSession, getTutorialSession } from '../tutorialSession';
 import { AuthContext, type AuthContextType } from './AuthContext';
 
 function initializeAuth(): { user: User | null; isLoading: boolean } {
@@ -48,6 +49,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = () => {
+    const activeSandbox = getTutorialSession(user?.id);
+    if (activeSandbox && getToken()) {
+      void api.post('/tutorial/session/cleanup', { session_id: activeSandbox.id }).catch(() => undefined);
+    }
+    clearTutorialSession(user?.id);
     clearAuth();
     setUserState(null);
   };

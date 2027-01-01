@@ -46,7 +46,7 @@ export function DeliveriesPage() {
   const [selectedDriverId, setSelectedDriverId] = useState<number | null>(null);
 
   const { data: deliveries = [], isLoading } = useDeliveries(date || undefined);
-  const { data: liveTracking, refetch: refetchTracking, isFetching: trackingFetching } = useDriverLocations(true);
+  const { data: liveTracking, refetch: refetchTracking, isFetching: trackingFetching } = useDriverLocations(activeTab === 'tracking');
   const updateStatus = useUpdateDeliveryStatus();
 
   const [deliverTarget, setDeliverTarget] = useState<DeliveryRecord | null>(null);
@@ -273,6 +273,7 @@ export function DeliveriesPage() {
                   type="button"
                   variant="ghost"
                   size="xs"
+                  disabled={updateStatus.isPending}
                   className="text-warning-dark dark:text-warning-light"
                   leftIcon={<Truck className="h-3.5 w-3.5" />}
                   onClick={() => void handleEnRuta(r)}
@@ -563,7 +564,7 @@ export function DeliveriesPage() {
                           <div>
                             <span className="text-neutral-500 block text-[10px] uppercase font-bold">Último reporte</span>
                             <span className="font-semibold text-neutral-900 dark:text-neutral-100">
-                              {driver.updated_at ? new Date(driver.updated_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'}
+                              {driver.updated_at ? new Date(driver.updated_at).toLocaleTimeString('es-MX', { timeZone: 'America/Matamoros', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'}
                             </span>
                           </div>
                         </div>
@@ -840,7 +841,7 @@ export function DeliveriesPage() {
             {evidenceStr('receiver_relationship') && <p><strong>Parentesco:</strong> {evidenceStr('receiver_relationship')}</p>}
             {evidenceStr('receiver_phone') && <p><strong>Teléfono receptor:</strong> {evidenceStr('receiver_phone')}</p>}
             <p><strong>Repartidor:</strong> {evidenceStr('delivered_by_name') || '—'}</p>
-            <p><strong>Fecha y hora:</strong> {evidenceStr('delivered_at') ? new Date(evidenceStr('delivered_at')).toLocaleString('es-MX') : '—'}</p>
+            <p><strong>Fecha y hora:</strong> {evidenceStr('delivered_at') ? new Date(evidenceStr('delivered_at')).toLocaleString('es-MX', { timeZone: 'America/Matamoros' }) : '—'}</p>
             <p><strong>Condición:</strong> {evidence.condition_ok === false ? 'Reportó novedad' : 'Buen estado'}</p>
           </section>
           <section className="space-y-1 rounded-lg border border-neutral-300 p-4">

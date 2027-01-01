@@ -16,7 +16,7 @@ import {
 import { PageHeader } from '@components/layout';
 import { useCashToday, useCloseCash, useCreateExpense } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
-import { day, downloadCsv, formatFolio, mxn } from '@lib/utils/format';
+import { day, downloadCsv, formatFolio, mxn, todayMatamorosIso } from '@lib/utils/format';
 import { PAYMENT_METHODS } from '@lib/utils/constants';
 import type { CashExpenseRow, CashIncomeRow } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
@@ -348,7 +348,7 @@ export function CashPage() {
         isOpen={showCloseModal}
         onClose={() => setShowCloseModal(false)}
         title="Corte de caja segura"
-        description={`Sellado de caja · ${day(cash?.day ?? new Date().toISOString())}`}
+        description={`Sellado de caja · ${day(cash?.day ?? todayMatamorosIso())}`}
         size="lg"
       >
         <div className="mb-5 rounded-2xl border border-primary-200/70 dark:border-primary-800/60 bg-gradient-to-r from-primary-50 via-white to-emerald-50/50 dark:from-primary-950/30 dark:via-neutral-900 dark:to-emerald-950/20 p-4">

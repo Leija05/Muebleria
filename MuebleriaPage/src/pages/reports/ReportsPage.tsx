@@ -1,7 +1,7 @@
 import { PageHeader } from '@components/layout';
 import { Card, CardContent, CardHeader, KpiCard, Table, Button, Badge, EmptyState, type Column } from '@components/ui';
 import { useReports } from '@hooks/useApi';
-import { day, downloadCsv, mxn } from '@lib/utils/format';
+import { day, downloadCsv, mxn, todayMatamorosIso } from '@lib/utils/format';
 import {
   TrendingUp,
   DollarSign,
@@ -27,7 +27,7 @@ export function ReportsPage() {
   const handleExportProducts = () => {
     if (!data?.top_products?.length) return;
     downloadCsv(
-      `reporte-productos-${new Date().toISOString().slice(0, 10)}.csv`,
+      `reporte-productos-${todayMatamorosIso()}.csv`,
       ['SKU', 'Producto', 'Unidades vendidas', 'Ingresos'],
       data.top_products.map((p) => [p.sku, p.name, p.qty, p.revenue]),
       {
