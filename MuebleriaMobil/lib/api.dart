@@ -27,6 +27,7 @@ class Session {
   static String name = '';
   static int? userId;
   static bool tutorialPending = false;
+  static String? deviceCode;
   static String? tutorialSessionId;
   static int? tutorialCustomerId;
   static String? tutorialCustomerName;
@@ -73,6 +74,7 @@ class Session {
       tutorialPending = p.getBool('tutorial_pending') ?? false;
     }
     tokenNotifier.value = token;
+    deviceCode = p.getString('nova:device_code');
     final themeIndex = p.getInt('theme_mode') ?? ThemeMode.light.index;
     themeNotifier.value = ThemeMode.values[themeIndex.clamp(0, 2)];
   }
@@ -142,7 +144,13 @@ class Session {
 
   static Future<void> clear() async {
     final p = await SharedPreferences.getInstance();
-    await p.clear();
+    await p.remove('token');
+    await p.remove('role');
+    await p.remove('name');
+    await p.remove('user_id');
+    await p.remove('tutorial_pending');
+    await p.remove('keep_session');
+    keepSession = false;
     token = null;
     role = '';
     name = '';
@@ -182,6 +190,9 @@ class Api {
 
   static Map<String, String> get _headers => {
         'Content-Type': 'application/json',
+        'X-License-Slot': 'mobile',
+        if (Session.deviceCode != null && Session.deviceCode!.isNotEmpty)
+          'X-Device-Code': Session.deviceCode!,
         if (Session.isLoggedIn) 'Authorization': 'Bearer ${Session.token}',
       };
 

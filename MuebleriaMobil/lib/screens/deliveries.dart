@@ -27,6 +27,7 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
   String _status = 'abiertas';
   Future<List<Delivery>>? _future;
   Timer? _refreshTimer;
+  Timer? _heartbeatTimer;
   StreamSubscription<RoutePoint>? _trackingSub;
   bool _trackingActive = false;
   bool _returningToBranch = false;
@@ -45,8 +46,12 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
 
   @override
   void dispose() {
+    _heartbeatTimer?.cancel();
     _trackingSub?.cancel();
     _refreshTimer?.cancel();
+    if (_trackingActive && Session.isLoggedIn) {
+      unawaited(GeoService.stopDriverLocation(reason: 'Sesión finalizada'));
+    }
     super.dispose();
   }
 
@@ -74,12 +79,26 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
     }
   }
 
-  Future<void> _beginLiveTracking({
+  Future<bool> _beginLiveTracking({
     int? deliveryId,
     bool returningToBranch = false,
     RoutePoint? initialPoint,
   }) async {
+    _heartbeatTimer?.cancel();
     await _trackingSub?.cancel();
+    final hasPermission = await GeoService.ensurePermission();
+    if (!hasPermission) {
+      if (mounted) {
+        setState(() {
+          _trackingActive = false;
+          _returningToBranch = false;
+          _trackingDeliveryId = null;
+        });
+        toast(context, 'Activa el permiso de ubicación para transmitir GPS en vivo', error: true);
+      }
+      return false;
+    }
+    if (!mounted) return false;
     setState(() {
       _trackingActive = true;
       _returningToBranch = returningToBranch;
@@ -88,6 +107,7 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
     });
 
     final seed = initialPoint ?? await GeoService.currentPosition();
+    if (!mounted || !_trackingActive) return false;
     if (seed != null) {
       _lastLocationSent = DateTime.now();
       await _pushDriverPoint(
@@ -97,23 +117,55 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
       );
     }
 
-    if (!mounted || !_trackingActive) return;
-    _trackingSub = GeoService.positionStream().listen((point) {
+    if (!mounted || !_trackingActive) return false;
+    _trackingSub = GeoService.positionStream().listen(
+      (point) {
+        final now = DateTime.now();
+        if (_lastLocationSent != null &&
+            now.difference(_lastLocationSent!).inSeconds < 5) {
+          return;
+        }
+        _lastLocationSent = now;
+        _pushDriverPoint(
+          point,
+          deliveryId: _trackingDeliveryId,
+          returningToBranch: _returningToBranch,
+        );
+      },
+      onError: (_) {
+        if (mounted) {
+          setState(() => _trackingActive = false);
+          toast(context, 'Se perdió la señal GPS en vivo', error: true);
+        }
+      },
+      onDone: () {
+        if (mounted && _trackingActive) {
+          setState(() => _trackingActive = false);
+        }
+      },
+    );
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 15), (_) async {
+      if (!mounted || !_trackingActive || !Session.isLoggedIn) return;
       final now = DateTime.now();
       if (_lastLocationSent != null &&
-          now.difference(_lastLocationSent!).inSeconds < 5) {
+          now.difference(_lastLocationSent!).inSeconds < 14) {
         return;
       }
-      _lastLocationSent = now;
-      _pushDriverPoint(
-        point,
+      final pt = await GeoService.currentPosition();
+      if (!mounted || !_trackingActive || pt == null) return;
+      _lastLocationSent = DateTime.now();
+      await _pushDriverPoint(
+        pt,
         deliveryId: _trackingDeliveryId,
         returningToBranch: _returningToBranch,
       );
     });
+    return true;
   }
 
   Future<void> _stopLiveTracking({bool notifyServer = true}) async {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
     await _trackingSub?.cancel();
     _trackingSub = null;
     if (notifyServer) {
@@ -190,7 +242,7 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
       lastDate: DateTime(2035),
       helpText: 'Selecciona la fecha de entrega',
     );
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() {
         _date =
             '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
@@ -417,13 +469,16 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
         final confirmed = await _openChecklistSheet(d);
         if (!confirmed || !mounted) return;
       }
-    } catch (_) {
-      // Si el checklist falla por red, intenta iniciar ruta igualmente para diagnosticar.
+    } catch (e) {
+      if (!d.checklistOk) {
+        if (mounted) toast(context, e, error: true);
+        return;
+      }
     }
     final gps = await GeoService.currentPosition();
     if (!await _changeStatus(d, 'en_ruta', gps: gps)) return;
-    await _beginLiveTracking(deliveryId: d.id, returningToBranch: false, initialPoint: gps);
-    if (gps == null && mounted) {
+    final started = await _beginLiveTracking(deliveryId: d.id, returningToBranch: false, initialPoint: gps);
+    if (!started && mounted) {
       toast(context, 'Ruta iniciada. Activa el permiso GPS para transmitir tu ubicación en el mapa.');
     }
     await _openDirections(d);

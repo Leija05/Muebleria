@@ -210,6 +210,8 @@ class Delivery {
   final double saleBalance;
   final bool collectOnDelivery;
   final double amountToCollect;
+  final bool ready;
+  final bool checklistOk;
 
   Delivery.fromJson(Map<String, dynamic> j)
       : id = _int(j['id']),
@@ -239,7 +241,9 @@ class Delivery {
         salePaid = _num(j['sale_paid']).toDouble(),
         saleBalance = _num(j['sale_balance']).toDouble(),
         collectOnDelivery = j['collect_on_delivery'] == true,
-        amountToCollect = _num(j['amount_to_collect']).toDouble();
+        amountToCollect = _num(j['amount_to_collect']).toDouble(),
+        ready = j['ready'] == true,
+        checklistOk = j['checklist_ok'] == true;
 
   String get statusLabel {
     switch (status) {

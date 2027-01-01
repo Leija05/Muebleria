@@ -43,9 +43,9 @@ class _LoginState extends State<Login> {
         persistSession: _keepSession,
       );
     } on ApiException catch (e) {
-      setState(() => _error = e.message);
+      if (mounted) setState(() => _error = e.message);
     } catch (e) {
-      setState(() => _error = cleanError(e));
+      if (mounted) setState(() => _error = cleanError(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }

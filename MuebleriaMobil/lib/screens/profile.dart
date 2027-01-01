@@ -487,9 +487,15 @@ class _AIKeysManagerSheetState extends State<_AIKeysManagerSheet> {
                 ],
                 onChanged: (v) async {
                   if (v == null) return;
+                  final prev = _preferred;
                   setState(() => _preferred = v);
-                  await Api.put('/settings', {'ai_provider': v});
-                  if (context.mounted) toast(context, 'Prioridad actualizada');
+                  try {
+                    await Api.put('/settings', {'ai_provider': v});
+                    if (context.mounted) toast(context, 'Prioridad actualizada');
+                  } catch (e) {
+                    if (mounted) setState(() => _preferred = prev);
+                    if (context.mounted) toast(context, e, error: true);
+                  }
                 },
               ),
               const SizedBox(height: 14),

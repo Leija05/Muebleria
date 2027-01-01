@@ -1,6 +1,8 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
@@ -39,14 +41,23 @@ class GeoService {
   }
 
   static Future<bool> ensurePermission() async {
-    if (!await Geolocator.isLocationServiceEnabled()) {
-      await Geolocator.openLocationSettings();
+    try {
+      if (!kIsWeb && !await Geolocator.isLocationServiceEnabled()) {
+        await Geolocator.openLocationSettings();
+        return false;
+      }
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.deniedForever && !kIsWeb) {
+        await Geolocator.openAppSettings();
+      }
+      return perm == LocationPermission.always ||
+          perm == LocationPermission.whileInUse;
+    } catch (_) {
       return false;
     }
-    var status = await Permission.location.status;
-    if (status.isDenied) status = await Permission.location.request();
-    if (status.isPermanentlyDenied) await openAppSettings();
-    return status.isGranted;
   }
 
   static Future<RoutePoint?> currentPosition() async {
@@ -72,10 +83,21 @@ class GeoService {
 
   static Stream<RoutePoint> positionStream() async* {
     if (!await ensurePermission()) return;
-    final settings = const LocationSettings(
-      accuracy: LocationAccuracy.high,
-      distanceFilter: 10,
-    );
+    final LocationSettings settings = (!kIsWeb && Platform.isAndroid)
+        ? AndroidSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 10,
+            intervalDuration: const Duration(seconds: 6),
+            foregroundNotificationConfig: const ForegroundNotificationConfig(
+              notificationTitle: 'Nova Furniture · Ruta activa',
+              notificationText: 'Compartiendo ubicación GPS de entrega en vivo',
+              enableWakeLock: true,
+            ),
+          )
+        : const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 10,
+          );
     await for (final position in Geolocator.getPositionStream(
       locationSettings: settings,
     )) {

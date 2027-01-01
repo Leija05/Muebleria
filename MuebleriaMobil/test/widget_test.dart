@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:muebleria_mobil/api.dart';
 import 'package:muebleria_mobil/geo.dart';
@@ -84,18 +85,22 @@ void main() {
       'days_remaining': 5,
       'expires_at': '2027-01-05',
       'device_code': 'NF-AAAA-BBBB-CCCC-DDDD',
-      'contact': {'email': 'leijahector5@gmai.com', 'phone': '8674718298', 'whatsapp': '528674718298'},
+      'contact': {'email': 'leijahector5@gmail.com', 'phone': '8674718298', 'whatsapp': '528674718298'},
       'plans': [
-        {'id': 'anio', 'name': 'Primer año', 'months': 12, 'price': 53064, 'includes': 'Implementación y 12 rentas', 'detail': ''},
+        {'id': 'anio', 'name': 'Primer año', 'months': 12, 'price': 53064, 'renewal_price': 45564, 'includes': 'Implementación y 12 rentas', 'detail': ''},
       ],
     });
     expect(state.needsActivation, isFalse);
     expect(state.showWarning, isTrue);
     expect(state.deviceCode, 'NF-AAAA-BBBB-CCCC-DDDD');
-    expect(state.email, 'leijahector5@gmai.com');
+    expect(state.email, 'leijahector5@gmail.com');
     expect(state.phone, '8674718298');
     expect(state.plans.single.price, 53064);
+    expect(state.plans.single.renewalPrice, 45564);
     expect(state.requestMessage('Primer año'), contains('NF-AAAA-BBBB-CCCC-DDDD'));
+
+    final cachedRoundtrip = LicenseState.fromJson(state.toCache());
+    expect(cachedRoundtrip.plans.single.renewalPrice, 45564);
 
     final expired = LicenseState.fromJson({
       'activated': false,
@@ -104,5 +109,20 @@ void main() {
       'warning': false,
     });
     expect(expired.needsActivation, isTrue);
+  });
+
+  test('Session.clear preserva device_code y licencia cacheada', () async {
+    SharedPreferences.setMockInitialValues({
+      'token': 'jwt-123',
+      'role': 'vendedor',
+      'keep_session': true,
+      'nova:device_code': 'NF-1234-5678-90AB-CDEF',
+      'nova:license:mobile': '{"activated":true}',
+    });
+    await Session.clear();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('token'), isNull);
+    expect(prefs.getString('nova:device_code'), 'NF-1234-5678-90AB-CDEF');
+    expect(prefs.getString('nova:license:mobile'), '{"activated":true}');
   });
 }

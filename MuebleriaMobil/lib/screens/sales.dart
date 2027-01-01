@@ -58,7 +58,7 @@ class _SalesPageState extends State<SalesPage> {
       useSafeArea: true,
       builder: (_) => SaleDetailSheet(saleId: sale.id, onChanged: _reload),
     );
-    _reload();
+    if (mounted) _reload();
   }
 
   Future<void> _newSale() async {
@@ -68,7 +68,7 @@ class _SalesPageState extends State<SalesPage> {
       useSafeArea: true,
       builder: (_) => NewSaleSheet(onCreated: _reload),
     );
-    _reload();
+    if (mounted) _reload();
   }
 
   @override

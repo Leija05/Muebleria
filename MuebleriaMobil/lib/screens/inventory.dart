@@ -72,7 +72,7 @@ class _InventoryPageState extends State<InventoryPage>
       useSafeArea: true,
       builder: (_) => ProductDetailSheet(product: p, onChanged: _reload),
     );
-    _reload();
+    if (mounted) _reload();
   }
 
   Future<void> _newPurchase() async {
