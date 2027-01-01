@@ -38,18 +38,26 @@ class _InventoryPageState extends State<InventoryPage>
     super.dispose();
   }
 
-  void _reload() {
+  Future<void> _reload() async {
     final q = _search.text.trim();
+    final prodFuture = Api.getList('/products', q.isEmpty ? null : {'q': q})
+        .then((rows) => rows.map(Product.fromJson).toList());
+    final movFuture = Session.can(['bodega'])
+        ? Api.getList('/movements').then((rows) => rows.map(Movement.fromJson).toList())
+        : null;
+    final purFuture = Session.can(['bodega'])
+        ? Api.getList('/purchases').then((rows) => rows.map(Purchase.fromJson).toList())
+        : null;
     setState(() {
-      _productsFuture = Api.getList('/products', q.isEmpty ? null : {'q': q})
-          .then((rows) => rows.map(Product.fromJson).toList());
-      if (Session.can(['bodega'])) {
-        _movementsFuture = Api.getList('/movements')
-            .then((rows) => rows.map(Movement.fromJson).toList());
-        _purchasesFuture = Api.getList('/purchases')
-            .then((rows) => rows.map(Purchase.fromJson).toList());
-      }
+      _productsFuture = prodFuture;
+      if (movFuture != null) _movementsFuture = movFuture;
+      if (purFuture != null) _purchasesFuture = purFuture;
     });
+    await Future.wait([
+      prodFuture.catchError((_) => <Product>[]),
+      if (movFuture != null) movFuture.catchError((_) => <Movement>[]),
+      if (purFuture != null) purFuture.catchError((_) => <Purchase>[]),
+    ]);
   }
 
   List<Product> _filterProducts(List<Product> rows) {
@@ -135,7 +143,7 @@ class _InventoryPageState extends State<InventoryPage>
   }
 
   Widget _productsTab() => RefreshIndicator(
-        onRefresh: () async => _reload(),
+        onRefresh: _reload,
         child: FutureBuilder<List<Product>>(
           future: _productsFuture,
           builder: (context, snap) {
@@ -336,7 +344,7 @@ class _InventoryPageState extends State<InventoryPage>
       );
 
   Widget _movementsTab() => RefreshIndicator(
-        onRefresh: () async => _reload(),
+        onRefresh: _reload,
         child: FutureBuilder<List<Movement>>(
           future: _movementsFuture,
           builder: (context, snap) {
@@ -360,62 +368,65 @@ class _InventoryPageState extends State<InventoryPage>
               children: [
                 const SectionHeader(title: 'Movimientos de stock'),
                 const SizedBox(height: 10),
-                ...rows.map((m) => AppCard(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      child: Row(
-                        children: [
-                          CircleAvatar(
-                            backgroundColor: (m.qty >= 0
-                                    ? AppColors.success
-                                    : AppColors.error)
-                                .withValues(alpha: .14),
-                            child: Icon(
-                              m.qty >= 0
-                                  ? Icons.arrow_upward
-                                  : Icons.arrow_downward,
-                              color: m.qty >= 0 ? AppColors.success : AppColors.error,
-                              size: 18,
+                ...rows.map((m) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: AppCard(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              backgroundColor: (m.qty >= 0
+                                      ? AppColors.success
+                                      : AppColors.error)
+                                  .withValues(alpha: .14),
+                              child: Icon(
+                                m.qty >= 0
+                                    ? Icons.arrow_upward
+                                    : Icons.arrow_downward,
+                                color: m.qty >= 0 ? AppColors.success : AppColors.error,
+                                size: 18,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(m.product.isEmpty ? 'Producto #${m.productId}' : m.product,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w700, fontSize: 13)),
-                                Text(
-                                  '${m.reason} · ${m.userName}',
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant),
-                                ),
-                                Text(
-                                  formatDateTime(m.createdAt),
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant),
-                                ),
-                              ],
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(m.product.isEmpty ? 'Producto #${m.productId}' : m.product,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700, fontSize: 13)),
+                                  Text(
+                                    '${m.reason} · ${m.userName}',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant),
+                                  ),
+                                  Text(
+                                    formatDateTime(m.createdAt),
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          Text(
-                            '${m.qty >= 0 ? '+' : ''}${m.qty}',
-                            style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                color: m.qty >= 0
-                                    ? AppColors.success
-                                    : AppColors.error),
-                          ),
-                        ],
+                            Text(
+                              '${m.qty >= 0 ? '+' : ''}${m.qty}',
+                              style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: m.qty >= 0
+                                      ? AppColors.success
+                                      : AppColors.error),
+                            ),
+                          ],
+                        ),
                       ),
                     )),
               ],
@@ -457,7 +468,7 @@ class _InventoryPageState extends State<InventoryPage>
           ),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () async => _reload(),
+              onRefresh: _reload,
               child: FutureBuilder<List<Purchase>>(
           future: _purchasesFuture,
           builder: (context, snap) {
@@ -481,92 +492,95 @@ class _InventoryPageState extends State<InventoryPage>
               children: [
                 const SectionHeader(title: 'Órdenes de compra'),
                 const SizedBox(height: 10),
-                ...rows.map((c) => AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text('Compra #${c.id}',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w800, fontSize: 15)),
-                              ),
-                              StatusChip(
-                                label: switch (c.status) {
-                                  'recibida' => 'Recibida',
-                                  'pedida' => 'Pedida',
-                                  'parcial' => 'Parcial',
-                                  'cancelada' => 'Cancelada',
-                                  _ => c.status,
-                                },
-                                color: c.status == 'recibida'
-                                    ? AppColors.success
-                                    : c.status == 'cancelada'
-                                        ? AppColors.error
-                                        : AppColors.warning,
-                                compact: true,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text('Proveedor: ${c.supplier.isEmpty ? '—' : c.supplier}',
-                              style: const TextStyle(fontSize: 13)),
-                          if (c.detail.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text(c.detail,
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant)),
-                          ],
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text('Total ${money(c.total)}',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w700)),
-                              Text('Pagado ${money(c.paid)}',
+                ...rows.map((c) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: AppCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text('Compra #${c.id}',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w800, fontSize: 15)),
+                                ),
+                                StatusChip(
+                                  label: switch (c.status) {
+                                    'recibida' => 'Recibida',
+                                    'pedida' => 'Pedida',
+                                    'parcial' => 'Parcial',
+                                    'cancelada' => 'Cancelada',
+                                    _ => c.status,
+                                  },
+                                  color: c.status == 'recibida'
+                                      ? AppColors.success
+                                      : c.status == 'cancelada'
+                                          ? AppColors.error
+                                          : AppColors.warning,
+                                  compact: true,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text('Proveedor: ${c.supplier.isEmpty ? '—' : c.supplier}',
+                                style: const TextStyle(fontSize: 13)),
+                            if (c.detail.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(c.detail,
                                   style: TextStyle(
                                       fontSize: 12,
                                       color: Theme.of(context)
                                           .colorScheme
                                           .onSurfaceVariant)),
                             ],
-                          ),
-                          if (c.status == 'pedida') ...[
-                            const SizedBox(height: 10),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: FilledButton.tonalIcon(
-                                onPressed: () async {
-                                  final ok = await confirmDialog(
-                                    context,
-                                    title: 'Recibir compra #${c.id}',
-                                    message: 'El stock de los productos aumentará.',
-                                    confirmLabel: 'Recibir',
-                                  );
-                                   if (!ok || !mounted || !context.mounted) return;
-                                   try {
-                                     await Api.post('/purchases/${c.id}/receive');
-                                     if (mounted && context.mounted) {
-                                       toast(context, 'Compra recibida');
-                                       _reload();
-                                     }
-                                   } catch (e) {
-                                     if (mounted && context.mounted) {
-                                       toast(context, e, error: true);
-                                     }
-                                   }
-                                },
-                                icon: const Icon(Icons.inventory_outlined, size: 18),
-                                label: const Text('Recibir'),
-                              ),
+                            const SizedBox(height: 8),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text('Total ${money(c.total)}',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700)),
+                                Text('Pagado ${money(c.paid)}',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant)),
+                              ],
                             ),
+                            if (c.status == 'pedida') ...[
+                              const SizedBox(height: 10),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: FilledButton.tonalIcon(
+                                  onPressed: () async {
+                                    final ok = await confirmDialog(
+                                      context,
+                                      title: 'Recibir compra #${c.id}',
+                                      message: 'El stock de los productos aumentará.',
+                                      confirmLabel: 'Recibir',
+                                    );
+                                     if (!ok || !mounted || !context.mounted) return;
+                                     try {
+                                       await Api.post('/purchases/${c.id}/receive');
+                                       if (mounted && context.mounted) {
+                                         toast(context, 'Compra recibida');
+                                         _reload();
+                                       }
+                                     } catch (e) {
+                                       if (mounted && context.mounted) {
+                                         toast(context, e, error: true);
+                                       }
+                                     }
+                                  },
+                                  icon: const Icon(Icons.inventory_outlined, size: 18),
+                                  label: const Text('Recibir'),
+                                ),
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     )),
               ],

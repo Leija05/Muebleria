@@ -296,8 +296,26 @@ class _ProfilePageState extends State<ProfilePage> {
         FutureBuilder<LicenseState>(
           future: _licenseFuture,
           builder: (context, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return AppCard(
+                child: Row(
+                  children: [
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      'Verificando licencia...',
+                      style: TextStyle(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              );
+            }
             final status = snap.data;
-            if (status == null) {
+            if (status == null || snap.hasError) {
               return const AppCard(
                 child: Text('No se pudo consultar el estado de la licencia.'),
               );

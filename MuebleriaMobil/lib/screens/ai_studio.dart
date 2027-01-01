@@ -742,15 +742,20 @@ class _AIStudioPageState extends State<AIStudioPage>
                   child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 20),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Asistente de negocio',
+                      const Text('Asistente de negocio',
                           style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
-                      SizedBox(height: 2),
-                      Text('Consultas y cambios con confirmación previa',
-                          style: TextStyle(fontSize: 11.5, color: AppColors.brandDark)),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Consultas y cambios con confirmación previa',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -817,7 +822,7 @@ class _AIStudioPageState extends State<AIStudioPage>
                                           fontSize: 13,
                                           height: 1.45,
                                           color: m.role == 'user'
-                                              ? Colors.white
+                                              ? Theme.of(context).colorScheme.onPrimary
                                               : Theme.of(context).colorScheme.onSurface,
                                         ),
                                       ),

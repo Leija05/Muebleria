@@ -322,7 +322,10 @@ void toast(BuildContext context, Object message, {bool error = false}) {
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
-        content: Text(cleanError(message)),
+        content: Text(
+          cleanError(message),
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+        ),
         backgroundColor: error ? AppToastColors.error : AppToastColors.success,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

@@ -30,12 +30,14 @@ class _SalesPageState extends State<SalesPage> {
     super.dispose();
   }
 
-  void _reload() {
+  Future<void> _reload() async {
     final q = _search.text.trim();
+    final future = Api.getList('/sales', q.isEmpty ? null : {'q': q})
+        .then((rows) => rows.map(SaleSummary.fromJson).toList());
     setState(() {
-      _future = Api.getList('/sales', q.isEmpty ? null : {'q': q})
-          .then((rows) => rows.map(SaleSummary.fromJson).toList());
+      _future = future;
     });
+    await future.catchError((_) => <SaleSummary>[]);
   }
 
   List<SaleSummary> _applyFilter(List<SaleSummary> rows) {
@@ -83,7 +85,7 @@ class _SalesPageState extends State<SalesPage> {
             )
           : null,
       body: RefreshIndicator(
-        onRefresh: () async => _reload(),
+        onRefresh: _reload,
         child: FutureBuilder<List<SaleSummary>>(
           future: _future,
           builder: (context, snap) {
@@ -108,6 +110,7 @@ class _SalesPageState extends State<SalesPage> {
                 TextField(
                   controller: _search,
                   textInputAction: TextInputAction.search,
+                  onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _reload(),
                   decoration: fieldDecoration(
                     'Buscar por cliente, teléfono o folio',
@@ -217,30 +220,37 @@ class _SaleCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
+          runSpacing: 6,
           children: [
-            Expanded(
-              child: Text(
-                'Venta #${sale.id}',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: scheme.onSurface,
-                ),
+            Text(
+              'Venta #${sale.id}',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: scheme.onSurface,
               ),
             ),
-            StatusChip(
-              label: sale.statusLabel,
-              color: sale.statusColor,
-              icon: sale.statusIcon,
-              compact: true,
-            ),
-            const SizedBox(width: 6),
-            StatusChip(
-              label: sale.deliveryLabel,
-              color: sale.deliveryColor,
-              icon: Icons.local_shipping_outlined,
-              compact: true,
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                StatusChip(
+                  label: sale.statusLabel,
+                  color: sale.statusColor,
+                  icon: sale.statusIcon,
+                  compact: true,
+                ),
+                StatusChip(
+                  label: sale.deliveryLabel,
+                  color: sale.deliveryColor,
+                  icon: Icons.local_shipping_outlined,
+                  compact: true,
+                ),
+              ],
             ),
           ],
         ),
@@ -734,25 +744,28 @@ class _SaleDetailSheetState extends State<SaleDetailSheet> {
                 ...installments.map((i) {
                   final paid = (i['paid'] as num? ?? 0).toDouble();
                   final amount = (i['amount'] as num? ?? 0).toDouble();
-                  return AppCard(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Abono #${i['number']} · ${formatDay('${i['due_date']}')}',
-                            style: const TextStyle(fontWeight: FontWeight.w600),
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: AppCard(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Abono #${i['number']} · ${formatDay('${i['due_date']}')}',
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
                           ),
-                        ),
-                        StatusChip(
-                          label: paid >= amount ? 'Pagado' : 'Pendiente',
-                          color: paid >= amount ? AppColors.success : AppColors.warning,
-                          compact: true,
-                        ),
-                        const SizedBox(width: 10),
-                        Text(money(amount),
-                            style: const TextStyle(fontWeight: FontWeight.w700)),
-                      ],
+                          StatusChip(
+                            label: paid >= amount ? 'Pagado' : 'Pendiente',
+                            color: paid >= amount ? AppColors.success : AppColors.warning,
+                            compact: true,
+                          ),
+                          const SizedBox(width: 10),
+                          Text(money(amount),
+                              style: const TextStyle(fontWeight: FontWeight.w700)),
+                        ],
+                      ),
                     ),
                   );
                 }),
@@ -763,46 +776,49 @@ class _SaleDetailSheetState extends State<SaleDetailSheet> {
                 const SizedBox(height: 8),
                 ...payments.map((p) {
                   final voided = p['voided'] == true;
-                  return AppCard(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                money(p['amount']),
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  decoration: voided
-                                      ? TextDecoration.lineThrough
-                                      : null,
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: AppCard(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  money(p['amount']),
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    decoration: voided
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                  ),
                                 ),
-                              ),
-                              Text(
-                                '${p['method']} · ${formatDay('${p['day']}')} · ${p['user_name'] ?? ''}',
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant),
-                              ),
-                            ],
+                                Text(
+                                  '${p['method']} · ${formatDay('${p['day']}')} · ${p['user_name'] ?? ''}',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        if (voided)
-                          const StatusChip(
-                              label: 'Anulado',
-                              color: AppColors.outline,
-                              compact: true)
-                        else if (Session.role == 'admin')
-                          IconButton(
-                            tooltip: 'Anular pago',
-                            icon: const Icon(Icons.undo_outlined, size: 18),
-                            onPressed: () => _voidPayment((p['id'] as num).toInt()),
-                          ),
-                      ],
+                          if (voided)
+                            const StatusChip(
+                                label: 'Anulado',
+                                color: AppColors.outline,
+                                compact: true)
+                          else if (Session.role == 'admin')
+                            IconButton(
+                              tooltip: 'Anular pago',
+                              icon: const Icon(Icons.undo_outlined, size: 18),
+                              onPressed: () => _voidPayment((p['id'] as num).toInt()),
+                            ),
+                        ],
+                      ),
                     ),
                   );
                 }),

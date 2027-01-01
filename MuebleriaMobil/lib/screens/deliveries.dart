@@ -1212,8 +1212,14 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                         child: OutlinedButton.icon(
                           onPressed: () async {
                             final firstRoute = _filter(rows).where((d) => d.status == 'en_ruta').firstOrNull;
-                            await _beginLiveTracking(deliveryId: firstRoute?.id, returningToBranch: false);
-                            if (context.mounted) toast(context, 'Rastreo GPS en vivo activado');
+                            final started = await _beginLiveTracking(deliveryId: firstRoute?.id, returningToBranch: false);
+                            if (context.mounted) {
+                              if (started) {
+                                toast(context, 'Rastreo GPS en vivo activado');
+                              } else {
+                                toast(context, 'Activa el permiso de ubicación para compartir GPS', error: true);
+                              }
+                            }
                           },
                           icon: const Icon(Icons.gps_fixed_rounded, size: 17),
                           label: const Text('Compartir GPS en vivo'),

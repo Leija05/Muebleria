@@ -153,14 +153,25 @@ class _SignaturePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final rrect = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(12));
     canvas.save();
-    canvas.clipRect(Offset.zero & size);
-    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
+    canvas.clipRRect(rrect);
+    canvas.drawRRect(rrect, Paint()..color = Colors.white);
     final border = Paint()
       ..color = scheme.outlineVariant
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    canvas.drawRect(Offset.zero & size, border);
+      ..strokeWidth = 1.2;
+    canvas.drawRRect(rrect, border);
+    if (strokes.isEmpty) {
+      final tp = TextPainter(
+        text: const TextSpan(
+          text: 'Firme dentro del recuadro',
+          style: TextStyle(color: Color(0xFF9E9289), fontSize: 12.5, fontWeight: FontWeight.w500),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: size.width - 24);
+      tp.paint(canvas, Offset((size.width - tp.width) / 2, (size.height - tp.height) / 2));
+    }
     final ink = Paint()
       ..color = const Color(0xFF211A16)
       ..strokeWidth = 2.4

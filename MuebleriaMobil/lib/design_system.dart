@@ -66,8 +66,8 @@ class AppColors {
 
   static ColorScheme get darkScheme => ColorScheme(
         brightness: Brightness.dark,
-        primary: brandLight,
-        onPrimary: const Color(0xFF3A1A0C),
+        primary: const Color(0xFFC85D32),
+        onPrimary: Colors.white,
         primaryContainer: const Color(0xFF5C2E19),
         onPrimaryContainer: const Color(0xFFFFE3D4),
         secondary: const Color(0xFFCBB6A8),
@@ -95,7 +95,7 @@ class AppColors {
         shadow: Colors.black,
         scrim: Colors.black,
         inverseSurface: const Color(0xFFF3EBE4),
-        onInverseSurface: ink,
+        onInverseSurface: const Color(0xFF231D18),
         inversePrimary: brand,
       );
 }
@@ -189,13 +189,15 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+          minimumSize: const Size(0, 46),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 46),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
@@ -223,7 +225,12 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        contentTextStyle: const TextStyle(
+          color: Colors.white,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w600,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       dialogTheme: DialogThemeData(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -362,28 +369,33 @@ class StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final fg = dark ? (Color.lerp(color, Colors.white, 0.36) ?? color) : color;
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: compact ? 8 : 10,
-        vertical: compact ? 3 : 5,
+        vertical: compact ? 4 : 5,
       ),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: .13),
-        borderRadius: BorderRadius.circular(8),
+        color: color.withValues(alpha: dark ? .22 : .13),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: compact ? 12 : 14, color: color),
+            Icon(icon, size: compact ? 12 : 14, color: fg),
             const SizedBox(width: 4),
           ],
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: compact ? 11 : 12,
-              fontWeight: FontWeight.w700,
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: fg,
+                fontSize: compact ? 11 : 12,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
@@ -634,6 +646,9 @@ class AsyncData<T> extends StatelessWidget {
   Widget build(BuildContext context) => FutureBuilder<T>(
         future: future,
         builder: (context, snap) {
+          if (snap.hasError) {
+            return ErrorState(error: snap.error!, onRetry: onRetry ?? () {});
+          }
           if (snap.connectionState != ConnectionState.done || !snap.hasData) {
             return LoadingView(message: loadingMessage);
           }
