@@ -1,9 +1,6 @@
 export const contactEmail = 'leijahector5@gmail.com';
 export const contactPhone = '8674718298';
 export const contactWhatsApp = '528674718298';
-export const licenseUses = 2;
-export const licenseWarningDays = 7;
-export const proposalDate = '29 de diciembre de 2026';
 
 export const brand = {
   name: 'Mobiko',

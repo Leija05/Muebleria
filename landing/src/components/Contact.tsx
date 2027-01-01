@@ -37,10 +37,22 @@ export function Contact({ computers, onChangeComputers, selectedPlanId, onChange
       .join('\n');
   }
 
+  function formatDeviceInput(raw: string) {
+    const pure = raw.toUpperCase().trim().replace(/^NF[-\s]*/, '').replace(/[^0-9A-F]/g, '').slice(0, 16);
+    if (!pure) return '';
+    const groups = pure.match(/.{1,4}/g) ?? [];
+    return `NF-${groups.join('-')}`;
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!name.trim() || !contact.trim()) {
       setError('Completa tu nombre y un medio de contacto.');
+      return;
+    }
+    const codeDigits = deviceCode.replace(/[^0-9A-Fa-f]/g, '');
+    if (deviceCode.trim() && codeDigits.length !== 16) {
+      setError('Si ingresas el código de computadora, verifica que tenga los 16 caracteres (NF-XXXX-XXXX-XXXX-XXXX).');
       return;
     }
     setError('');
@@ -54,6 +66,11 @@ export function Contact({ computers, onChangeComputers, selectedPlanId, onChange
     if (!name.trim() || !contact.trim()) {
       setError('Completa tu nombre y un medio de contacto antes de abrir WhatsApp.');
       setReady(false);
+      return;
+    }
+    const codeDigits = deviceCode.replace(/[^0-9A-Fa-f]/g, '');
+    if (deviceCode.trim() && codeDigits.length !== 16) {
+      setError('Si ingresas el código de computadora, verifica que tenga los 16 caracteres (NF-XXXX-XXXX-XXXX-XXXX).');
       return;
     }
     setError('');
@@ -77,11 +94,11 @@ export function Contact({ computers, onChangeComputers, selectedPlanId, onChange
               Solicita tu licencia o agenda una demostración con datos de ejemplo y conoce el sistema en acción.
               Al abrir el sistema por primera vez verás el código único de tu computadora; envíalo junto con el plan elegido y el total de equipos.
             </p>
-            <div className="contact-direct" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 20 }}>
-              <a href={`mailto:${contactEmail}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <div className="contact-direct">
+              <a href={`mailto:${contactEmail}`}>
                 <Mail size={15} /> {contactEmail}
               </a>
-              <a href={`tel:${contactPhone}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <a href={`tel:${contactPhone}`}>
                 <Phone size={15} /> {contactPhone}
               </a>
             </div>
@@ -99,7 +116,7 @@ export function Contact({ computers, onChangeComputers, selectedPlanId, onChange
             </div>
             <div className="field">
               <label className="mono" htmlFor="contact">Correo o teléfono</label>
-              <input id="contact" type="text" autoComplete="email" value={contact} onChange={(e) => { setContact(e.target.value); setError(''); setReady(false); }} />
+              <input id="contact" type="text" autoComplete="off" inputMode="text" placeholder="Ej. correo@muebleria.mx o 867..." value={contact} onChange={(e) => { setContact(e.target.value); setError(''); setReady(false); }} />
             </div>
             <div className="contact-row-2">
               <div className="field">
@@ -132,7 +149,17 @@ export function Contact({ computers, onChangeComputers, selectedPlanId, onChange
             </p>
             <div className="field">
               <label className="mono" htmlFor="device-code">Código de computadora (si ya lo tienes)</label>
-              <input id="device-code" type="text" value={deviceCode} onChange={(e) => setDeviceCode(e.target.value)} placeholder="NF-XXXX-XXXX-XXXX-XXXX" />
+              <input
+                id="device-code"
+                type="text"
+                value={deviceCode}
+                onChange={(e) => {
+                  setDeviceCode(formatDeviceInput(e.target.value));
+                  setError('');
+                  setReady(false);
+                }}
+                placeholder="NF-XXXX-XXXX-XXXX-XXXX"
+              />
             </div>
             <div className="form-foot">
               <button className="btn btn-accent" type="submit">
@@ -143,7 +170,7 @@ export function Contact({ computers, onChangeComputers, selectedPlanId, onChange
                 WhatsApp {contactPhone}
               </button>
               {error && <p className="form-error" role="alert">{error}</p>}
-              {ready && <p className="form-status" role="status">Tu mensaje está listo en el correo.</p>}
+              {ready && <p className="form-status" role="status">Preparamos tu mensaje para enviar con tu aplicación seleccionada.</p>}
             </div>
           </form>
         </Reveal>

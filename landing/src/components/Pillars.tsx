@@ -13,7 +13,7 @@ export function Pillars() {
               {pillar.chip}
             </div>
           </div>
-          <Reveal>
+          <Reveal className="reveal-fill">
             <div className="pillar-copy">
               <div className="mono">
                 <span className="spark" aria-hidden="true" />
