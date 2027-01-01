@@ -17,4 +17,4 @@
 
 ## Instalar el ZIP
 
-Extrae las carpetas del ZIP sobre una copia del proyecto para reemplazar el código. Conserva el `.env` local y la base MongoDB. Después ejecuta `npm install` en backend y web y `flutter pub get` en la app móvil.
+Extrae las carpetas del ZIP sobre una copia del proyecto para reemplazar el código. Conserva el `.env` local y la base MongoDB. Después ejecuta `pip install -r requirements.txt` en backend, `npm install` en web/landing y `flutter pub get` en la app móvil.

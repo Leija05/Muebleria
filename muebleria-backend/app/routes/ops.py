@@ -906,15 +906,18 @@ async def update_warranty(
     request: Request,
     user: dict[str, Any] = Depends(require_roles("bodega")),
 ):
-    b = await request.json()
+    b = await read_json_dict(request)
+    existing = by_id("warranties", warranty_id)
+    if not existing:
+        fail("Garantía no encontrada", 404)
+    set_fields: dict[str, Any] = {
+        "status": one_of(b.get("status"), ["abierta", "en_proveedor", "resuelta", "rechazada"], "estado"),
+    }
+    if "resolution" in b:
+        set_fields["resolution"] = opt(b.get("resolution"))
     col("warranties").update_one(
         {"_id": int(warranty_id)},
-        {
-            "$set": {
-                "status": one_of(b.get("status"), ["abierta", "en_proveedor", "resuelta", "rechazada"], "estado"),
-                "resolution": opt(b.get("resolution")),
-            }
-        },
+        {"$set": set_fields},
     )
     return {"ok": True}
 
