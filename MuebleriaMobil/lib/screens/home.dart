@@ -83,9 +83,9 @@ class _HomeState extends State<Home> {
           ),
           _GuideStep(
             label: 'Inventario',
-            title: '3. Proveedores y pedidos CPP',
-            description: 'En Compras crea un proveedor temporal y registra un pedido a Cuentas por Pagar.',
-            actionHint: 'Entra a la pestaña Compras y toca "Nuevo proveedor" o "Nueva compra".',
+            title: '3. Proveedores CPP',
+            description: 'En Compras crea un proveedor temporal para luego registrar pedidos a Cuentas por Pagar.',
+            actionHint: 'Entra a Inventario -> Compras y toca "Nuevo proveedor" para avanzar.',
             expectedAction: 'supplier_created',
           ),
           _GuideStep(
@@ -763,6 +763,11 @@ class _HomeState extends State<Home> {
               final expected = _guideSteps[_guideStep];
               if (tabs[i].label != expected.label) {
                 toast(context, 'Para continuar, toca ${expected.label} en la barra inferior.');
+                return;
+              }
+              if (expected.expectedAction != null) {
+                setState(() => _index = i);
+                if (i == 0) _refreshAlerts();
                 return;
               }
               final finished = _guideStep + 1 >= _guideSteps.length;

@@ -5,12 +5,14 @@ class NovaLogo extends StatefulWidget {
   final double size;
   final bool animated;
   final String? assetPath;
+  final Color? color;
 
   const NovaLogo({
     super.key,
     this.size = 120,
     this.animated = false,
     this.assetPath,
+    this.color,
   });
 
   @override
@@ -57,7 +59,7 @@ class _NovaLogoState extends State<NovaLogo> with SingleTickerProviderStateMixin
       width: widget.size,
       height: widget.size * 500 / 1200,
       fit: BoxFit.contain,
-      colorFilter: ColorFilter.mode(scheme.onSurface, BlendMode.srcIn),
+      colorFilter: ColorFilter.mode(widget.color ?? scheme.onSurface, BlendMode.srcIn),
     );
 
     if (!widget.animated) return image;

@@ -9,8 +9,27 @@ import '../widgets/nova_dialog.dart';
 import '../widgets/nova_logo.dart';
 import '../widgets/renewal_sheet.dart';
 
-class ProfilePage extends StatelessWidget {
+class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
+
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  late Future<LicenseState> _licenseFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _licenseFuture = LicenseService.fetchStatus();
+  }
+
+  void _refreshLicense() {
+    setState(() {
+      _licenseFuture = LicenseService.fetchStatus();
+    });
+  }
 
   Future<void> _changePassword(BuildContext context) async {
     final currentCtrl = TextEditingController();
@@ -275,7 +294,7 @@ class ProfilePage extends StatelessWidget {
         const SectionHeader(title: 'Licencia'),
         const SizedBox(height: 10),
         FutureBuilder<LicenseState>(
-          future: LicenseService.fetchStatus(),
+          future: _licenseFuture,
           builder: (context, snap) {
             final status = snap.data;
             if (status == null) {
@@ -317,7 +336,10 @@ class ProfilePage extends StatelessWidget {
                   ),
                   if (expiring)
                     FilledButton(
-                      onPressed: () => showRenewalSheet(context, status),
+                      onPressed: () async {
+                        await showRenewalSheet(context, status);
+                        if (mounted) _refreshLicense();
+                      },
                       style: FilledButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 14)),
                       child: const Text('Renovar'),

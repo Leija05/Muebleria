@@ -493,10 +493,18 @@ class _InventoryPageState extends State<InventoryPage>
                                         fontWeight: FontWeight.w800, fontSize: 15)),
                               ),
                               StatusChip(
-                                label: c.status,
+                                label: switch (c.status) {
+                                  'recibida' => 'Recibida',
+                                  'pedida' => 'Pedida',
+                                  'parcial' => 'Parcial',
+                                  'cancelada' => 'Cancelada',
+                                  _ => c.status,
+                                },
                                 color: c.status == 'recibida'
                                     ? AppColors.success
-                                    : AppColors.warning,
+                                    : c.status == 'cancelada'
+                                        ? AppColors.error
+                                        : AppColors.warning,
                                 compact: true,
                               ),
                             ],

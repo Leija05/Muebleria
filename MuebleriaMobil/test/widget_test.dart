@@ -125,4 +125,44 @@ void main() {
     expect(prefs.getString('nova:device_code'), 'NF-1234-5678-90AB-CDEF');
     expect(prefs.getString('nova:license:mobile'), '{"activated":true}');
   });
+
+  test('Phase 3D: Product low-stock, PendingPayment.reportedMethod y UTC formatDateTime', () {
+    final zeroMin = Product.fromJson({
+      'id': 1,
+      'sku': 'Z-0',
+      'name': 'Sin mínimo',
+      'price_cash': 1000,
+      'price_credit': 1200,
+      'stock': 1,
+      'reserved': 0,
+      'available': 1,
+      'min_stock': 0,
+    });
+    expect(zeroMin.stockLabel, 'Disponible');
+
+    final lowProd = Product.fromJson({
+      'id': 2,
+      'sku': 'L-1',
+      'name': 'Con mínimo',
+      'price_cash': 1000,
+      'price_credit': 1200,
+      'stock': 2,
+      'reserved': 1,
+      'available': 1,
+      'min_stock': 1,
+    });
+    expect(lowProd.stockLabel, 'Stock bajo');
+
+    final pp = PendingPayment.fromJson({
+      'id': 5,
+      'sale_id': 9,
+      'delivered_at': '2026-12-30T18:00:00',
+      'reported_amount': 500,
+      'reported_method': 'transferencia',
+      'driver': 'Carlos',
+      'customer': 'Lucía',
+    });
+    expect(pp.reportedMethod, 'transferencia');
+    expect(formatDateTime('2026-12-30T18:00:00'), isNot('—'));
+  });
 }

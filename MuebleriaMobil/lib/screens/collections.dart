@@ -118,7 +118,7 @@ class _CollectionsPageState extends State<CollectionsPage>
 
   Future<void> _capture(PendingPayment p) async {
     final amount = TextEditingController(text: p.reportedAmount.toStringAsFixed(2));
-    String method = 'efectivo';
+    String method = p.reportedMethod.isNotEmpty ? p.reportedMethod : 'efectivo';
     try {
       final ok = await showDialog<bool>(
         context: context,

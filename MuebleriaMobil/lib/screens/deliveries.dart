@@ -220,7 +220,10 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
     switch (_status) {
       case 'abiertas':
         return rows
-            .where((d) => d.status == 'programada' || d.status == 'en_ruta')
+            .where((d) =>
+                d.status == 'programada' ||
+                d.status == 'en_ruta' ||
+                d.status == 'fallida')
             .toList();
       case 'fallidas':
         return rows.where((d) => d.status == 'fallida').toList();
@@ -470,10 +473,8 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
         if (!confirmed || !mounted) return;
       }
     } catch (e) {
-      if (!d.checklistOk) {
-        if (mounted) toast(context, e, error: true);
-        return;
-      }
+      if (mounted) toast(context, e, error: true);
+      return;
     }
     final gps = await GeoService.currentPosition();
     if (!await _changeStatus(d, 'en_ruta', gps: gps)) return;
@@ -594,7 +595,8 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
     bool conditionOk = true;
     bool paid = mustCollect;
     String paidMethod = 'efectivo';
-    final alreadyLiquidated = d.saleBalance <= 0 && d.saleStatus == 'liquidada';
+    final alreadyLiquidated =
+        d.saleStatus == 'cancelada' || (d.saleBalance <= 0 && d.saleStatus == 'liquidada');
 
     Future<String?> capturePhoto() async {
       final picked = await picker.pickImage(
@@ -758,9 +760,11 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                 NovaDialogSection(
                   title: '4. Pago en domicilio',
                   child: alreadyLiquidated
-                      ? const StatusChip(
-                          label: 'Venta liquidada en sucursal · No cobrar al entregar',
-                          color: AppColors.success,
+                      ? StatusChip(
+                          label: d.saleStatus == 'cancelada'
+                              ? 'Venta cancelada · No cobrar al entregar'
+                              : 'Venta liquidada en sucursal · No cobrar al entregar',
+                          color: d.saleStatus == 'cancelada' ? AppColors.error : AppColors.success,
                           icon: Icons.check_circle_outline,
                         )
                       : Column(

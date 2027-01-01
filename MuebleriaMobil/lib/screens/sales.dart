@@ -950,28 +950,25 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
 
   double get _eligibleCashDiscount {
     if (_type != 'contado' || _lines.isEmpty) return 0;
-    double totalEligible = 0;
+    int totalEligibleCents = 0;
     for (final line in _lines) {
       final qty = line.quantity;
       if (qty <= 0) continue;
-      final lineCash = line.product.priceCash * qty;
-      final twenty = lineCash * 0.20;
+      final lineCashCents = (line.product.priceCash * 100).round() * qty;
+      final twentyCents = (lineCashCents * 0.20).round();
+      final costCents = ((line.product.cost ?? 0) * 100).round() * qty;
       final pctCap = line.product.maxCashDiscountPct;
-      if (pctCap != null) {
-        final capAmt = lineCash * (pctCap / 100.0);
-        final usable = twenty < capAmt ? twenty : capAmt;
-        if (usable > 0) totalEligible += usable;
+      if (costCents > 0) {
+        final marginCents = (lineCashCents - costCents).clamp(0, lineCashCents);
+        totalEligibleCents += twentyCents < marginCents ? twentyCents : marginCents;
+      } else if (pctCap != null) {
+        final capCents = (lineCashCents * (pctCap / 100.0)).round();
+        totalEligibleCents += twentyCents < capCents ? twentyCents : capCents;
       } else {
-        final cost = (line.product.cost ?? 0) * qty;
-        if (cost > 0) {
-          final margin = (lineCash - cost).clamp(0.0, double.infinity);
-          totalEligible += twenty < margin ? twenty : margin;
-        } else {
-          totalEligible += twenty;
-        }
+        totalEligibleCents += twentyCents;
       }
     }
-    return double.parse(totalEligible.toStringAsFixed(2));
+    return totalEligibleCents / 100.0;
   }
 
   Future<void> _submit() async {
@@ -1118,7 +1115,14 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                     ButtonSegment(value: 'credito', icon: Icon(Icons.credit_score_outlined, size: 18), label: Text('Crédito')),
                   ],
                   selected: {_type},
-                  onSelectionChanged: (s) => setState(() => _type = s.first),
+                  onSelectionChanged: (s) => setState(() {
+                    _type = s.first;
+                    if (_type == 'credito') {
+                      _discount.clear();
+                    } else {
+                      _downPayment.clear();
+                    }
+                  }),
                 ),
                 const SizedBox(height: 16),
                 const SectionHeader(
@@ -1381,25 +1385,29 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                   ),
                 Row(
                   children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _discount,
-                        keyboardType:
-                            const TextInputType.numberWithOptions(decimal: true),
-                        decoration: fieldDecoration('Descuento', prefix: const Icon(Icons.local_offer_outlined, size: 18)),
-                        onChanged: (_) => setState(() {}),
+                    if (_type == 'contado' || Session.role == 'admin') ...[
+                      Expanded(
+                        child: TextFormField(
+                          controller: _discount,
+                          keyboardType:
+                              const TextInputType.numberWithOptions(decimal: true),
+                          decoration: fieldDecoration('Descuento', prefix: const Icon(Icons.local_offer_outlined, size: 18)),
+                          onChanged: (_) => setState(() {}),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _downPayment,
-                        keyboardType:
-                            const TextInputType.numberWithOptions(decimal: true),
-                        decoration: fieldDecoration('Enganche', prefix: const Icon(Icons.savings_outlined, size: 18)),
-                        onChanged: (_) => setState(() {}),
+                    ],
+                    if ((_type == 'contado' || Session.role == 'admin') && _type == 'credito')
+                      const SizedBox(width: 10),
+                    if (_type == 'credito')
+                      Expanded(
+                        child: TextFormField(
+                          controller: _downPayment,
+                          keyboardType:
+                              const TextInputType.numberWithOptions(decimal: true),
+                          decoration: fieldDecoration('Enganche', prefix: const Icon(Icons.savings_outlined, size: 18)),
+                          onChanged: (_) => setState(() {}),
+                        ),
                       ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 12),

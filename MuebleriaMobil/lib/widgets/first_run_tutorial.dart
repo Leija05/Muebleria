@@ -185,10 +185,16 @@ Future<FirstRunTutorialChoice?> showFirstRunTutorial(
                       ),
                     ),
                     const SizedBox(height: 18),
-                    AnimatedSwitcher(
-                      duration: MediaQuery.of(context).disableAnimations
-                          ? Duration.zero
-                          : const Duration(milliseconds: 240),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            AnimatedSwitcher(
+                              duration: MediaQuery.of(context).disableAnimations
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 240),
                       transitionBuilder: (child, anim) => FadeTransition(
                         opacity: anim,
                         child: SlideTransition(
@@ -293,6 +299,10 @@ Future<FirstRunTutorialChoice?> showFirstRunTutorial(
                             label: const Text('Iniciar capacitación paso a paso'),
                           ),
                         ],
+                      ),
+                    ),
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(height: 12),
