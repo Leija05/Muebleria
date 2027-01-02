@@ -171,7 +171,7 @@ export function PrintPriceTags({
   };
 
   return (
-    <div className="nova-print-root nova-print-sheet bg-white text-neutral-900 rounded-xl border border-neutral-300 shadow-sm overflow-x-auto print:border-0 print:shadow-none print:overflow-visible">
+    <div className="nova-print-root nova-print-sheet nova-print-tags-sheet bg-white text-neutral-900 rounded-xl border border-neutral-300 shadow-sm overflow-x-auto print:border-0 print:shadow-none print:overflow-visible">
       <div
         ref={containerRef}
         onPointerMove={handlePointerMove}
@@ -194,13 +194,13 @@ export function PrintPriceTags({
         {products.map((product) => {
           const lay = layouts[product.id] ?? fallbackLayouts[product.id]!;
           const isSelected = selectedTagId === product.id;
-          const logoMult = lay.logoScale ?? 1.2;
-          const maxLogoH = Math.max(42, Math.round(lay.height * 0.34));
-          const logoH = Math.round(Math.max(28, Math.min(maxLogoH, lay.height * 0.2 * lay.fontScale * logoMult)));
-          const priceSize = Math.round(Math.max(22, Math.min(60, Math.min(lay.width * 0.145, lay.height * 0.19) * lay.fontScale)));
-          const titleSize = Math.round(Math.max(11, Math.min(20, lay.width * 0.045 * lay.fontScale)));
+          const logoMult = lay.logoScale ?? 1.15;
+          const maxLogoH = Math.max(36, Math.round(lay.height * 0.24));
+          const logoH = Math.round(Math.max(24, Math.min(maxLogoH, lay.height * 0.165 * logoMult)));
+          const priceSize = Math.round(Math.max(20, Math.min(48, Math.min(lay.width * 0.135, lay.height * 0.165) * lay.fontScale)));
+          const titleSize = Math.round(Math.max(10, Math.min(16, lay.width * 0.039 * lay.fontScale)));
           const showQr = lay.width >= 150 && lay.height >= 120;
-          const qrSize = Math.round(Math.max(42, Math.min(76, Math.min(lay.width * 0.2, lay.height * 0.26))));
+          const qrSize = Math.round(Math.max(40, Math.min(62, Math.min(lay.width * 0.18, lay.height * 0.22))));
 
           return (
             <div
@@ -225,7 +225,7 @@ export function PrintPriceTags({
                 width: `${lay.width}px`,
                 height: `${lay.height}px`,
               }}
-              className={`absolute flex flex-col justify-between text-center rounded-xl px-3.5 py-2.5 cursor-move transition-shadow overflow-hidden ${
+              className={`nova-price-tag-card absolute flex flex-col justify-between text-center rounded-xl px-3 py-2 cursor-move transition-shadow ${
                 isSelected
                   ? 'border-2 border-[#b4532a] ring-2 ring-[#b4532a]/25 bg-white shadow-md print:border print:border-dashed print:border-neutral-400 print:ring-0 print:shadow-none'
                   : 'border border-dashed border-neutral-400 bg-white/95 hover:border-neutral-700'
@@ -235,8 +235,8 @@ export function PrintPriceTags({
                 <Move className="h-2.5 w-2.5" /> Mover
               </span>
 
-              <div className="pt-1 flex justify-center pointer-events-none">
-                <div className="rounded-xl border-2 border-neutral-900 bg-white px-3.5 py-1.5 shadow-sm inline-flex items-center justify-center max-w-full overflow-hidden">
+              <div className="shrink-0 pt-0.5 flex justify-center pointer-events-none">
+                <div className="rounded-xl border-2 border-neutral-900 bg-white px-3 py-1 shadow-sm inline-flex items-center justify-center max-w-full overflow-hidden">
                   <BrandLogo
                     size="custom"
                     tone="dark"
@@ -245,7 +245,7 @@ export function PrintPriceTags({
                 </div>
               </div>
 
-              <div className="my-auto py-1 pointer-events-none">
+              <div className="min-h-0 my-auto py-0.5 pointer-events-none">
                 <p
                   style={{ fontSize: `${priceSize}px` }}
                   className="leading-none font-black tabular-nums tracking-tight text-neutral-950"
@@ -254,26 +254,26 @@ export function PrintPriceTags({
                 </p>
                 <p
                   style={{ fontSize: `${titleSize}px` }}
-                  className="font-extrabold uppercase tracking-[0.04em] mt-1.5 line-clamp-2 text-neutral-800"
+                  className="font-extrabold uppercase tracking-[0.03em] leading-snug mt-1 line-clamp-2 text-neutral-800"
                 >
                   {product.name}
                 </p>
               </div>
 
-              <div className="flex items-end justify-between gap-2 pt-1 border-t border-neutral-200 pointer-events-none">
-                <div className="text-left min-w-0">
-                  <p className="text-[9px] font-extrabold uppercase tracking-[0.08em] text-[#b4532a]">Contado · MXN</p>
-                  <p className="text-[9px] font-semibold text-neutral-500 truncate">{product.sku}</p>
+              <div className="shrink-0 flex items-end justify-between gap-2 pt-1.5 border-t border-neutral-200 pointer-events-none">
+                <div className="text-left min-w-0 pb-0.5">
+                  <p className="text-[9px] font-extrabold uppercase tracking-[0.08em] text-[#b4532a] leading-tight">Contado · MXN</p>
+                  <p className="text-[9px] font-semibold text-neutral-500 truncate leading-tight">{product.sku}</p>
                 </div>
                 {showQr && (
-                  <div className="flex items-center gap-1.5 shrink-0 pr-5 print:pr-0">
+                  <div className="flex items-center gap-1.5 shrink-0 pr-6 print:pr-0">
                     <span className="text-[8px] font-extrabold uppercase tracking-[0.06em] text-neutral-600 leading-tight text-right">
                       Escanea<br />ficha
                     </span>
                     <QrBadge
                       value={productQrUrl(product.id, publicCatalogUrl)}
                       size={qrSize}
-                      className="inline-flex rounded-lg border-2 border-neutral-900 bg-white p-1 shadow-xs"
+                      className="inline-flex rounded-lg border-2 border-neutral-900 bg-white p-1"
                     />
                   </div>
                 )}

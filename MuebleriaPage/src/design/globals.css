@@ -403,6 +403,15 @@
     box-sizing: border-box !important;
   }
 
+  .nova-print-tags-sheet {
+    padding: 8mm 10mm !important;
+  }
+
+  .nova-price-tag-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
   .nova-price-columns {
     column-count: 2;
     column-gap: 10mm;

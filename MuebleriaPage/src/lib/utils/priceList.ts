@@ -85,18 +85,18 @@ export interface PriceTagLayout {
   logoScale?: number;
 }
 
-export const TAG_SHEET_WIDTH = 720;
-export const TAG_PAGE_HEIGHT = 960;
+export const TAG_SHEET_WIDTH = 700;
+export const TAG_PAGE_HEIGHT = 930;
 
 export function buildAutoTagLayouts(products: ProductRecord[]): Record<number, PriceTagLayout> {
   const count = products.length;
   const cols = count <= 1 ? 1 : 2;
-  const gap = 16;
-  const padding = 14;
+  const gap = 14;
+  const padding = 10;
   const colW = Math.floor((TAG_SHEET_WIDTH - padding * 2 - gap * (cols - 1)) / cols);
-  const rowH = count === 1 ? 340 : 272;
-  const defaultScale = count === 1 ? 1.55 : 1.18;
-  const defaultLogoScale = count === 1 ? 1.35 : 1.25;
+  const rowH = count === 1 ? 340 : 282;
+  const defaultScale = count === 1 ? 1.5 : 1.08;
+  const defaultLogoScale = count === 1 ? 1.3 : 1.15;
   const map: Record<number, PriceTagLayout> = {};
   let pageOffset = 0;
   let lastRow = 0;
