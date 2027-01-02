@@ -359,7 +359,9 @@ class _HomeState extends State<Home> {
     if (!mounted || !Session.isLoggedIn) return;
     try {
       final info = await MobileUpdater.checkForApkUpdate();
-      if (mounted && info.hasUpdate) {
+      if (!mounted || !info.hasUpdate) return;
+      if (await MobileUpdater.isVersionDismissed(info.latestVersion)) return;
+      if (mounted) {
         await showUpdateCenterSheet(context, initialUpdate: info);
       }
     } catch (_) {

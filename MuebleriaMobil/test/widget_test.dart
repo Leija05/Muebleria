@@ -218,5 +218,18 @@ void main() {
 
     final desktopOnly = MobileUpdater.extractApkUpdateFromReleases([releases.first], '1.0.0');
     expect(desktopOnly, isNull);
+
+    final fallback = MobileUpdater.upToDateFallback('1.0.0');
+    expect(fallback.releaseNotes.toLowerCase().contains('github'), isFalse);
+  });
+
+  test('MobileUpdater recuerda versión pospuesta con Más tarde hasta que llegue una mayor', () async {
+    SharedPreferences.setMockInitialValues({});
+    await MobileUpdater.clearDismissedVersion();
+    expect(await MobileUpdater.isVersionDismissed('1.2.0'), isFalse);
+
+    await MobileUpdater.dismissUpdateVersion('1.2.0');
+    expect(await MobileUpdater.isVersionDismissed('1.2.0'), isTrue);
+    expect(await MobileUpdater.isVersionDismissed('1.3.0'), isFalse);
   });
 }

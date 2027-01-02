@@ -70,7 +70,7 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
       return;
     }
 
-    await _checkGitHub();
+    await _checkUpdates();
   }
 
   @override
@@ -79,7 +79,7 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
     super.dispose();
   }
 
-  Future<void> _checkGitHub() async {
+  Future<void> _checkUpdates() async {
     if (widget.previewAvailable) {
       setState(() => _status = 'checking');
       await Future<void>.delayed(const Duration(milliseconds: 650));
@@ -92,10 +92,10 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
           latestVersion: '2.1.0',
           releaseTitle: 'Nova Furniture Móvil v2.1.0',
           releaseNotes:
-              '• Descarga e instalación directa de APK en Android\n'
+              '• Descarga e instalación directa en tu dispositivo\n'
               '• Visor 3D interactivo con zoom táctil\n'
               '• Mejoras visuales en modo claro y oscuro',
-          releaseUrl: 'https://github.com/$githubRepo/releases',
+          releaseUrl: '',
           apkDownloadUrl: '',
           apkFileName: 'NovaFurniture-Mobile-v2.1.0.apk',
           apkSizeBytes: 24500000,
@@ -117,24 +117,29 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
         _info = result;
         _status = result.hasUpdate ? 'available' : 'up-to-date';
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _status = 'error';
-        _errorMsg = 'No se pudo consultar actualizaciones. Revisa tu conexión e intenta de nuevo.';
+        _errorMsg = 'No se pudo consultar si hay actualizaciones. Verifica tu conexión a internet.';
       });
     }
   }
 
+  Future<void> _dismissForLater() async {
+    final latest = _info?.latestVersion;
+    if (latest != null && latest.isNotEmpty) {
+      await MobileUpdater.dismissUpdateVersion(latest);
+    }
+    if (mounted) Navigator.pop(context);
+  }
+
   Future<void> _startInstall() async {
     final info = _info;
-    if (info == null) return;
+    if (info == null || info.apkDownloadUrl.isEmpty) return;
 
-    if (kIsWeb || info.apkDownloadUrl.isEmpty) {
-      final uri = Uri.parse(
-        info.apkDownloadUrl.isNotEmpty ? info.apkDownloadUrl : info.releaseUrl,
-      );
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (kIsWeb) {
+      await launchUrl(Uri.parse(info.apkDownloadUrl), mode: LaunchMode.externalApplication);
       return;
     }
 
@@ -148,12 +153,14 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
         }
         if (retryRes == 'permission_required') {
           setState(() {
-            _errorMsg = 'Activa "Permitir desde esta fuente" en los ajustes y vuelve a pulsar Instalar.';
+            _errorMsg = 'Activa "Permitir desde esta fuente" en los ajustes y vuelve a pulsar Reintentar.';
           });
           return;
         }
       } catch (_) {}
     }
+
+    await MobileUpdater.clearDismissedVersion();
 
     setState(() {
       _status = 'downloading';
@@ -180,7 +187,7 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
       if (outcome == 'permission_required') {
         setState(() {
           _status = 'permission_required';
-          _errorMsg = 'Habilita el permiso "Instalar apps desconocidas" y pulsa Reintentar instalación.';
+          _errorMsg = 'Habilita el permiso "Instalar apps desconocidas" y pulsa Reintentar.';
         });
       } else if (outcome == 'started') {
         setState(() => _status = 'available');
@@ -189,7 +196,7 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
       if (!mounted) return;
       setState(() {
         _status = 'error';
-        _errorMsg = 'Error descargando el paquete APK: ${'$e'.replaceFirst('Exception: ', '')}';
+        _errorMsg = 'Error descargando la actualización: ${'$e'.replaceFirst('Exception: ', '')}';
       });
     }
   }
@@ -215,7 +222,9 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
                 ? 'Permiso requerido para instalar'
                 : isErr
                     ? 'Sin respuesta de actualizaciones'
-                    : (info?.releaseTitle ?? 'Nova Furniture v$_currentVersion');
+                    : isNew
+                        ? 'Nueva versión disponible'
+                        : 'Aplicación actualizada';
 
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
@@ -241,7 +250,7 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'ACTUALIZACIONES MÓVIL',
+                      'ACTUALIZACIONES',
                       style: TextStyle(
                         color: Color(0xFFF6AE90),
                         fontSize: 10,
@@ -250,7 +259,7 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
                       ),
                     ),
                     Text(
-                      'Canal independiente APK',
+                      'Centro de actualizaciones móvil',
                       style: TextStyle(color: Colors.white70, fontSize: 12),
                     ),
                   ],
@@ -336,14 +345,14 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
           ),
           const SizedBox(height: 6),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(99),
             ),
             child: Text(
               info != null && info.hasUpdate
-                  ? 'Instalada v$_currentVersion  →  v${info.latestVersion}${info.sizeLabel.isNotEmpty ? ' · ${info.sizeLabel}' : ''}'
+                  ? 'Instalada v$_currentVersion  →  Disponible v${info.latestVersion}${info.sizeLabel.isNotEmpty ? ' · ${info.sizeLabel}' : ''}'
                   : 'Versión instalada v$_currentVersion',
               style: TextStyle(
                 color: isNew ? const Color(0xFF86EFAC) : Colors.white70,
@@ -416,13 +425,21 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
                   onPressed: isDownloading
                       ? null
                       : isNew
-                          ? () => Navigator.pop(context)
-                          : _checkGitHub,
+                          ? _dismissForLater
+                          : isErr
+                              ? () => Navigator.pop(context)
+                              : _checkUpdates,
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.white,
                     side: BorderSide(color: Colors.white.withValues(alpha: 0.25)),
                   ),
-                  child: Text(isNew ? 'Más tarde' : 'Volver a buscar'),
+                  child: Text(
+                    isNew
+                        ? 'Más tarde'
+                        : isErr
+                            ? 'Cerrar'
+                            : 'Volver a buscar',
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
@@ -431,17 +448,18 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
                   onPressed: isDownloading || isChecking
                       ? null
                       : (isNew
-                          ? _startInstall
-                          : () async {
-                              final url = info?.releaseUrl ?? 'https://github.com/$githubRepo/releases';
-                              await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-                            }),
+                          ? (info != null && info.apkDownloadUrl.isNotEmpty ? _startInstall : null)
+                          : isErr
+                              ? _checkUpdates
+                              : () => Navigator.pop(context)),
                   icon: Icon(
                     _status == 'permission_required'
                         ? Icons.install_mobile_rounded
-                        : isNew
-                            ? Icons.download_rounded
-                            : Icons.open_in_new,
+                        : isErr
+                            ? Icons.refresh_rounded
+                            : isNew
+                                ? Icons.download_rounded
+                                : Icons.check_rounded,
                     size: 18,
                   ),
                   label: Text(
@@ -449,9 +467,11 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
                         ? 'Reintentar'
                         : isDownloading
                             ? 'Descargando...'
-                            : isNew
-                                ? 'Instalar ahora'
-                                : 'Ver releases',
+                            : isErr
+                                ? 'Reintentar'
+                                : isNew
+                                    ? (kIsWeb ? 'Descargar APK' : 'Instalar ahora')
+                                    : 'Listo',
                   ),
                 ),
               ),

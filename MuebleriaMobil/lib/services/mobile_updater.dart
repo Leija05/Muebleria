@@ -3,13 +3,16 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'update_installer_stub.dart'
     if (dart.library.io) 'update_installer_io.dart' as installer;
 
-const String githubRepo = 'Leija05/Muebleria';
+const String _releaseOwner = 'Leija05';
+const String _releaseRepo = 'Muebleria';
 const String _envAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.0.0');
 const MethodChannel _updaterChannel = MethodChannel('nova_furniture/updater');
+const String _kDismissedUpdateKey = 'nf_dismissed_update_version';
 
 class ApkUpdateInfo {
   final bool hasUpdate;
@@ -45,6 +48,9 @@ class MobileUpdater {
   static String? _cachedVersion;
   static bool startupCheckAttempted = false;
 
+  static Uri _releasesFeedUri() =>
+      Uri.https('api.github.com', '/repos/$_releaseOwner/$_releaseRepo/releases', {'per_page': '20'});
+
   static Future<String> getCurrentVersion() async {
     if (_cachedVersion != null && _cachedVersion!.isNotEmpty) {
       return _cachedVersion!;
@@ -63,6 +69,25 @@ class MobileUpdater {
     }
     _cachedVersion = _envAppVersion;
     return _envAppVersion;
+  }
+
+  static Future<void> dismissUpdateVersion(String version) async {
+    final clean = version.trim();
+    if (clean.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kDismissedUpdateKey, clean);
+  }
+
+  static Future<void> clearDismissedVersion() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kDismissedUpdateKey);
+  }
+
+  static Future<bool> isVersionDismissed(String latestVersion) async {
+    final prefs = await SharedPreferences.getInstance();
+    final dismissed = prefs.getString(_kDismissedUpdateKey);
+    if (dismissed == null || dismissed.isEmpty) return false;
+    return compareSemver(latestVersion, dismissed) <= 0;
   }
 
   static int compareSemver(String a, String b) {
@@ -92,9 +117,8 @@ class MobileUpdater {
     ];
   }
 
-  /// Extrae la versión de un release que contiene APK:
-  /// prioriza el tag `mobile-vX.Y.Z`, luego el nombre del archivo `.apk`
-  /// (p. ej. `NovaFurniture-Mobile-v1.2.0.apk`) y finalmente `tag_name`.
+  /// Extrae la versión de una publicación móvil que incluya paquete APK:
+  /// prioriza el identificador móvil `mobile-vX.Y.Z` y el nombre del archivo `.apk`.
   static String? extractVersionForApkRelease(String tagName, String apkFileName) {
     final mobileTag = RegExp(r'^mobile-v?(\d+\.\d+\.\d+)', caseSensitive: false).firstMatch(tagName.trim());
     if (mobileTag != null) return mobileTag.group(1);
@@ -106,8 +130,7 @@ class MobileUpdater {
     return genericTag?.group(1);
   }
 
-  /// Busca entre los releases publicados el más reciente que incluya un artefacto `.apk`.
-  /// Ignora automáticamente releases exclusivos de escritorio (`.exe` / `latest.yml`).
+  /// Busca entre las publicaciones oficiales la más reciente que incluya un instalador `.apk` válido.
   static ApkUpdateInfo? extractApkUpdateFromReleases(
     List<dynamic> releases,
     String currentVersion,
@@ -116,7 +139,7 @@ class MobileUpdater {
 
     for (final rawRelease in releases) {
       if (rawRelease is! Map) continue;
-      if (rawRelease['draft'] == true) continue;
+      if (rawRelease['draft'] == true || rawRelease['prerelease'] == true) continue;
 
       final assetsRaw = rawRelease['assets'];
       if (assetsRaw is! List) continue;
@@ -125,7 +148,8 @@ class MobileUpdater {
       for (final a in assetsRaw) {
         if (a is! Map) continue;
         final name = '${a['name'] ?? ''}'.toLowerCase();
-        if (name.endsWith('.apk') && '${a['browser_download_url'] ?? ''}'.isNotEmpty) {
+        final url = '${a['browser_download_url'] ?? ''}';
+        if (name.endsWith('.apk') && url.startsWith('https://')) {
           apkAsset = a;
           break;
         }
@@ -135,14 +159,17 @@ class MobileUpdater {
       final tagName = '${rawRelease['tag_name'] ?? ''}';
       final assetName = '${apkAsset['name'] ?? ''}';
       final resolvedVersion = extractVersionForApkRelease(tagName, assetName) ?? currentVersion;
+      final rawNotes = '${rawRelease['body'] ?? ''}'.trim();
 
       final candidate = ApkUpdateInfo(
         hasUpdate: compareSemver(resolvedVersion, currentVersion) > 0,
         currentVersion: currentVersion,
         latestVersion: resolvedVersion,
         releaseTitle: '${rawRelease['name'] ?? 'Nova Furniture Móvil v$resolvedVersion'}',
-        releaseNotes: '${rawRelease['body'] ?? ''}'.trim(),
-        releaseUrl: '${rawRelease['html_url'] ?? 'https://github.com/$githubRepo/releases'}',
+        releaseNotes: rawNotes.isNotEmpty
+            ? rawNotes
+            : 'Actualización móvil v$resolvedVersion lista para instalar.',
+        releaseUrl: '${apkAsset['browser_download_url'] ?? ''}',
         apkDownloadUrl: '${apkAsset['browser_download_url'] ?? ''}',
         apkFileName: assetName,
         apkSizeBytes: (apkAsset['size'] as num?)?.toInt() ?? 0,
@@ -156,49 +183,41 @@ class MobileUpdater {
     return best;
   }
 
+  static ApkUpdateInfo upToDateFallback(String currentVersion, {String? notes}) => ApkUpdateInfo(
+        hasUpdate: false,
+        currentVersion: currentVersion,
+        latestVersion: currentVersion,
+        releaseTitle: 'Nova Furniture v$currentVersion',
+        releaseNotes: notes ?? 'Tu aplicación móvil ya cuenta con la versión más reciente disponible.',
+        releaseUrl: '',
+        apkDownloadUrl: '',
+        apkFileName: '',
+        apkSizeBytes: 0,
+      );
+
   static Future<ApkUpdateInfo> checkForApkUpdate() async {
     final currentVersion = await getCurrentVersion();
     final res = await http
         .get(
-          Uri.parse('https://api.github.com/repos/$githubRepo/releases?per_page=20'),
+          _releasesFeedUri(),
           headers: const {'Accept': 'application/vnd.github+json'},
         )
         .timeout(const Duration(seconds: 9));
 
     if (res.statusCode == 404) {
-      return ApkUpdateInfo(
-        hasUpdate: false,
-        currentVersion: currentVersion,
-        latestVersion: currentVersion,
-        releaseTitle: 'Nova Furniture v$currentVersion',
-        releaseNotes: 'Sin versiones APK publicadas aún en GitHub.',
-        releaseUrl: 'https://github.com/$githubRepo/releases',
-        apkDownloadUrl: '',
-        apkFileName: '',
-        apkSizeBytes: 0,
+      return upToDateFallback(
+        currentVersion,
+        notes: 'No hay versiones móviles nuevas disponibles por el momento.',
       );
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw Exception('Error consultando releases (HTTP ${res.statusCode})');
+      throw Exception('No se pudo verificar si hay actualizaciones (HTTP ${res.statusCode}).');
     }
 
     final decoded = jsonDecode(res.body);
     final list = decoded is List ? decoded : <dynamic>[];
     final found = extractApkUpdateFromReleases(list, currentVersion);
-    if (found == null) {
-      return ApkUpdateInfo(
-        hasUpdate: false,
-        currentVersion: currentVersion,
-        latestVersion: currentVersion,
-        releaseTitle: 'Nova Furniture v$currentVersion',
-        releaseNotes: 'Tu app está al día (los releases solo de escritorio no requieren actualización móvil).',
-        releaseUrl: 'https://github.com/$githubRepo/releases',
-        apkDownloadUrl: '',
-        apkFileName: '',
-        apkSizeBytes: 0,
-      );
-    }
-    return found;
+    return found ?? upToDateFallback(currentVersion);
   }
 
   static Future<String> downloadAndInstall({
@@ -208,7 +227,7 @@ class MobileUpdater {
       installer.downloadAndInstallApk(
         downloadUrl: info.apkDownloadUrl,
         fileName: info.apkFileName,
-        fallbackPageUrl: info.releaseUrl,
+        fallbackPageUrl: info.apkDownloadUrl,
         onProgress: onProgress,
       );
 

@@ -13,6 +13,19 @@ String _safeFileName(String raw) {
   return cleaned.endsWith('.apk') ? cleaned : 'NovaFurniture-update.apk';
 }
 
+Future<void> _cleanOldApks(Directory dir, String keepName) async {
+  try {
+    if (!await dir.exists()) return;
+    await for (final entity in dir.list()) {
+      if (entity is File && entity.path.toLowerCase().endsWith('.apk')) {
+        if (!entity.path.endsWith(keepName)) {
+          await entity.delete();
+        }
+      }
+    }
+  } catch (_) {}
+}
+
 Future<String> downloadAndInstallApk({
   required String downloadUrl,
   required String fileName,
@@ -20,19 +33,21 @@ Future<String> downloadAndInstallApk({
   ProgressCallback? onProgress,
 }) async {
   if (!Platform.isAndroid || downloadUrl.isEmpty) {
-    final uri = Uri.parse(downloadUrl.isNotEmpty ? downloadUrl : fallbackPageUrl);
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
+    final target = downloadUrl.isNotEmpty ? downloadUrl : fallbackPageUrl;
+    if (target.isEmpty) return 'unavailable';
+    await launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication);
     return 'opened_browser';
   }
 
   final cacheDir = await _updaterChannel.invokeMethod<String>('getCacheDir');
   if (cacheDir == null || cacheDir.isEmpty) {
-    final uri = Uri.parse(downloadUrl);
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
+    await launchUrl(Uri.parse(downloadUrl), mode: LaunchMode.externalApplication);
     return 'opened_browser';
   }
 
-  final outFile = File('$cacheDir${Platform.pathSeparator}${_safeFileName(fileName)}');
+  final safeName = _safeFileName(fileName);
+  await _cleanOldApks(Directory(cacheDir), safeName);
+  final outFile = File('$cacheDir${Platform.pathSeparator}$safeName');
   final client = http.Client();
   IOSink? sink;
   try {
@@ -40,7 +55,7 @@ Future<String> downloadAndInstallApk({
       ..headers['Accept'] = 'application/octet-stream';
     final streamed = await client.send(req).timeout(const Duration(seconds: 30));
     if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
-      throw Exception('Error descargando APK (HTTP ${streamed.statusCode})');
+      throw Exception('Error al descargar la actualización (HTTP ${streamed.statusCode})');
     }
 
     final total = streamed.contentLength ?? 0;
@@ -54,6 +69,10 @@ Future<String> downloadAndInstallApk({
     await sink.flush();
     await sink.close();
     sink = null;
+
+    if (await outFile.length() < 102400) {
+      throw Exception('El paquete descargado está incompleto.');
+    }
   } catch (e) {
     await sink?.close();
     if (await outFile.exists()) {

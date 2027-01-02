@@ -541,17 +541,21 @@ def seed_full_demo_data(actor_id: int = 1) -> dict[str, Any]:
         else:
             seeded_customers.append(existing)
 
-    if col("sales").count_documents({}) == 0 and len(seeded_products) >= 5 and len(seeded_customers) >= 3:
+    if col("sales").count_documents({}) == 0 and len(seeded_products) >= 8 and len(seeded_customers) >= 8:
         seller_id = staff_ids.get("vendedor") or actor_id
         driver_id = staff_ids.get("repartidor") or actor_id
-        sofa, comedor, cama, comoda, escritorio = seeded_products[:5]
-        c1, c2, c3 = seeded_customers[:3]
+        collector_id = staff_ids.get("cobrador") or actor_id
+        bodega_id = staff_ids.get("bodega") or actor_id
+        sofa, comedor, cama, comoda, escritorio, librero, sillon, ropero = seeded_products[:8]
+        mesa = seeded_products[8] if len(seeded_products) > 8 else librero
+        banca = seeded_products[9] if len(seeded_products) > 9 else comoda
+        c1, c2, c3, c4, c5, _c6, c7, c8 = seeded_customers[:8]
 
         # Cotizaciones
         insert(
             "quotes",
             {
-                "customer_id": c1["id"],
+                "customer_id": c3["id"],
                 "seller_id": seller_id,
                 "items": [{"product_id": sofa["id"], "sku": sofa["sku"], "name": sofa["name"], "qty": 1, "price_cash": sofa["price_cash"], "price_credit": sofa["price_credit"]}],
                 "total_cash": sofa["price_cash"],
@@ -563,7 +567,7 @@ def seed_full_demo_data(actor_id: int = 1) -> dict[str, Any]:
         insert(
             "quotes",
             {
-                "customer_id": c3["id"],
+                "customer_id": c5["id"],
                 "seller_id": seller_id,
                 "items": [
                     {"product_id": comedor["id"], "sku": comedor["sku"], "name": comedor["name"], "qty": 1, "price_cash": comedor["price_cash"], "price_credit": comedor["price_credit"]},
@@ -576,7 +580,7 @@ def seed_full_demo_data(actor_id: int = 1) -> dict[str, Any]:
             },
         )
 
-        # Venta 1: Contado hoy (liquidada)
+        # Venta 1: Contado hoy (liquidada y entregada en tienda)
         s1_item = next_id("sale_items")
         sale1 = insert(
             "sales",
@@ -595,7 +599,7 @@ def seed_full_demo_data(actor_id: int = 1) -> dict[str, Any]:
                 "frequency": None,
                 "num_payments": None,
                 "commission": round(escritorio["price_cash"] * 0.05),
-                "notes": "Entrega inmediata en tienda",
+                "notes": "Entrega inmediata en tienda (Sector Centro)",
                 "day": now_day,
                 "created_at": now,
             },
@@ -615,7 +619,7 @@ def seed_full_demo_data(actor_id: int = 1) -> dict[str, Any]:
         )
         sales_created += 1
 
-        # Venta 2: Crédito activo + entrega en ruta + garantía abierta
+        # Venta 2: Crédito quincenal activo + entrega EN RUTA (Sector Centro) + garantía abierta
         s2_item1 = next_id("sale_items")
         s2_item2 = next_id("sale_items")
         s2_total = sofa["price_credit"] + comedor["price_credit"]
@@ -650,7 +654,7 @@ def seed_full_demo_data(actor_id: int = 1) -> dict[str, Any]:
                 "frequency": "quincenal",
                 "num_payments": 6,
                 "commission": round(s2_total * 0.05),
-                "notes": "Entregar comedor por la tarde",
+                "notes": "Comedor en ruta hacia Av. Vicente Guerrero #412, Centro",
                 "day": now_day,
                 "created_at": now,
             },
@@ -668,16 +672,27 @@ def seed_full_demo_data(actor_id: int = 1) -> dict[str, Any]:
                 "created_at": now,
             },
         )
-        insert(
+        d2 = insert(
             "deliveries",
             {
                 "sale_id": sale2["id"],
                 "items": [{"sale_item_id": s2_item2, "product_id": comedor["id"], "name": comedor["name"], "qty": 1}],
                 "scheduled_date": now_day,
                 "driver_id": driver_id,
-                "route": "Norte",
+                "route": "Centro",
                 "stop_order": 1,
-                "notes": "Llamar 15 min antes",
+                "lat": c1["lat"],
+                "lng": c1["lng"],
+                "ready": True,
+                "checklist": {
+                    "items": [{"sale_item_id": s2_item2, "product_id": comedor["id"], "name": comedor["name"], "qty": 1, "checked": True}],
+                    "all_ok": True,
+                    "confirmed": True,
+                    "confirmed_at": now,
+                    "confirmed_by": bodega_id,
+                    "confirmed_by_name": "Luis García (Bodega)",
+                },
+                "notes": "Llamar 15 min antes al llegar a Centro",
                 "status": "en_ruta",
                 "paid_reported": False,
                 "payment_id": None,
@@ -698,7 +713,7 @@ def seed_full_demo_data(actor_id: int = 1) -> dict[str, Any]:
         )
         sales_created += 1
 
-        # Venta 3: Crédito con atraso + entrega completada + aviso de pago reportado en domicilio
+        # Venta 3: Crédito con atraso (12 días vencido) + entrega completada + aviso de pago reportado
         s3_item = next_id("sale_items")
         s3_total = cama["price_credit"]
         s3_down = 3900
@@ -727,7 +742,7 @@ def seed_full_demo_data(actor_id: int = 1) -> dict[str, Any]:
                 "frequency": "quincenal",
                 "num_payments": 4,
                 "commission": round(s3_total * 0.05),
-                "notes": "Cuenta de prueba con atraso y pago reportado en domicilio",
+                "notes": "Crédito con atraso en Av. Reforma #1890, Jardín",
                 "day": add_days(now_day, -25),
                 "created_at": now,
             },
@@ -752,9 +767,12 @@ def seed_full_demo_data(actor_id: int = 1) -> dict[str, Any]:
                 "items": [{"sale_item_id": s3_item, "product_id": cama["id"], "name": cama["name"], "qty": 1}],
                 "scheduled_date": add_days(now_day, -20),
                 "driver_id": driver_id,
-                "route": "Centro",
+                "route": "Sur Reforma",
                 "stop_order": 1,
-                "notes": "Recibido conforme",
+                "lat": c2["lat"],
+                "lng": c2["lng"],
+                "ready": True,
+                "notes": "Recibido conforme en Jardín",
                 "status": "entregada",
                 "signature": _DEMO_PNG_SIG,
                 "received_by": c2["name"],
@@ -768,6 +786,347 @@ def seed_full_demo_data(actor_id: int = 1) -> dict[str, Any]:
             },
         )
         sales_created += 1
+
+        # Venta 4: Crédito SEMANAL con 2 abonos capturados + entrega PROGRAMADA HOY lista (Col. Palacios)
+        s4_item1 = next_id("sale_items")
+        s4_item2 = next_id("sale_items")
+        s4_total = sillon["price_credit"] + mesa["price_credit"]
+        s4_down = 2800
+        s4_rest = s4_total - s4_down
+        s4_w = s4_rest // 8
+        s4_inst = [
+            {
+                "number": i + 1,
+                "due_date": add_days(now_day, (i - 1) * 7),
+                "amount": s4_rest - s4_w * 7 if i == 7 else s4_w,
+            }
+            for i in range(8)
+        ]
+        sale4 = insert(
+            "sales",
+            {
+                "customer_id": c4["id"],
+                "seller_id": seller_id,
+                "type": "credito",
+                "status": "activa",
+                "items": [
+                    {"id": s4_item1, "product_id": sillon["id"], "sku": sillon["sku"], "name": sillon["name"], "qty": 1, "unit_price": sillon["price_credit"], "delivered_qty": 0},
+                    {"id": s4_item2, "product_id": mesa["id"], "sku": mesa["sku"], "name": mesa["name"], "qty": 1, "unit_price": mesa["price_credit"], "delivered_qty": 0},
+                ],
+                "installments": s4_inst,
+                "cash_price": sillon["price_cash"] + mesa["price_cash"],
+                "subtotal": s4_total,
+                "discount": 0,
+                "total": s4_total,
+                "down_payment": s4_down,
+                "frequency": "semanal",
+                "num_payments": 8,
+                "commission": round(s4_total * 0.05),
+                "notes": "Crédito semanal con 2 abonos registrados",
+                "day": add_days(now_day, -14),
+                "created_at": now,
+            },
+        )
+        insert(
+            "payments",
+            {
+                "sale_id": sale4["id"],
+                "amount": s4_down,
+                "method": "efectivo",
+                "concept": "enganche",
+                "user_id": seller_id,
+                "voided": False,
+                "day": add_days(now_day, -14),
+                "created_at": now,
+            },
+        )
+        insert(
+            "payments",
+            {
+                "sale_id": sale4["id"],
+                "amount": s4_w,
+                "method": "transferencia",
+                "concept": "abono semanal #1",
+                "user_id": collector_id,
+                "voided": False,
+                "day": add_days(now_day, -7),
+                "created_at": now,
+            },
+        )
+        insert(
+            "deliveries",
+            {
+                "sale_id": sale4["id"],
+                "items": [
+                    {"sale_item_id": s4_item1, "product_id": sillon["id"], "name": sillon["name"], "qty": 1},
+                    {"sale_item_id": s4_item2, "product_id": mesa["id"], "name": mesa["name"], "qty": 1},
+                ],
+                "scheduled_date": now_day,
+                "driver_id": driver_id,
+                "route": "Poniente",
+                "stop_order": 2,
+                "lat": c4["lat"],
+                "lng": c4["lng"],
+                "ready": True,
+                "checklist": {
+                    "items": [
+                        {"sale_item_id": s4_item1, "product_id": sillon["id"], "name": sillon["name"], "qty": 1, "checked": True},
+                        {"sale_item_id": s4_item2, "product_id": mesa["id"], "name": mesa["name"], "qty": 1, "checked": True},
+                    ],
+                    "all_ok": True,
+                    "confirmed": True,
+                    "confirmed_at": now,
+                    "confirmed_by": bodega_id,
+                    "confirmed_by_name": "Luis García (Bodega)",
+                },
+                "notes": "Simón Bolívar #910, Col. Palacios",
+                "status": "programada",
+                "paid_reported": False,
+                "payment_id": None,
+                "dismiss_reason": None,
+            },
+        )
+        sales_created += 1
+
+        # Venta 5: Contado con 20% de descuento + entrega programada HOY (pendiente checklist) en Col. Jardín
+        s5_item = next_id("sale_items")
+        s5_sub = ropero["price_cash"]
+        s5_disc = round(s5_sub * 0.20)
+        s5_total = s5_sub - s5_disc
+        sale5 = insert(
+            "sales",
+            {
+                "customer_id": c5["id"],
+                "seller_id": seller_id,
+                "type": "contado",
+                "status": "liquidada",
+                "items": [{"id": s5_item, "product_id": ropero["id"], "sku": ropero["sku"], "name": ropero["name"], "qty": 1, "unit_price": s5_sub, "delivered_qty": 0}],
+                "installments": [],
+                "cash_price": s5_sub,
+                "subtotal": s5_sub,
+                "discount": s5_disc,
+                "total": s5_total,
+                "down_payment": s5_total,
+                "frequency": None,
+                "num_payments": None,
+                "commission": round(s5_total * 0.05),
+                "notes": "Contado con 20% descuento, entrega programada Av. César López de Lara",
+                "day": now_day,
+                "created_at": now,
+            },
+        )
+        insert(
+            "payments",
+            {
+                "sale_id": sale5["id"],
+                "amount": s5_total,
+                "method": "efectivo",
+                "concept": "pago de contado",
+                "user_id": seller_id,
+                "voided": False,
+                "day": now_day,
+                "created_at": now,
+            },
+        )
+        insert(
+            "deliveries",
+            {
+                "sale_id": sale5["id"],
+                "items": [{"sale_item_id": s5_item, "product_id": ropero["id"], "name": ropero["name"], "qty": 1}],
+                "scheduled_date": now_day,
+                "driver_id": driver_id,
+                "route": "Sur Reforma",
+                "stop_order": 3,
+                "lat": c5["lat"],
+                "lng": c5["lng"],
+                "ready": False,
+                "notes": "Av. César López de Lara #3340, Col. Jardín (pendiente revisión)",
+                "status": "programada",
+                "paid_reported": False,
+                "payment_id": None,
+                "dismiss_reason": None,
+            },
+        )
+        sales_created += 1
+
+        # Venta 6: Crédito MENSUAL + entrega programada HOY lista (Col. Luis Donaldo Colosio)
+        s6_item = next_id("sale_items")
+        s6_total = comoda["price_credit"]
+        s6_down = 2000
+        s6_rest = s6_total - s6_down
+        s6_m = s6_rest // 3
+        s6_inst = [
+            {
+                "number": i + 1,
+                "due_date": add_days(now_day, (i + 1) * 30),
+                "amount": s6_rest - s6_m * 2 if i == 2 else s6_m,
+            }
+            for i in range(3)
+        ]
+        sale6 = insert(
+            "sales",
+            {
+                "customer_id": c7["id"],
+                "seller_id": seller_id,
+                "type": "credito",
+                "status": "activa",
+                "items": [{"id": s6_item, "product_id": comoda["id"], "sku": comoda["sku"], "name": comoda["name"], "qty": 1, "unit_price": comoda["price_credit"], "delivered_qty": 0}],
+                "installments": s6_inst,
+                "cash_price": comoda["price_cash"],
+                "subtotal": s6_total,
+                "discount": 0,
+                "total": s6_total,
+                "down_payment": s6_down,
+                "frequency": "mensual",
+                "num_payments": 3,
+                "commission": round(s6_total * 0.05),
+                "notes": "Entrega en Col. Luis Donaldo Colosio",
+                "day": now_day,
+                "created_at": now,
+            },
+        )
+        insert(
+            "payments",
+            {
+                "sale_id": sale6["id"],
+                "amount": s6_down,
+                "method": "transferencia",
+                "concept": "enganche",
+                "user_id": seller_id,
+                "voided": False,
+                "day": now_day,
+                "created_at": now,
+            },
+        )
+        insert(
+            "deliveries",
+            {
+                "sale_id": sale6["id"],
+                "items": [{"sale_item_id": s6_item, "product_id": comoda["id"], "name": comoda["name"], "qty": 1}],
+                "scheduled_date": now_day,
+                "driver_id": driver_id,
+                "route": "Poniente",
+                "stop_order": 4,
+                "lat": c7["lat"],
+                "lng": c7["lng"],
+                "ready": True,
+                "checklist": {
+                    "items": [{"sale_item_id": s6_item, "product_id": comoda["id"], "name": comoda["name"], "qty": 1, "checked": True}],
+                    "all_ok": True,
+                    "confirmed": True,
+                    "confirmed_at": now,
+                    "confirmed_by": bodega_id,
+                    "confirmed_by_name": "Luis García (Bodega)",
+                },
+                "notes": "Blvd. Colosio #215, frente a tienda",
+                "status": "programada",
+                "paid_reported": False,
+                "payment_id": None,
+                "dismiss_reason": None,
+            },
+        )
+        sales_created += 1
+
+        # Venta 7: Crédito quincenal + entrega programada mañana (Calz. Revolución, Buena Vista)
+        s7_item1 = next_id("sale_items")
+        s7_item2 = next_id("sale_items")
+        s7_total = librero["price_credit"] + banca["price_credit"]
+        s7_down = 2500
+        s7_rest = s7_total - s7_down
+        s7_q = s7_rest // 4
+        s7_inst = [
+            {
+                "number": i + 1,
+                "due_date": add_days(now_day, (i + 1) * 15),
+                "amount": s7_rest - s7_q * 3 if i == 3 else s7_q,
+            }
+            for i in range(4)
+        ]
+        sale7 = insert(
+            "sales",
+            {
+                "customer_id": c8["id"],
+                "seller_id": seller_id,
+                "type": "credito",
+                "status": "activa",
+                "items": [
+                    {"id": s7_item1, "product_id": librero["id"], "sku": librero["sku"], "name": librero["name"], "qty": 1, "unit_price": librero["price_credit"], "delivered_qty": 0},
+                    {"id": s7_item2, "product_id": banca["id"], "sku": banca["sku"], "name": banca["name"], "qty": 1, "unit_price": banca["price_credit"], "delivered_qty": 0},
+                ],
+                "installments": s7_inst,
+                "cash_price": librero["price_cash"] + banca["price_cash"],
+                "subtotal": s7_total,
+                "discount": 0,
+                "total": s7_total,
+                "down_payment": s7_down,
+                "frequency": "quincenal",
+                "num_payments": 4,
+                "commission": round(s7_total * 0.05),
+                "notes": "Entrega mañana en Calz. Revolución #1420, Buena Vista",
+                "day": now_day,
+                "created_at": now,
+            },
+        )
+        insert(
+            "payments",
+            {
+                "sale_id": sale7["id"],
+                "amount": s7_down,
+                "method": "efectivo",
+                "concept": "enganche",
+                "user_id": seller_id,
+                "voided": False,
+                "day": now_day,
+                "created_at": now,
+            },
+        )
+        insert(
+            "deliveries",
+            {
+                "sale_id": sale7["id"],
+                "items": [
+                    {"sale_item_id": s7_item1, "product_id": librero["id"], "name": librero["name"], "qty": 1},
+                    {"sale_item_id": s7_item2, "product_id": banca["id"], "name": banca["name"], "qty": 1},
+                ],
+                "scheduled_date": add_days(now_day, 1),
+                "driver_id": driver_id,
+                "route": "Buena Vista",
+                "stop_order": 1,
+                "lat": c8["lat"],
+                "lng": c8["lng"],
+                "ready": True,
+                "notes": "Calz. Revolución #1420, Col. Buena Vista",
+                "status": "programada",
+                "paid_reported": False,
+                "payment_id": None,
+                "dismiss_reason": None,
+            },
+        )
+        sales_created += 1
+
+        # Ubicación GPS en vivo inicial de repartidor1 en Nuevo Laredo (Av. Vicente Guerrero, Juárez)
+        col("driver_locations").update_one(
+            {"_id": int(driver_id)},
+            {
+                "$set": {
+                    "user_id": int(driver_id),
+                    "user_name": "Pedro Martín (Reparto)",
+                    "role": "repartidor",
+                    "lat": 27.478446,
+                    "lng": -99.507686,
+                    "accuracy": 12.0,
+                    "delivery_id": d2["id"],
+                    "returning_to_branch": False,
+                    "distance_to_branch_m": 1180.0,
+                    "tracking": True,
+                    "arrived_at_branch": False,
+                    "stopped_reason": None,
+                    "stopped_at": None,
+                    "updated_at": now,
+                }
+            },
+            upsert=True,
+        )
 
         # Gasto operativo de ejemplo + aviso inicial para admins
         if col("expenses").count_documents({}) == 0:
@@ -787,8 +1146,8 @@ def seed_full_demo_data(actor_id: int = 1) -> dict[str, Any]:
             None,
             {
                 "type": "payment_reported",
-                "title": "Datos de prueba listos",
-                "message": "Se cargaron productos 3D, ventas, cobranza, entregas y caja para pruebas completas.",
+                "title": "Datos de prueba Nuevo Laredo listos",
+                "message": "Se cargaron clientes en Nuevo Laredo, créditos, entregas en ruta, GPS y catálogo 3D.",
                 "href": "/cobranza",
                 "data": {"sale_id": sale3["id"]},
             },
