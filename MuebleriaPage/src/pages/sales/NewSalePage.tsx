@@ -21,10 +21,11 @@ import {
   useCustomerSummary,
   useCustomers,
   useProducts,
+  useSettings,
 } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
 import { useTutorialSession } from '@lib/tutorialSession';
-import { day, mxn } from '@lib/utils/format';
+import { day, mxn, todayMatamorosIso } from '@lib/utils/format';
 import { FREQUENCIES, PAYMENT_METHODS, type Frequency, type PaymentMethod } from '@lib/utils/constants';
 import type { ProductRecord, QuoteRecord } from '@lib/types';
 import {
@@ -76,6 +77,7 @@ export function NewSalePage() {
 
   const { user } = useAuth();
   const tutorialSession = useTutorialSession();
+  const { data: settings } = useSettings();
   const { data: products = [], isLoading: loadingProducts } = useProducts();
   const { data: customers = [], isLoading: loadingCustomers } = useCustomers();
   const createSale = useCreateSale();
@@ -225,9 +227,7 @@ export function NewSalePage() {
   }, [cart, isCredit]);
 
   const discountNum = Math.max(0, Number(discount || 0));
-  const maxSellerDiscount = isCredit
-    ? subtotal * 0.1
-    : Math.max(subtotal * 0.1, discountDeduction.eligibleTotal);
+  const maxSellerDiscount = isCredit ? 0 : discountDeduction.eligibleTotal;
   const needsAdminDiscount = user?.role !== 'admin' && discountNum > maxSellerDiscount + 0.01;
   const total = Math.max(0, subtotal - discountNum);
   const downNum = isCredit ? Math.max(0, Number(downPayment || 0)) : total;
@@ -237,7 +237,7 @@ export function NewSalePage() {
 
   const schedulePreview = useMemo(() => {
     if (!isCredit || financedBalance <= 0 || numPayments <= 0) return [];
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = todayMatamorosIso();
     const totalCents = Math.round(financedBalance * 100);
     const baseCents = Math.floor(totalCents / numPayments);
     return Array.from({ length: numPayments }, (_, idx) => {
@@ -287,12 +287,24 @@ export function NewSalePage() {
   const validateBeforeSale = (): string | null => {
     if (cart.length === 0) return 'Agrega al menos un producto a la venta';
     if (!customerId) return 'Selecciona un cliente';
+    if (quoteSeed) {
+      if (quoteSeed.status === 'convertida') return 'Esta cotización ya fue convertida en venta';
+      if (quoteSeed.valid_until < todayMatamorosIso()) return 'La cotización ya venció; genera una nueva';
+    }
     if (discountNum > subtotal) return 'El descuento no puede superar el subtotal';
-    if (needsAdminDiscount) return 'Un vendedor puede descontar hasta 10%; solicita autorización de administrador';
+    if (needsAdminDiscount) {
+      return isCredit
+        ? 'Las ventas a crédito no admiten descuento de vendedor; solicita autorización de administrador'
+        : 'El descuento rebasa el margen permitido al contado; solicita autorización de administrador';
+    }
     if (isCredit) {
       if (!selectedCustomer?.credit_approved) return 'El cliente seleccionado no tiene crédito aprobado';
       if (downNum > total) return 'El enganche no puede ser mayor al total';
       if (numPayments < 1 || numPayments > 104) return 'El número de pagos debe estar entre 1 y 104';
+      const availableCredit = customerCreditSummary?.available_credit ?? selectedCustomer.credit_limit ?? 0;
+      if (financedBalance > availableCredit + 0.01) {
+        return `El saldo a financiar (${mxn(financedBalance)}) supera el crédito disponible (${mxn(availableCredit)})`;
+      }
     }
     return null;
   };
@@ -315,6 +327,7 @@ export function NewSalePage() {
         num_payments: isCredit ? numPayments : undefined,
         frequency: isCredit ? frequency : undefined,
         notes: notes.trim() || undefined,
+        ...(quoteSeed?.id ? { quote_id: quoteSeed.id } : {}),
         ...(tutorialSession ? { tutorial_session_id: tutorialSession.id } : {}),
         items: cart.map((item) => ({ product_id: item.product.id, qty: item.qty })),
       });
@@ -345,7 +358,7 @@ export function NewSalePage() {
       toastHelpers.success(
         tutorialSession
           ? 'Cotización de práctica guardada (se limpiará al salir de la guía)'
-          : 'Cotización guardada con vigencia de 15 días'
+          : `Cotización guardada con vigencia de ${settings?.quote_valid_days ?? 15} días`
       );
       if (tutorialSession) {
         window.dispatchEvent(new CustomEvent('nova:tour-advance'));
@@ -395,13 +408,13 @@ export function NewSalePage() {
               }
             />
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-12 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
                 <input
                   type="search"
                   value={productQuery}
                   onChange={(e) => setProductQuery(e.target.value)}
                   placeholder="Filtrar catálogo por clave o nombre..."
-                  className="min-w-0 sm:col-span-1 2xl:col-span-4 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  className="min-w-0 sm:col-span-1 lg:col-span-4 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-xl bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
                 />
                 <select
                   value={selectedProductId}
@@ -409,7 +422,7 @@ export function NewSalePage() {
                   disabled={loadingProducts}
                   aria-label="Seleccionar producto"
                   data-tour="sale-product"
-                  className="min-w-0 sm:col-span-2 2xl:col-span-5 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  className="min-w-0 sm:col-span-2 lg:col-span-5 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-xl bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
                 >
                   <option value="">{loadingProducts ? 'Cargando catálogo...' : 'Seleccionar producto...'}</option>
                   {filteredProducts.map((p) => (
@@ -418,7 +431,7 @@ export function NewSalePage() {
                     </option>
                   ))}
                 </select>
-                <div className="min-w-0 sm:col-span-2 2xl:col-span-3 flex gap-2">
+                <div className="min-w-0 sm:col-span-2 lg:col-span-3 flex gap-2">
                   <input
                     type="number"
                     min={1}
@@ -618,7 +631,10 @@ export function NewSalePage() {
                   <button
                     type="button"
                     data-tour="sale-credit"
-                    onClick={() => setSaleType('credito')}
+                    onClick={() => {
+                      setSaleType('credito');
+                      if (user?.role !== 'admin') setDiscount('');
+                    }}
                     className={cn(
                       'flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all',
                       saleType === 'credito'
@@ -683,6 +699,7 @@ export function NewSalePage() {
                     step="any"
                     value={discount}
                     onChange={(e) => setDiscount(e.target.value)}
+                    disabled={isCredit && user?.role !== 'admin'}
                     placeholder="0.00"
                     className={cn(
                       'w-full px-3 py-2 text-sm border rounded-lg bg-white dark:bg-neutral-900 tabular-nums focus:outline-none focus:ring-2',
@@ -696,7 +713,7 @@ export function NewSalePage() {
                       {needsAdminDiscount
                         ? `Excede el máximo permitido (${mxn(maxSellerDiscount)})`
                         : isCredit
-                          ? `Venta a crédito: no aplica descuento de contado (máx. ${mxn(maxSellerDiscount)})`
+                          ? 'Venta a crédito: no aplica descuento de vendedor'
                           : discountDeduction.eligibleTotal > 0
                             ? `Descuento contado (hasta 20% en ${discountDeduction.eligibleCount} prod.): ${mxn(discountDeduction.eligibleTotal)}`
                             : 'Sin margen para descuento de contado en los productos elegidos'}

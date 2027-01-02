@@ -24,8 +24,9 @@ def _make_client() -> TestClient:
 
     with unittest.mock.patch.object(httpx.Client, "__init__", _compat_init):
         return TestClient(app)
+from pymongo.errors import DuplicateKeyError
 from app.routes.sales import due_date
-from app.util import hash_password, today
+from app.util import add_days, hash_password, today
 
 
 class _FakeInsertRes:
@@ -82,6 +83,18 @@ def _match_filter(doc: dict[str, Any], flt: dict[str, Any]) -> bool:
                 sub_list = val if isinstance(val, list) else []
                 if not any(_match_filter(el, cond["$elemMatch"]) for el in sub_list if isinstance(el, dict)):
                     return False
+            if "$exists" in cond:
+                parts = k.split(".")
+                cur = doc
+                exists = True
+                for part in parts:
+                    if isinstance(cur, dict) and part in cur:
+                        cur = cur[part]
+                    else:
+                        exists = False
+                        break
+                if bool(cond["$exists"]) != exists:
+                    return False
         else:
             if val != cond:
                 return False
@@ -136,6 +149,8 @@ class _FakeCollection:
 
     def insert_one(self, doc: dict[str, Any], **_kwargs):
         copied = deepcopy(doc)
+        if copied.get("_id") is not None and any(r.get("_id") == copied.get("_id") for r in self._rows):
+            raise DuplicateKeyError("duplicate _id")
         self._rows.append(copied)
         return _FakeInsertRes(copied.get("_id"))
 
@@ -218,19 +233,23 @@ class _FakeCollection:
         self._rows[:] = [d for d in self._rows if not _match_filter(d, flt)]
         return before - len(self._rows)
 
-    def aggregate(self, pipeline: list[dict[str, Any]]):
-        # Only used for reserved qty on /products
-        rows = [d for d in self._rows if d.get("status") != "cancelada"]
+    def aggregate(self, pipeline: list[dict[str, Any]], **_kwargs):
+        # Supports $match stage + reserved qty on /products
+        match_flt = {"status": {"$ne": "cancelada"}}
+        if pipeline and "$match" in pipeline[0]:
+            match_flt = pipeline[0]["$match"]
+        rows = [d for d in self._rows if _match_filter(d, match_flt)]
         sums: dict[Any, int] = {}
         for s in rows:
             for it in s.get("items", []):
                 pid = it.get("product_id")
-                sums[pid] = sums.get(pid, 0) + int(it.get("qty", 0)) - int(it.get("delivered_qty", 0))
+                sums[pid] = sums.get(pid, 0) + int(it.get("qty") or 0) - int(it.get("delivered_qty") or 0)
         return [{"_id": k, "n": v} for k, v in sums.items()]
 
 
-def _install_fake_db(monkeypatch):
+def _install_fake_db(monkeypatch, *, seed_license: bool = True):
     os.environ["JWT_SECRET"] = "test-secret-python-muebleria-2026"
+    os.environ["LICENSE_SECRET"] = "test-license-secret-python-2026"
     store: dict[str, list[dict[str, Any]]] = {}
 
     def fake_col(name: str):
@@ -252,6 +271,9 @@ def _install_fake_db(monkeypatch):
     monkeypatch.setattr("app.routes.delivery_routes.col", fake_col)
     monkeypatch.setattr("app.routes.settings.col", fake_col)
     monkeypatch.setattr("app.routes.ai.col", fake_col)
+    monkeypatch.setattr("app.routes.ai_actions.col", fake_col)
+    monkeypatch.setattr("app.routes.ai_actions.tx", fake_tx)
+    monkeypatch.setattr("app.licenses.col", fake_col)
     monkeypatch.setattr("app.tutorial_sessions.col", fake_col)
     monkeypatch.setattr("app.tutorial_sessions.tx", fake_tx)
     monkeypatch.setattr("app.main.col", fake_col)
@@ -272,6 +294,38 @@ def _install_fake_db(monkeypatch):
             "tutorial_pending": False,
         }
     )
+    if seed_license:
+        fake_col("counters").insert_one({"_id": "licenses", "n": 1})
+        fake_col("counters").insert_one({"_id": "license_activations", "n": 1})
+        fake_col("licenses").insert_one(
+            {
+                "_id": 9001,
+                "token_id": 9001,
+                "device_code": "NF-TEST-0000-0000-0001",
+                "plan_id": "anio",
+                "expires_at": "2099-12-31",
+                "computers_count": 5,
+                "web_max_uses": 5,
+                "mobile_max_uses": 5,
+                "max_uses": 10,
+                "allowed_slots": ["web", "mobile"],
+                "used_slots": ["web"],
+                "used_web_devices": ["NF-TEST-0000-0000-0001"],
+                "used_mobile_devices": [],
+                "revoked": False,
+            }
+        )
+        fake_col("license_activations").insert_one(
+            {
+                "_id": 1,
+                "token_id": 9001,
+                "device_code": "NF-TEST-0000-0000-0001",
+                "slot": "web",
+                "plan_id": "anio",
+                "expires_at": "2099-12-31",
+                "active": True,
+            }
+        )
     return store
 
 
@@ -727,6 +781,7 @@ def test_seed_nova_products_idempotente_sin_tocar_existencias(monkeypatch):
     store = _install_fake_db(monkeypatch)
     from scripts.seed_nova_products import CATALOG, main
 
+    store.setdefault("counters", []).append({"_id": "products", "n": 1})
     store.setdefault("products", []).append({"_id": 1, "sku": "COLOMBIA", "name": "Colombia", "category": "recamara", "price_cash": 10000, "price_credit": 10000, "stock": 7})
     first = main()
     assert first["created"] == len(CATALOG) - 1 and first["skipped"] == 1
@@ -739,7 +794,7 @@ def test_seed_nova_products_idempotente_sin_tocar_existencias(monkeypatch):
 
 
 def test_sistema_de_licencias_externo_dos_usos_y_aviso(monkeypatch):
-    store = _install_fake_db(monkeypatch)
+    store = _install_fake_db(monkeypatch, seed_license=False)
     from datetime import datetime, timedelta
     import sys
     from pathlib import Path
@@ -753,7 +808,7 @@ def test_sistema_de_licencias_externo_dos_usos_y_aviso(monkeypatch):
     code = device["device_code"]
     assert code.startswith("NF-")
     assert device["activated"] is False
-    assert device["contact"]["email"] == "leijahector5@gmai.com"
+    assert device["contact"]["email"] == "leijahector5@gmail.com"
     assert device["contact"]["phone"] == "8674718298"
     assert {p["id"] for p in device["plans"]} == {"mes", "trimestre", "anio", "personalizado"}
 
@@ -903,7 +958,7 @@ def test_rutas_optimizadas_vueltas_y_checklist_de_piezas(monkeypatch):
     assert client.post("/api/deliveries/assign-trip", headers=admin_h, json={"delivery_ids": [did], "trip_no": 2}).status_code == 200
     routes = client.get("/api/delivery-routes", headers=admin_h, params={"date": "2026-12-30", "ready_only": "true", "max_stops": 2}).json()
     assert routes["total_stops"] == 1
-    assert routes["trips"][0]["trip_no"] == 1
+    assert routes["trips"][0]["trip_no"] == 2
     stop = routes["trips"][0]["stops"][0]
     assert stop["id"] == did and stop["priority"] == 1 and stop["distance_from_branch_km"] >= 0
     assert stop["travel_min"] > 0 and stop["ready"] is True and stop["checklist_ok"] is True
@@ -1080,7 +1135,7 @@ def test_deduccion_descuento_contado_20_porciento_y_groq_fallback(monkeypatch):
 
 
 def test_licencias_multiuso_independiente_pc_y_movil(monkeypatch):
-    store = _install_fake_db(monkeypatch)
+    store = _install_fake_db(monkeypatch, seed_license=False)
     import sys
     from pathlib import Path
 
@@ -1160,7 +1215,7 @@ def test_licencias_multiuso_independiente_pc_y_movil(monkeypatch):
 
 
 def test_offline_token_auto_registers_and_plans_expose_renewal_price(monkeypatch):
-    store = _install_fake_db(monkeypatch)
+    store = _install_fake_db(monkeypatch, seed_license=False)
     import sys
     from pathlib import Path
 
@@ -1226,6 +1281,435 @@ def test_tutorial_sandbox_autocreates_product_and_supplier_and_cleans_all(monkey
     assert len(store.get("suppliers", [])) == 0
     assert len(store.get("customers", [])) == 0
     assert len(store.get("movements", [])) == 0
+
+
+def test_phase1_ai_actions_rbac_replay_and_adjust_stock(monkeypatch):
+    store = _install_fake_db(monkeypatch)
+    client = _make_client()
+    admin_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'admin', 'password': 'secreto123'}).json()['token']}"}
+
+    client.post("/api/users", headers=admin_h, json={"username": "vend_ai", "name": "Vend AI", "password": "Password1!", "role": "vendedor"})
+    vend_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'vend_ai', 'password': 'Password1!'}).json()['token']}"}
+    prod = client.post("/api/products", headers=admin_h, json={"sku": "AI-STK-1", "name": "Mesa AI", "cost": 1000, "price_cash": 2000, "price_credit": 2200, "min_stock": 1}).json()
+    cust = client.post("/api/customers", headers=vend_h, json={"name": "Sin Credito", "phone": "8675559999"}).json()
+
+    # 1) Vendedor NO puede aprobar crédito vía update_customer ni create_customer del asistente
+    esc_upd = client.post(
+        "/api/ai/assistant",
+        headers=vend_h,
+        json={"question": "Modificar cliente\nBuscar: Sin Credito\nDirección: Calle Nueva 1\nCrédito: 25000"},
+    ).json()
+    if esc_upd.get("pending_action"):
+        res_conf = client.post(
+            "/api/ai/assistant/confirm",
+            headers=vend_h,
+            json={"confirmed": True, "action_token": esc_upd["pending_action"]["action_token"]},
+        )
+        assert res_conf.status_code in (400, 403) or res_conf.json().get("result", {}).get("credit_approved") is not True
+    cust_after = next(c for c in store["customers"] if c["_id"] == cust["id"])
+    assert not cust_after.get("credit_approved")
+    assert float(cust_after.get("credit_limit") or 0) == 0.0
+
+    # 2) Replay attack en AIA1: el mismo token NO puede ejecutarse dos veces
+    exp_act = client.post(
+        "/api/ai/assistant",
+        headers=admin_h,
+        json={"question": "Registrar gasto de 350 por flete local en efectivo"},
+    ).json()
+    # Si el LLM está offline, probamos directamente con sign_action
+    from app.routes.ai_actions import sign_action
+    tok = (exp_act.get("pending_action") or {}).get("action_token") or sign_action(
+        {"type": "create_expense", "label": "Registro de gasto", "summary": "Flete", "confirm_message": "ok", "payload": {"concept": "Flete", "amount": 350.0, "method": "efectivo"}},
+        {"id": 1, "role": "admin"},
+    )
+    first_use = client.post("/api/ai/assistant/confirm", headers=admin_h, json={"confirmed": True, "action_token": tok})
+    assert first_use.status_code == 200
+    replay_use = client.post("/api/ai/assistant/confirm", headers=admin_h, json={"confirmed": True, "action_token": tok})
+    assert replay_use.status_code == 400
+
+    # 3) adjust_stock desde asistente debe funcionar (antes crasheaba con TypeError por falta de session)
+    stk_res = client.post(
+        "/api/ai/assistant",
+        headers=admin_h,
+        json={"question": "Ajustar stock\nProducto: AI-STK-1\nCantidad: +4\nMotivo: Ingreso inicial"},
+    ).json()
+    assert stk_res.get("pending_action") is not None
+    stk_conf = client.post(
+        "/api/ai/assistant/confirm",
+        headers=admin_h,
+        json={"confirmed": True, "action_token": stk_res["pending_action"]["action_token"]},
+    )
+    assert stk_conf.status_code == 200
+    assert stk_conf.json()["result"]["stock"] == 4
+
+
+def test_phase1_cash_closing_immutability_and_return_rbac_commission(monkeypatch):
+    store, client, admin_h, prod, cust, sale = _setup_sale_for_returns(monkeypatch)
+    # Crear vendedor y cobrador para probar permisos de devolución con reembolso
+    client.post("/api/users", headers=admin_h, json={"username": "vend_ret", "name": "Vendedor Comision", "password": "Password1!", "role": "vendedor", "commission_pct": 10})
+    vend_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'vend_ret', 'password': 'Password1!'}).json()['token']}"}
+
+    # Vendedor registra venta de 2 piezas ($18,000, comisión 10% = $1,800) y 1 pieza se entrega
+    s2 = client.post(
+        "/api/sales",
+        headers=vend_h,
+        json={"customer_id": cust["id"], "type": "credito", "items": [{"product_id": prod["id"], "qty": 2}], "down_payment": 4000, "num_payments": 2, "frequency": "mensual"},
+    ).json()
+    s2_detail = client.get(f"/api/sales/{s2['id']}", headers=admin_h).json()
+    item_id = s2_detail["items"][0]["id"]
+    d = client.post("/api/deliveries", headers=admin_h, json={"sale_id": s2["id"], "scheduled_date": today(), "items": [{"sale_item_id": item_id, "qty": 1}]}).json()
+    assert client.post(f"/api/deliveries/{d['id']}/status", headers=admin_h, json={"status": "entregada", "received_by": cust["name"], "signature": PHOTO}).status_code == 200
+
+    # Vendedor NO puede autorizar reembolso en efectivo (refund > 0) -> 403
+    bad_ref = client.post(
+        f"/api/sales/{s2['id']}/return",
+        headers=vend_h,
+        json={"sale_item_id": item_id, "qty": 1, "reason": "Defecto", "condition": "vendible", "proof_photo": PHOTO, "refund": 500, "method": "efectivo"},
+    )
+    assert bad_ref.status_code == 403
+
+    # Vendedor SÍ puede devolver físicamente sin reembolso (refund=0), y comisión se recalcula de $1,800 a $900
+    ok_phys = client.post(
+        f"/api/sales/{s2['id']}/return",
+        headers=vend_h,
+        json={"sale_item_id": item_id, "qty": 1, "reason": "Cambio", "condition": "vendible", "proof_photo": PHOTO, "refund": 0},
+    )
+    assert ok_phys.status_code == 200
+    s2_after = client.get(f"/api/sales/{s2['id']}", headers=admin_h).json()
+    assert s2_after["total"] == 9000
+    assert s2_after["commission"] == 900
+
+    # Cerrar caja del día -> no deben permitirse egresos, abonos ni anular pagos de ese día
+    cash = client.get("/api/cash", headers=admin_h).json()
+    expected = cash["expected"]
+    assert client.post("/api/cash/close", headers=admin_h, json={"counted": expected, "expected_confirm": expected, "confirm_counted": expected}).status_code == 200
+
+    assert client.post("/api/expenses", headers=admin_h, json={"concept": "Tardio", "amount": 100, "method": "efectivo"}).status_code >= 400
+    assert client.post(f"/api/sales/{s2['id']}/payments", headers=admin_h, json={"amount": 100, "method": "efectivo"}).status_code >= 400
+    last_payment_id = s2_detail["payments"][0]["id"]
+    assert client.post(f"/api/payments/{last_payment_id}/void", headers=admin_h, json={"reason": "Intento post corte"}).status_code >= 400
+
+
+def test_phase1_tutorial_isolation_and_full_cleanup(monkeypatch):
+    store = _install_fake_db(monkeypatch)
+    client = _make_client()
+    admin_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'admin', 'password': 'secreto123'}).json()['token']}"}
+
+    # Producto real con costo 5000 y stock 2
+    real_prod = client.post("/api/products", headers=admin_h, json={"sku": "REAL-1", "name": "Real Sofa", "cost": 5000, "price_cash": 9000, "price_credit": 10000, "min_stock": 1}).json()
+    client.post(f"/api/products/{real_prod['id']}/adjust", headers=admin_h, json={"qty": 2, "reason": "real"})
+
+    # Sesión de práctica debe crear su PROPIO producto y no usar real_prod ni contaminar caja real
+    tut = client.post("/api/tutorial/session/start", headers=admin_h).json()
+    assert tut["product_id"] != real_prod["id"]
+    tut_sale = client.post(
+        "/api/sales",
+        headers=admin_h,
+        json={"customer_id": tut["customer_id"], "type": "contado", "method": "efectivo", "items": [{"product_id": tut["product_id"], "qty": 1}], "tutorial_session_id": tut["id"]},
+    ).json()
+
+    # Caja real debe seguir en 0 mientras el tutorial está activo
+    assert client.get("/api/cash", headers=admin_h).json()["expected"] == 0
+
+    # Cancelar venta de tutorial con reembolso -> tras limpiar sesión NO debe quedar gasto huérfano ni mutar real_prod
+    assert client.post(f"/api/sales/{tut_sale['id']}/cancel", headers=admin_h, json={"reason": "Prueba", "refund": 1000, "method": "efectivo"}).status_code == 200
+    assert client.post("/api/tutorial/session/cleanup", headers=admin_h, json={"session_id": tut["id"]}).status_code == 200
+    assert len(store.get("expenses", [])) == 0
+    assert len(store.get("sales", [])) == 0
+    assert next(p for p in store["products"] if p["_id"] == real_prod["id"])["stock"] == 2
+
+
+def test_phase1_quote_conversion_preserves_price_and_rejects_expired(monkeypatch):
+    store, client, admin_h, prod, cust, _ = _setup_sale_for_returns(monkeypatch)
+    # Cotización con precio contado 9000 / crédito 9000
+    quote = client.post("/api/quotes", headers=admin_h, json={"customer_id": cust["id"], "items": [{"product_id": prod["id"], "qty": 1}]}).json()
+    assert quote["total_cash"] == 9000
+
+    # Sube precio de catálogo después de cotizar
+    assert client.patch(f"/api/products/{prod['id']}/price", headers=admin_h, json={"price_cash": 12500, "price_credit": 14000}).status_code == 200
+
+    # Convertir cotización respeta precio cotizado (9000) y la marca convertida
+    conv = client.post(
+        "/api/sales",
+        headers=admin_h,
+        json={"customer_id": cust["id"], "type": "contado", "method": "efectivo", "quote_id": quote["id"], "items": [{"product_id": prod["id"], "qty": 1}]},
+    )
+    assert conv.status_code == 200
+    detail = client.get(f"/api/sales/{conv.json()['id']}", headers=admin_h).json()
+    assert detail["total"] == 9000
+
+    # No permite reconvertir la misma cotización ni convertir una vencida
+    assert client.post("/api/sales", headers=admin_h, json={"customer_id": cust["id"], "type": "contado", "quote_id": quote["id"], "items": [{"product_id": prod["id"], "qty": 1}]}).status_code == 400
+    expired_q = client.post("/api/quotes", headers=admin_h, json={"customer_id": cust["id"], "items": [{"product_id": prod["id"], "qty": 1}]}).json()
+    next(q for q in store["quotes"] if q["_id"] == expired_q["id"])["valid_until"] = "2020-01-01"
+    assert client.post("/api/sales", headers=admin_h, json={"customer_id": cust["id"], "type": "contado", "quote_id": expired_q["id"], "items": [{"product_id": prod["id"], "qty": 1}]}).status_code == 400
+
+
+def test_phase1_license_enforcement_blocks_revoked_or_unlicensed(monkeypatch):
+    store = _install_fake_db(monkeypatch, seed_license=False)
+    client = _make_client()
+    tok = client.post("/api/login", json={"username": "admin", "password": "secreto123"}).json()["token"]
+    admin_h = {"Authorization": f"Bearer {tok}"}
+
+    # Sin licencia activada, endpoints de negocio deben bloquearse (403)
+    assert client.get("/api/products", headers=admin_h).status_code == 403
+    assert client.get("/api/license/device").status_code == 200
+
+    # Activar licencia en un equipo y consultar enviando X-Device-Code + X-License-Slot
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "generador-licencias"))
+    import generate_token
+
+    pc = "NF-DEAD-BEEF-CAFE-0001"
+    issued = generate_token.build_token(pc, "mes", save=False, token_id=501)
+    assert client.post("/api/license/activate", json={"token": issued["token"], "slot": "web", "device_code": pc}).status_code == 200
+
+    licensed_h = {**admin_h, "X-Device-Code": pc, "X-License-Slot": "web"}
+    assert client.get("/api/products", headers=licensed_h).status_code == 200
+
+    # Revocar licencia en BD -> vuelve a bloquear con 403 inmediatamente
+    store["licenses"][0]["revoked"] = True
+    assert client.get("/api/products", headers=licensed_h).status_code == 403
+
+
+def test_phase2_partial_puts_settings_discounts_rbac_and_roles(monkeypatch):
+    store = _install_fake_db(monkeypatch)
+    client = _make_client()
+    admin_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'admin', 'password': 'secreto123'}).json()['token']}"}
+
+    # 1) PUT /products parcial preserva cost, min_stock, spec_3d, etc.
+    p = client.post(
+        "/api/products",
+        headers=admin_h,
+        json={"sku": "PRT-1", "name": "Original", "cost": 950, "price_cash": 1000, "price_credit": 1200, "min_stock": 3, "color": "Nogal"},
+    ).json()
+    assert client.put(f"/api/products/{p['id']}", headers=admin_h, json={"name": "Renombrado"}).status_code == 200
+    p_after = next(x for x in store["products"] if x["_id"] == p["id"])
+    assert p_after["name"] == "Renombrado"
+    assert p_after["cost"] == 950 and p_after["min_stock"] == 3 and p_after["sku"] == "PRT-1"
+
+    # 2) PUT /customers parcial preserva name/phone/neighborhood
+    c = client.post("/api/customers", headers=admin_h, json={"name": "Cliente Parcial", "phone": "8671230000", "neighborhood": "Centro"}).json()
+    assert client.put(f"/api/customers/{c['id']}", headers=admin_h, json={"address": "Nueva 123"}).status_code == 200
+    c_after = next(x for x in store["customers"] if x["_id"] == c["id"])
+    assert c_after["address"] == "Nueva 123" and c_after["neighborhood"] == "Centro" and c_after["name"] == "Cliente Parcial"
+
+    # 3) Settings: 0 en seller_max_discount_pct NO se convierte en 10; quote_valid_days se respeta
+    assert client.put("/api/settings", headers=admin_h, json={"seller_max_discount_pct": 0, "quote_valid_days": 7}).status_code == 200
+    assert client.get("/api/settings", headers=admin_h).json()["seller_max_discount_pct"] == 0
+    q = client.post("/api/quotes", headers=admin_h, json={"customer_id": c["id"], "items": [{"product_id": p["id"], "qty": 1}]}).json()
+    assert q["valid_until"] == add_days(today(), 7)
+
+    # 4) Descuento contado nunca debajo del costo para vendedor (cost 950, price 1000 -> máx 50, rechaza 100)
+    assert client.post("/api/users", headers=admin_h, json={"username": "vend_p2", "name": "Vend P2", "password": "Password1!", "role": "vendedor"}).status_code == 200
+    assert client.post("/api/users", headers=admin_h, json={"username": "cob_p2", "name": "Cobrador P2", "password": "Password1!", "role": "cobrador"}).status_code == 200
+    assert client.post("/api/users", headers=admin_h, json={"username": "bod_p2", "name": "Bodega P2", "password": "Password1!", "role": "bodega"}).status_code == 200
+    assert client.post("/api/users", headers=admin_h, json={"username": "rep_p2", "name": "Repartidor P2", "password": "Password1!", "role": "repartidor"}).status_code == 200
+
+    vend_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'vend_p2', 'password': 'Password1!'}).json()['token']}"}
+    bod_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'bod_p2', 'password': 'Password1!'}).json()['token']}"}
+    rep_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'rep_p2', 'password': 'Password1!'}).json()['token']}"}
+
+    assert client.post("/api/sales", headers=vend_h, json={"customer_id": c["id"], "type": "contado", "discount": 100, "items": [{"product_id": p["id"], "qty": 1}]}).status_code == 400
+    ok_sale = client.post("/api/sales", headers=vend_h, json={"customer_id": c["id"], "type": "contado", "discount": 50, "items": [{"product_id": p["id"], "qty": 1}]})
+    assert ok_sale.status_code == 200
+
+    # 5) PII & AI isolation por rol
+    client.put(f"/api/customers/{c['id']}/credit", headers=admin_h, json={"id_checked": True, "credit_approved": True, "credit_limit": 5000, "curp": "CURP123", "ine_folio": "INE123", "email": "privado@test.mx", "spouse_name": "Esposo"})
+    bod_sale = client.get(f"/api/sales/{ok_sale.json()['id']}", headers=bod_h).json()
+    assert "curp" not in bod_sale.get("customerData", {})
+    assert "ine_folio" not in bod_sale.get("customerData", {})
+    assert "email" not in client.get(f"/api/customers/{c['id']}/summary", headers=vend_h).json()["customer"]
+    assert "ai_providers_status" not in client.get("/api/settings", headers=rep_h).json()
+
+    ai_rep = client.post("/api/ai/assistant", headers=rep_h, json={"question": "hola"}).json()
+    assert "total_ventas_hoy" not in ai_rep.get("context", {})
+    assert "por_cobrar" not in ai_rep.get("context", {})
+
+    # 6) reload_env no borra variables del entorno del sistema
+    from app.db import reload_env
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-system-preserved")
+    reload_env()
+    assert os.environ.get("OPENAI_API_KEY") == "sk-system-preserved"
+
+    # 7) /license/device no expone customer sin autenticar
+    dev_unauth = client.get("/api/license/device", params={"device_code": "NF-TEST-0000-0000-0001"}).json()
+    assert dev_unauth.get("customer") is None
+
+
+def test_phase3_backend_medium_fixes(monkeypatch):
+    store = _install_fake_db(monkeypatch)
+    client = _make_client()
+    admin_token = client.post("/api/login", json={"username": "admin", "password": "secreto123"}).json()["token"]
+    admin_h = {"Authorization": f"Bearer {admin_token}"}
+
+    # Decimal rounding precision in cents()
+    from app.util import cents
+    assert cents(1.005) == 101
+    assert cents(19.995) == 2000
+    assert cents("10.075") == 1008
+
+    # Create users for ownership/RBAC checks
+    assert client.post("/api/users", headers=admin_h, json={"username": "rep_a", "name": "Repartidor A", "password": "Password1!", "role": "repartidor"}).status_code == 200
+    assert client.post("/api/users", headers=admin_h, json={"username": "rep_b", "name": "Repartidor B", "password": "Password1!", "role": "repartidor"}).status_code == 200
+    assert client.post("/api/users", headers=admin_h, json={"username": "cob_p3", "name": "Cobrador P3", "password": "Password1!", "role": "cobrador"}).status_code == 200
+
+    rep_a_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'rep_a', 'password': 'Password1!'}).json()['token']}"}
+    rep_b_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'rep_b', 'password': 'Password1!'}).json()['token']}"}
+    cob_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'cob_p3', 'password': 'Password1!'}).json()['token']}"}
+
+    # Unificar criterio de stock bajo (available <= min_stock cuando min_stock > 0)
+    prod = client.post(
+        "/api/products",
+        headers=admin_h,
+        json={"sku": "LOW-3", "name": "Mueble Stock Unificado", "cost": 1000, "price_cash": 2000, "price_credit": 2400, "min_stock": 1},
+    ).json()
+    client.post(f"/api/products/{prod['id']}/adjust", headers=admin_h, json={"qty": 2, "reason": "Carga inicial"})
+    cust = client.post("/api/customers", headers=admin_h, json={"name": "Ana", "phone": "8671110000"}).json()
+
+    # Venta de 1 unidad pendiente de entrega -> stock=2, reserved=1, available=1 == min_stock(1) -> stock bajo
+    s1 = client.post(
+        "/api/sales",
+        headers=admin_h,
+        json={"customer_id": cust["id"], "type": "contado", "items": [{"product_id": prod["id"], "qty": 1}]},
+    ).json()
+    assert client.get("/api/alerts", headers=admin_h).json()["low_stock_count"] == 1
+    assert len(client.get("/api/dashboard", headers=admin_h).json()["low_stock"]) == 1
+    assert len(client.post("/api/ai/assistant", headers=admin_h, json={"question": "resumen"}).json()["context"]["stock_bajo"]) == 1
+
+    # Venta contado de 2 piezas de $1,000 (total 2000): devolver 1 con reembolso > valor devuelto (1200 > 1000) falla
+    p2 = client.post(
+        "/api/products",
+        headers=admin_h,
+        json={"sku": "RET-C3", "name": "Silla Contado", "cost": 500, "price_cash": 1000, "price_credit": 1200, "min_stock": 0},
+    ).json()
+    client.post(f"/api/products/{p2['id']}/adjust", headers=admin_h, json={"qty": 5, "reason": "Stock"})
+    s_cont = client.post(
+        "/api/sales",
+        headers=admin_h,
+        json={"customer_id": cust["id"], "type": "contado", "items": [{"product_id": p2["id"], "qty": 2}]},
+    ).json()
+    s1_detail = client.get(f"/api/sales/{s1['id']}", headers=admin_h).json()
+    s_cont_detail = client.get(f"/api/sales/{s_cont['id']}", headers=admin_h).json()
+    rep_b_id = next(u["_id"] for u in store["users"] if u["username"] == "rep_b")
+    deliv = client.post(
+        "/api/deliveries",
+        headers=admin_h,
+        json={
+            "sale_id": s_cont["id"],
+            "scheduled_date": today(),
+            "driver_id": rep_b_id,
+            "lat": 27.5,
+            "lng": -99.5,
+            "items": [{"sale_item_id": s_cont_detail["items"][0]["id"], "qty": 2}],
+        },
+    ).json()
+    did = deliv["id"]
+
+    # Repartidor A NO puede operar ready/checklist/assign-trip sobre entrega de Repartidor B
+    assert client.post(f"/api/deliveries/{did}/ready", headers=rep_a_h, json={"ready": True}).status_code == 403
+    assert client.get(f"/api/deliveries/{did}/checklist", headers=rep_a_h).status_code == 403
+    assert client.post(
+        f"/api/deliveries/{did}/checklist",
+        headers=rep_a_h,
+        json={"items": [], "confirmed": False},
+    ).status_code == 403
+    assert client.post("/api/deliveries/assign-trip", headers=rep_a_h, json={"delivery_ids": [did], "trip_no": 2}).status_code == 403
+
+    # Repartidor B sí confirma checklist y asigna trip_no=2 -> /delivery-routes respeta trip_no=2
+    chk = client.get(f"/api/deliveries/{did}/checklist", headers=rep_b_h).json()
+    assert client.post(
+        f"/api/deliveries/{did}/checklist",
+        headers=rep_b_h,
+        json={"items": [{"key": i["key"], "qty_checked": i["qty_expected"]} for i in chk["items"]], "confirmed": True},
+    ).status_code == 200
+    assert client.post("/api/deliveries/assign-trip", headers=rep_b_h, json={"delivery_ids": [did], "trip_no": 2}).status_code == 200
+    routes = client.get("/api/delivery-routes", headers=admin_h, params={"date": today()}).json()
+    assert routes["trips"][0]["trip_no"] == 2
+
+    # Entregar con pago reportado y verificar que cobrador puede descartarlo (200)
+    png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+    assert client.post(f"/api/deliveries/{did}/status", headers=rep_b_h, json={"status": "en_ruta"}).status_code == 200
+    assert client.post(
+        f"/api/deliveries/{did}/status",
+        headers=rep_b_h,
+        json={"status": "entregada", "received_by": "Ana", "signature": png, "paid": False},
+    ).status_code == 200
+
+    # Devolución en contado con reembolso > valor devuelto (1200 > 1000) debe rechazarse
+    bad_ret = client.post(
+        f"/api/sales/{s_cont['id']}/return",
+        headers=admin_h,
+        json={"sale_item_id": s_cont_detail["items"][0]["id"], "qty": 1, "condition": "vendible", "reason": "Defecto", "proof_photo": png, "refund": 1200},
+    )
+    assert bad_ret.status_code == 400
+
+    # Asistente IA: Buscar vs Nombre al modificar cliente permite renombrar sin perder objetivo
+    ask = client.post("/api/ai/assistant", headers=admin_h, json={"question": "Modificar cliente\nBuscar: Ana\nNombre: Ana Maria"})
+    assert ask.status_code == 200
+    pending = ask.json().get("pending_action")
+    assert pending and pending["payload"].get("search_name") == "Ana" and pending["payload"].get("name") == "Ana Maria"
+    exec_res = client.post(
+        "/api/ai/assistant/confirm",
+        headers=admin_h,
+        json={"action_token": pending["action_token"], "confirmed": True},
+    )
+    assert exec_res.status_code == 200
+    assert any(c.get("name") == "Ana Maria" for c in store["customers"])
+
+    # Cambio de contraseña revoca JWT anterior inmediatamente (token_version)
+    assert client.put("/api/auth/password", headers=rep_b_h, json={"current_password": "Password1!", "new_password": "Password2!"}).status_code == 200
+    assert client.get("/api/products", headers=rep_b_h).status_code == 401
+    new_rep_b_h = {"Authorization": f"Bearer {client.post('/api/login', json={'username': 'rep_b', 'password': 'Password2!'}).json()['token']}"}
+    assert client.get("/api/products", headers=new_rep_b_h).status_code == 200
+
+    # Desactivar cobrador o usuario + dismiss pending payment por cobrador
+    deliv2 = client.post(
+        "/api/deliveries",
+        headers=admin_h,
+        json={"sale_id": s1["id"], "scheduled_date": today(), "driver_id": rep_b_id, "items": [{"sale_item_id": s1_detail["items"][0]["id"], "qty": 1}]},
+    ).json()
+    chk2 = client.get(f"/api/deliveries/{deliv2['id']}/checklist", headers=rep_b_h if False else new_rep_b_h).json()
+    client.post(f"/api/deliveries/{deliv2['id']}/checklist", headers=new_rep_b_h, json={"items": [{"key": i["key"], "qty_checked": i["qty_expected"]} for i in chk2["items"]], "confirmed": True})
+    client.post(f"/api/deliveries/{deliv2['id']}/status", headers=new_rep_b_h, json={"status": "en_ruta"})
+    # Simular pago pendiente directo en entrega para probar dismiss de cobrador
+    store["deliveries"][-1]["status"] = "entregada"
+    store["deliveries"][-1]["paid_reported"] = True
+    store["deliveries"][-1]["reported_amount"] = 100
+    assert client.post(f"/api/pending-payments/{deliv2['id']}/dismiss", headers=cob_h, json={"reason": "No procedió"}).status_code == 200
+
+    # legacy ai_api_key solo se asocia a gemini, no a groq
+    from app.routes.ai import _provider_candidates
+    store["settings"] = [{"_id": 1, "ai_provider": "groq", "ai_api_key": "AIza-legacy-gemini-only", "ai_keys": {}}]
+    cands = _provider_candidates(False, only_provider="groq")
+    assert all(c["apiKey"] != "AIza-legacy-gemini-only" for c in cands)
+
+    # Generador de licencias: mobile-only no cobra PCs extra, redacta errores Mongo y conserva slots al renovar
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "generador-licencias"))
+    import generate_token
+
+    mob_only = generate_token.build_token(
+        "NF-1111-2222-3333-4444",
+        "mes",
+        allowed_slots=["mobile"],
+        computers_count=4,
+        mobile_uses=2,
+        include_implementation=False,
+        save=False,
+    )
+    assert mob_only["extra_computers_cost"] == 0
+    assert mob_only["web_max_uses"] == 0 and mob_only["mobile_max_uses"] == 2
+    assert generate_token.verify_token(mob_only["token"])["valid"] is True
+
+    monkeypatch.setenv("MONGO_URL", "mongodb://invalid-secret-uri:27017")
+    monkeypatch.setattr(generate_token, "_mongo_client_and_db", lambda: (_ for _ in ()).throw(RuntimeError("mongodb://user:pass@secret-host")))
+    hstat = generate_token.health_status()
+    assert hstat["mongo_connected"] is False and "secret-host" not in str(hstat.get("mongo_error") or "")
+
+
 
 
 

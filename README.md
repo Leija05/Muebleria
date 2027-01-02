@@ -1,1 +1,34 @@
-# Muebleria
+# Nova Furniture / Mobiko
+
+Plataforma integral de gestión mueblera (ventas de contado y crédito sin intereses, inventario 3D, cobranza, entregas con rastreo GPS y generación de documentos).
+
+## Estructura del proyecto
+
+- `muebleria-backend/`: API REST en **Python + FastAPI + MongoDB** (`pytest` para pruebas).
+- `MuebleriaPage/`: Aplicación **React + Vite + TypeScript + Tailwind + Electron** (Web y escritorio Windows).
+- `MuebleriaMobil/`: Aplicación **Flutter** (Android / Web móvil para vendedores, cobradores, repartidores y bodega).
+- `generador-licencias/`: Consola y CLI local para emisión y renovación de tokens `NF1`.
+- `landing/`: Sitio comercial público **React + Vite + TypeScript** desplegado en Vercel.
+
+## Desarrollo rápido
+
+```bash
+# Backend
+cd muebleria-backend && pip install -r requirements.txt && python run.py
+
+# Web / Escritorio
+cd MuebleriaPage && npm install && npm run dev:web
+
+# Móvil
+cd MuebleriaMobil && flutter pub get && flutter run
+
+# Landing
+cd landing && npm install && npm run dev
+```
+
+## Pruebas
+
+- Backend: `cd muebleria-backend && pytest -v`
+- Web: `cd MuebleriaPage && npm run typecheck && npm run lint && npm test`
+- Móvil: `cd MuebleriaMobil && flutter analyze && flutter test`
+- Landing: `cd landing && npx tsc --noEmit && npm run build`

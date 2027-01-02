@@ -11,6 +11,11 @@ import {
   FormField,
   SearchFilterBar,
   KpiCard,
+  QueryErrorState,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
   toastHelpers,
   type Column,
 } from '@components/ui';
@@ -124,7 +129,7 @@ export function CustomersPage() {
   const [creditFilter, setCreditFilter] = useState('');
   const debouncedSearch = useDebounce(search, 250);
 
-  const { data: customers = [], isLoading } = useCustomers(debouncedSearch || undefined);
+  const { data: customers = [], isLoading, isError, error, refetch } = useCustomers(debouncedSearch || undefined);
   const { data: settings } = useSettings();
   const createCustomer = useCreateCustomer();
   const updateCustomer = useUpdateCustomer();
@@ -136,6 +141,7 @@ export function CustomersPage() {
   const [printCreditCustomer, setPrintCreditCustomer] = useState<CustomerRecord | null>(null);
   const [printBlankCredit, setPrintBlankCredit] = useState(false);
   const [showExtendedCreditFields, setShowExtendedCreditFields] = useState(false);
+  const [modalTab, setModalTab] = useState<'general' | 'credit'>('general');
 
   const { data: summary, isLoading: loadingSummary } = useCustomerSummary(profileCustomerId);
 
@@ -152,6 +158,7 @@ export function CustomersPage() {
 
   const openNewModal = () => {
     setEditingCustomer(null);
+    setModalTab('general');
     setShowExtendedCreditFields(false);
     customerForm.reset(
       tutorialSession
@@ -190,6 +197,7 @@ export function CustomersPage() {
 
   const openEditModal = (customer: CustomerRecord) => {
     setEditingCustomer(customer);
+    setModalTab('general');
     const hasExtendedCredit = Boolean(
       (customer.spouse_name ?? '').trim() !== '' ||
       (customer.personal_refs?.length ?? 0) > 0 ||
@@ -440,6 +448,10 @@ export function CustomersPage() {
         }
       />
 
+      {isError && (
+        <QueryErrorState title="No se pudieron cargar los clientes" error={error} onRetry={() => void refetch()} />
+      )}
+
       <Card>
         <CardContent>
           <SearchFilterBar
@@ -481,7 +493,14 @@ export function CustomersPage() {
         title={editingCustomer ? `Editar cliente: ${editingCustomer.name}` : 'Nuevo cliente'}
         size="lg"
       >
-        <div className="space-y-6">
+        <Tabs defaultValue="general" value={editingCustomer && isAdmin ? modalTab : 'general'} onChange={(v) => setModalTab(v as 'general' | 'credit')} variant="soft">
+          {editingCustomer && isAdmin && (
+            <TabsList className="mb-4">
+              <TabsTrigger value="general">Datos y solicitud</TabsTrigger>
+              <TabsTrigger value="credit">Crédito y autorización</TabsTrigger>
+            </TabsList>
+          )}
+          <TabsContent value="general" className="mt-0">
           <form onSubmit={(e) => void handleSaveCustomer(e)} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={customerForm.control} name="name" label="Nombre completo" required />
@@ -588,8 +607,10 @@ export function CustomersPage() {
               </Button>
             </div>
           </form>
+          </TabsContent>
 
           {editingCustomer && isAdmin && (
+            <TabsContent value="credit" className="mt-0">
             <form
               onSubmit={(e) => void handleSaveCredit(e)}
               className="p-4 rounded-xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200 dark:border-neutral-700 space-y-4"
@@ -645,8 +666,9 @@ export function CustomersPage() {
                 </Button>
               </div>
             </form>
+            </TabsContent>
           )}
-        </div>
+        </Tabs>
       </Modal>
 
       {/* Modal Expediente 360° del cliente */}

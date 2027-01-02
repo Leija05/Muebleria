@@ -83,7 +83,7 @@ class _DashboardPageState extends State<DashboardPage> {
                       crossAxisCount: wide ? 4 : 2,
                       crossAxisSpacing: 10,
                       mainAxisSpacing: 10,
-                      childAspectRatio: wide ? 1.35 : 1.32,
+                      childAspectRatio: wide ? 1.25 : 1.12,
                       primary: false,
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),

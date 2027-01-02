@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../ai.dart';
@@ -20,6 +19,7 @@ class _AI3DViewerState extends State<AI3DViewer> {
   double _yaw = 0.62;
   double _pitch = 0.34;
   double _zoom = 1.0;
+  double _baseZoom = 1.0;
 
   @override
   Widget build(BuildContext context) {
@@ -69,21 +69,18 @@ class _AI3DViewerState extends State<AI3DViewer> {
                 ),
               )
             else
-              RawGestureDetector(
+              GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                gestures: <Type, GestureRecognizerFactory<_RotateGestureRecognizer>>{
-                  _RotateGestureRecognizer:
-                      GestureRecognizerFactoryWithHandlers<_RotateGestureRecognizer>(
-                    () => _RotateGestureRecognizer(),
-                    (recognizer) {
-                      recognizer.onUpdate = (details) {
-                        setState(() {
-                          _yaw += details.delta.dx * 0.011;
-                          _pitch = (_pitch + details.delta.dy * 0.008).clamp(0.05, 1.32);
-                        });
-                      };
-                    },
-                  ),
+                onScaleStart: (details) => _baseZoom = _zoom,
+                onScaleUpdate: (details) {
+                  setState(() {
+                    if (details.pointerCount >= 2) {
+                      _zoom = (_baseZoom * details.scale).clamp(0.55, 2.2);
+                    } else {
+                      _yaw += details.focalPointDelta.dx * 0.011;
+                      _pitch = (_pitch + details.focalPointDelta.dy * 0.008).clamp(0.05, 1.32);
+                    }
+                  });
                 },
                 child: CustomPaint(
                   size: Size.infinite,
@@ -99,44 +96,47 @@ class _AI3DViewerState extends State<AI3DViewer> {
             if (hasModel)
               Positioned(
                 top: 10,
-                right: 10,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: scheme.surface.withValues(alpha: .9),
-                    borderRadius: BorderRadius.circular(99),
-                    border: Border.all(color: scheme.outlineVariant.withValues(alpha: .6)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.pan_tool_alt_outlined,
-                          size: 13, color: scheme.onSurfaceVariant),
-                      const SizedBox(width: 5),
-                      Text('Pulsa y arrastra para rotar',
-                          style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w600,
-                              color: scheme.onSurfaceVariant)),
-                    ],
-                  ),
-                ),
-              ),
-            if (hasModel)
-              Positioned(
-                top: 10,
                 left: 10,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: scheme.surface.withValues(alpha: .92),
-                    borderRadius: BorderRadius.circular(99),
-                    border: Border.all(color: scheme.outlineVariant.withValues(alpha: .6)),
-                  ),
-                  child: Text(
-                    '${widget.spec!.widthCm} × ${widget.spec!.heightCm} × ${widget.spec!.depthCm} cm',
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-                  ),
+                right: 10,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  runSpacing: 6,
+                  spacing: 6,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: scheme.surface.withValues(alpha: .92),
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(color: scheme.outlineVariant.withValues(alpha: .6)),
+                      ),
+                      child: Text(
+                        '${widget.spec!.widthCm} × ${widget.spec!.heightCm} × ${widget.spec!.depthCm} cm',
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: scheme.surface.withValues(alpha: .9),
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(color: scheme.outlineVariant.withValues(alpha: .6)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.pan_tool_alt_outlined,
+                              size: 13, color: scheme.onSurfaceVariant),
+                          const SizedBox(width: 5),
+                          Text('Arrastra o pellizca',
+                              style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: scheme.onSurfaceVariant)),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             if (hasModel)
@@ -159,6 +159,7 @@ class _AI3DViewerState extends State<AI3DViewer> {
                       onTap: () => setState(() {
                         _yaw = 0;
                         _pitch = 0.16;
+                        _zoom = 1.0;
                       }),
                     ),
                     _PresetPill(
@@ -166,6 +167,7 @@ class _AI3DViewerState extends State<AI3DViewer> {
                       onTap: () => setState(() {
                         _yaw = math.pi / 2;
                         _pitch = 0.16;
+                        _zoom = 1.0;
                       }),
                     ),
                     _PresetPill(
@@ -173,6 +175,7 @@ class _AI3DViewerState extends State<AI3DViewer> {
                       onTap: () => setState(() {
                         _yaw = 0;
                         _pitch = 1.25;
+                        _zoom = 1.0;
                       }),
                     ),
                   ],
@@ -204,13 +207,6 @@ class _AI3DViewerState extends State<AI3DViewer> {
         ),
       ),
     );
-  }
-}
-
-class _RotateGestureRecognizer extends PanGestureRecognizer {
-  @override
-  void rejectGesture(int pointer) {
-    acceptGesture(pointer);
   }
 }
 
@@ -277,7 +273,7 @@ class _AI3DPainter extends CustomPainter {
     final x1 = p.x * cy - p.z * sy;
     final z1 = p.x * sy + p.z * cy;
     final y2 = p.y * cp - z1 * sp;
-    final z2 = -z1 * cp - p.y * sp;
+    final z2 = p.y * sp + z1 * cp;
     return _Vec3(x1, y2, z2);
   }
 
@@ -314,10 +310,10 @@ class _AI3DPainter extends CustomPainter {
   }
 
   Offset _project(_Vec3 cam, Size size, double scale) {
-    final perspective = 1.0 / math.max(0.35, 1.0 + cam.z * 0.075);
+    final perspective = 1.0 / math.max(0.35, 1.0 - cam.z * 0.075);
     return Offset(
       size.width * 0.5 + cam.x * scale * perspective,
-      size.height * 0.66 - cam.y * scale * perspective,
+      size.height * 0.52 - cam.y * scale * perspective,
     );
   }
 
@@ -327,6 +323,7 @@ class _AI3DPainter extends CustomPainter {
       1.2,
       math.max(spec.widthCm, math.max(spec.heightCm, spec.depthCm)) / 100.0,
     );
+    final midY = (spec.heightCm / 100.0) * 0.45;
     final scale = (math.min(size.width, size.height) * 0.44 * zoom) / maxSpan;
     const light = _Vec3(0.45, 0.82, 0.36);
 
@@ -335,11 +332,11 @@ class _AI3DPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
     for (var i = -2; i <= 2; i++) {
-      final a = _project(_rotateCamera(_Vec3(i * 0.5, 0, -1.2)), size, scale);
-      final b = _project(_rotateCamera(_Vec3(i * 0.5, 0, 1.2)), size, scale);
+      final a = _project(_rotateCamera(_Vec3(i * 0.5, -midY, -1.2)), size, scale);
+      final b = _project(_rotateCamera(_Vec3(i * 0.5, -midY, 1.2)), size, scale);
       canvas.drawLine(a, b, gridPaint);
-      final c = _project(_rotateCamera(_Vec3(-1.2, 0, i * 0.5)), size, scale);
-      final d = _project(_rotateCamera(_Vec3(1.2, 0, i * 0.5)), size, scale);
+      final c = _project(_rotateCamera(_Vec3(-1.2, -midY, i * 0.5)), size, scale);
+      final d = _project(_rotateCamera(_Vec3(1.2, -midY, i * 0.5)), size, scale);
       canvas.drawLine(c, d, gridPaint);
     }
 
@@ -352,32 +349,59 @@ class _AI3DPainter extends CustomPainter {
       final cy = part.position[1];
       final cz = part.position[2];
       final baseColor = parseHex(part.colorHex, AppColors.brand);
+      final isRound = part.kind == 'cylinder' || part.kind == 'sphere';
 
-      final local = <_Vec3>[
-        _Vec3(-w, -h, -d),
-        _Vec3(w, -h, -d),
-        _Vec3(w, h, -d),
-        _Vec3(-w, h, -d),
-        _Vec3(-w, -h, d),
-        _Vec3(w, -h, d),
-        _Vec3(w, h, d),
-        _Vec3(-w, h, d),
-      ];
-      final rotated = local.map((p) {
-        final r = _rotateLocal(p, part.rotation);
-        return _rotateCamera(_Vec3(r.x + cx, r.y + cy, r.z + cz));
-      }).toList();
+      List<_Vec3> rotated;
+      List<List<int>> quads;
+      if (isRound) {
+        const sides = 8;
+        final rx = w;
+        final rz = d;
+        final local = <_Vec3>[];
+        for (var i = 0; i < sides; i++) {
+          final a = (i * 2 * math.pi) / sides;
+          local.add(_Vec3(rx * math.cos(a), -h, rz * math.sin(a)));
+        }
+        for (var i = 0; i < sides; i++) {
+          final a = (i * 2 * math.pi) / sides;
+          local.add(_Vec3(rx * math.cos(a), h, rz * math.sin(a)));
+        }
+        rotated = local.map((p) {
+          final r = _rotateLocal(p, part.rotation);
+          return _rotateCamera(_Vec3(r.x + cx, r.y + cy - midY, r.z + cz));
+        }).toList();
+        quads = <List<int>>[
+          for (var i = 0; i < sides; i++)
+            [i, (i + 1) % sides, sides + ((i + 1) % sides), sides + i],
+          [for (var i = sides - 1; i >= 0; i--) i],
+          [for (var i = sides; i < sides * 2; i++) i],
+        ];
+      } else {
+        final local = <_Vec3>[
+          _Vec3(-w, -h, -d),
+          _Vec3(w, -h, -d),
+          _Vec3(w, h, -d),
+          _Vec3(-w, h, -d),
+          _Vec3(-w, -h, d),
+          _Vec3(w, -h, d),
+          _Vec3(w, h, d),
+          _Vec3(-w, h, d),
+        ];
+        rotated = local.map((p) {
+          final r = _rotateLocal(p, part.rotation);
+          return _rotateCamera(_Vec3(r.x + cx, r.y + cy - midY, r.z + cz));
+        }).toList();
+        // Strictly outward CCW faces
+        quads = const <List<int>>[
+          [4, 5, 6, 7],
+          [1, 0, 3, 2],
+          [5, 1, 2, 6],
+          [0, 4, 7, 3],
+          [7, 6, 2, 3],
+          [0, 1, 5, 4],
+        ];
+      }
       final projected = rotated.map((c) => _project(c, size, scale)).toList();
-
-      // Strictly outward CCW faces
-      const quads = <List<int>>[
-        [4, 5, 6, 7],
-        [1, 0, 3, 2],
-        [5, 1, 2, 6],
-        [0, 4, 7, 3],
-        [7, 6, 2, 3],
-        [0, 1, 5, 4],
-      ];
       for (final q in quads) {
         final p0 = projected[q[0]];
         final p1 = projected[q[1]];

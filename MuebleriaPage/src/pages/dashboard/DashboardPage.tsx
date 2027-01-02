@@ -84,7 +84,7 @@ export function DashboardPage() {
         </Card>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-6 gap-4">
         <KpiCard
           label="Ventas de hoy"
           value={mxn(data?.sales_today)}
@@ -184,9 +184,13 @@ export function DashboardPage() {
                         ]}
                         contentStyle={{
                           borderRadius: '12px',
-                          border: '1px solid #e5e5e5',
+                          border: '1px solid rgba(128,128,128,0.28)',
+                          backgroundColor: 'rgba(28, 26, 24, 0.94)',
+                          color: '#fffaf4',
                           fontSize: '12px',
                         }}
+                        itemStyle={{ color: '#ffe5ae' }}
+                        labelStyle={{ color: '#fffaf4', fontWeight: 600 }}
                       />
                       <Bar dataKey="total" name="total" fill="#b4532a" radius={[6, 6, 0, 0]} />
                       <Bar dataKey="commission" name="commission" fill="#f18159" radius={[6, 6, 0, 0]} />

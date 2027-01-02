@@ -25,7 +25,7 @@ import type { LucideIcon } from 'lucide-react';
 import { Button, Modal, toastHelpers } from '@components/ui';
 import { useAuth } from '@lib/auth';
 import { getDefaultRouteForRole } from '@lib/auth/permissions';
-import { api, updateStoredUser } from '@lib/api';
+import { api, getApiBaseUrl, getToken, updateStoredUser } from '@lib/api';
 import {
   clearTutorialSession,
   getTutorialSession,
@@ -350,6 +350,42 @@ export function FirstRunTutorial() {
     }
   }, [user?.id, sandboxSession, queryClient]);
 
+  // Limpia sesión huérfana tras recarga o cierre inesperado de pestaña/ventana
+  useEffect(() => {
+    if (!user?.id || guided || open) return;
+    const orphan = getTutorialSession(user.id);
+    if (orphan) {
+      void cleanupSandbox();
+    }
+  }, [user?.id, guided, open, cleanupSandbox]);
+
+  useEffect(() => {
+    if (!sandboxSession?.id) return;
+    const onPageHide = () => {
+      const token = getToken();
+      if (!token) return;
+      let deviceCode: string | null = null;
+      try {
+        deviceCode = localStorage.getItem('nova:device_code');
+      } catch {
+        deviceCode = null;
+      }
+      void fetch(`${getApiBaseUrl()}/api/tutorial/session/cleanup`, {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-License-Slot': 'web',
+          ...(deviceCode ? { 'X-Device-Code': deviceCode } : {}),
+        },
+        body: JSON.stringify({ session_id: sandboxSession.id }),
+      }).catch(() => undefined);
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => window.removeEventListener('pagehide', onPageHide);
+  }, [sandboxSession?.id]);
+
   const finish = useCallback(
     async (wasGuided = false) => {
       if (finishing) return;
@@ -451,7 +487,7 @@ export function FirstRunTutorial() {
       target.style.outlineOffset = '4px';
       target.style.boxShadow = '0 0 0 8px rgba(234,88,12,.26), 0 10px 24px rgba(0,0,0,.28)';
       target.style.borderRadius = target.style.borderRadius || '12px';
-      target.style.zIndex = '1201';
+      target.style.zIndex = '1245';
       if (!target.style.position) target.style.position = 'relative';
 
       const pulse = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -601,7 +637,7 @@ export function FirstRunTutorial() {
 
       {guided && activeGuided && (
         <>
-          <div className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-[119] flex items-center gap-2 rounded-full border border-emerald-300 bg-emerald-50/95 px-4 py-1.5 text-xs font-semibold text-emerald-900 shadow-lg backdrop-blur dark:border-emerald-700 dark:bg-emerald-950/90 dark:text-emerald-100">
+          <div className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-[1240] flex items-center gap-2 rounded-full border border-emerald-300 bg-emerald-50/95 px-4 py-1.5 text-xs font-semibold text-emerald-900 shadow-lg backdrop-blur dark:border-emerald-700 dark:bg-emerald-950/90 dark:text-emerald-100">
             <FlaskConical className="h-3.5 w-3.5 shrink-0" />
             <span>
               Modo Práctica · {sandboxSession?.customer_name ?? 'Cliente de Prueba'} · Todo se borrará al salir
@@ -609,7 +645,7 @@ export function FirstRunTutorial() {
           </div>
 
           <section
-            className="pointer-events-auto fixed bottom-4 right-4 z-[120] w-[min(26rem,calc(100vw-2rem))] rounded-2xl border-2 border-primary-400 bg-white p-4 shadow-2xl dark:border-primary-700 dark:bg-neutral-900"
+            className="pointer-events-auto fixed bottom-4 right-4 z-[1250] w-[min(26rem,calc(100vw-2rem))] rounded-2xl border-2 border-primary-400 bg-white p-4 shadow-2xl dark:border-primary-700 dark:bg-neutral-900"
             aria-live="polite"
           >
             <div className="flex items-center justify-between gap-2">

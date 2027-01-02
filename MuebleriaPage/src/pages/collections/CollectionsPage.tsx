@@ -10,6 +10,7 @@ import {
   Modal,
   FormField,
   KpiCard,
+  QueryErrorState,
   toastHelpers,
   type Column,
 } from '@components/ui';
@@ -26,10 +27,11 @@ import { SuccessCelebration } from '@components/ui/SuccessCelebration';
 export function CollectionsPage() {
   const [celebration, setCelebration] = useState<{ title: string; detail?: string; amount?: string } | null>(null);
   const { user } = useAuth();
-  const isAdmin = ((user?.role as Role) ?? 'vendedor') === 'admin';
+  const userRole = (user?.role as Role) ?? 'vendedor';
+  const canDismiss = userRole === 'admin' || userRole === 'cobrador';
 
-  const { data: pending = [], isLoading: loadingPending } = usePendingPayments();
-  const { data: overdue = [], isLoading: loadingOverdue } = useOverduePayments();
+  const { data: pending = [], isLoading: loadingPending, isError: errPending, error: errPendingObj, refetch: refetchPending } = usePendingPayments();
+  const { data: overdue = [], isLoading: loadingOverdue, isError: errOverdue, error: errOverdueObj, refetch: refetchOverdue } = useOverduePayments();
   const { data: settings } = useSettings();
   const capturePayment = useCapturePendingPayment();
   const dismissPayment = useDismissPendingPayment();
@@ -51,7 +53,7 @@ export function CollectionsPage() {
     setCapturing(row);
     captureForm.reset({
       amount: row.reported_amount ?? undefined,
-      method: 'efectivo',
+      method: row.reported_method ?? 'efectivo',
     });
   };
 
@@ -118,7 +120,7 @@ export function CollectionsPage() {
           <Button type="button" size="xs" leftIcon={<Check className="h-3.5 w-3.5" />} onClick={() => openCaptureModal(r)}>
             Capturar
           </Button>
-          {isAdmin && (
+          {canDismiss && (
             <Button type="button" size="xs" variant="danger" leftIcon={<X className="h-3.5 w-3.5" />} onClick={() => setDismissing(r)}>
               Descartar
             </Button>
@@ -195,6 +197,17 @@ export function CollectionsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Cobranza" description="Confirmación de avisos de repartidores y cuentas vencidas" />
+
+      {(errPending || errOverdue) && (
+        <QueryErrorState
+          title="No se pudo cargar la cobranza"
+          error={errPendingObj ?? errOverdueObj}
+          onRetry={() => {
+            void refetchPending();
+            void refetchOverdue();
+          }}
+        />
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <KpiCard label="Avisos por capturar" value={pending.length} icon={BellRing} tone={pending.length > 0 ? 'warning' : 'neutral'} loading={loadingPending} />

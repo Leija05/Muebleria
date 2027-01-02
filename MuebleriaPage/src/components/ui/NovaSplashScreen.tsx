@@ -5,7 +5,7 @@ interface NovaSplashScreenProps {
   children: ReactNode;
 }
 
-const MIN_DRAW_MS = 3000;
+const MIN_DRAW_MS = 1200;
 
 export function NovaSplashScreen({ children }: NovaSplashScreenProps) {
   const [drawn, setDrawn] = useState(false);
@@ -20,7 +20,7 @@ export function NovaSplashScreen({ children }: NovaSplashScreenProps) {
 
     const drawTimer = window.setTimeout(() => {
       if (!cancelled) setDrawn(true);
-    }, 2150);
+    }, 900);
 
     const secTimer = window.setInterval(() => {
       if (!cancelled) {
@@ -102,7 +102,7 @@ export function NovaSplashScreen({ children }: NovaSplashScreenProps) {
             fill="none"
             strokeLinecap="round"
             strokeLinejoin="round"
-            className="relative w-[320px] sm:w-[460px] md:w-[520px] h-auto bg-transparent"
+            className="relative w-[min(460px,82vw)] h-auto bg-transparent"
           >
             <defs>
               <linearGradient

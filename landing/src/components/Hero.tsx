@@ -1,10 +1,11 @@
 import { ArrowRight, Cloud } from 'lucide-react';
+import { images } from '../config';
 import { Simulator } from './Simulator';
 
 export function Hero() {
   return (
     <section className="hero" id="inicio">
-      <img className="hero-photo" src="/images/hero.jpg" alt="" fetchPriority="high" />
+      <img className="hero-photo" src={images.hero} alt="" fetchPriority="high" />
       <div className="hero-scrim" aria-hidden="true" />
       <div className="wrap hero-grid">
         <div>

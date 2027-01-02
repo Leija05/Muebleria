@@ -6,7 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'nova_logo.dart';
 
-const String _currentVersion = '2.0.0';
+const String _currentVersion = '1.0.0';
 const String _githubRepo = 'Leija05/Muebleria';
 
 Future<void> showUpdateCenterSheet(BuildContext context, {bool previewAvailable = false}) {
@@ -32,7 +32,7 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet> with SingleTicke
   late final AnimationController _pulseCtrl;
   String _status = 'checking'; // checking | available | up-to-date
   String _latestVersion = _currentVersion;
-  String _releaseTitle = 'Buscando en GitHub...';
+  String _releaseTitle = 'Buscando actualizaciones...';
   String _releaseNotes = '';
   String _releaseUrl = 'https://github.com/$_githubRepo/releases';
 
@@ -103,7 +103,7 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet> with SingleTicke
           _status = 'up-to-date';
           _latestVersion = _currentVersion;
           _releaseTitle = 'Nova Furniture v$_currentVersion';
-          _releaseNotes = 'Tu aplicación está actualizada con la última compilación disponible en $_githubRepo.';
+          _releaseNotes = 'Tu aplicación está actualizada con la última compilación disponible.';
         });
       }
     } catch (_) {
@@ -112,7 +112,7 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet> with SingleTicke
         _status = 'up-to-date';
         _latestVersion = _currentVersion;
         _releaseTitle = 'Nova Furniture v$_currentVersion';
-        _releaseNotes = 'Versión instalada al día (o sin acceso a api.github.com en este momento).';
+        _releaseNotes = 'Versión instalada al día (o sin acceso de red en este momento).';
       });
     }
   }
@@ -138,15 +138,15 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet> with SingleTicke
         children: [
           Row(
             children: [
-              const NovaLogo(size: 120),
+              const NovaLogo(size: 120, color: Colors.white),
               const SizedBox(width: 10),
               const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('GITHUB RELEASES',
+                    Text('ACTUALIZACIONES',
                         style: TextStyle(color: Color(0xFFF6AE90), fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
-                    Text(_githubRepo, style: TextStyle(color: Colors.white70, fontSize: 12)),
+                    Text('Nova Furniture Móvil', style: TextStyle(color: Colors.white70, fontSize: 12)),
                   ],
                 ),
               ),
@@ -271,7 +271,7 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet> with SingleTicke
                     await launchUrl(uri, mode: LaunchMode.externalApplication);
                   },
                   icon: Icon(isNew ? Icons.download_rounded : Icons.open_in_new, size: 18),
-                  label: Text(isNew ? 'Descargar APK/EXE' : 'Ver en GitHub'),
+                  label: Text(isNew ? 'Descargar actualización' : 'Ver novedades'),
                 ),
               ),
             ],

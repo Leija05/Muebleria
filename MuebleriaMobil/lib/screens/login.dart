@@ -18,7 +18,23 @@ class _LoginState extends State<Login> {
   bool _obscure = true;
   bool _keepSession = Session.keepSession;
   bool _loading = false;
+  bool? _cloudOnline;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkCloud();
+  }
+
+  Future<void> _checkCloud() async {
+    try {
+      await Api.getMap('/api/health');
+      if (mounted) setState(() => _cloudOnline = true);
+    } catch (_) {
+      if (mounted) setState(() => _cloudOnline = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -43,9 +59,9 @@ class _LoginState extends State<Login> {
         persistSession: _keepSession,
       );
     } on ApiException catch (e) {
-      setState(() => _error = e.message);
+      if (mounted) setState(() => _error = e.message);
     } catch (e) {
-      setState(() => _error = cleanError(e));
+      if (mounted) setState(() => _error = cleanError(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -248,12 +264,12 @@ class _LoginState extends State<Login> {
                           FilledButton.icon(
                             onPressed: _loading ? null : _submit,
                             icon: _loading
-                                ? const SizedBox(
+                                ? SizedBox(
                                     width: 18,
                                     height: 18,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
-                                      color: Colors.white,
+                                      color: scheme.onPrimary,
                                     ),
                                   )
                                 : const Icon(Icons.login),
@@ -271,10 +287,17 @@ class _LoginState extends State<Login> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const PulseDot(color: AppColors.success, size: 7),
+                      PulseDot(
+                        color: _cloudOnline == false ? AppColors.warning : AppColors.success,
+                        size: 7,
+                      ),
                       const SizedBox(width: 8),
                       Text(
-                        'Conectado a la nube',
+                        _cloudOnline == null
+                            ? 'Verificando servidor en la nube...'
+                            : _cloudOnline!
+                                ? 'Conectado a la nube'
+                                : 'Sin respuesta del servidor',
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,

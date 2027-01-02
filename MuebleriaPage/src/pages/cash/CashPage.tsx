@@ -10,13 +10,14 @@ import {
   FormField,
   Badge,
   KpiCard,
+  QueryErrorState,
   toastHelpers,
   type Column,
 } from '@components/ui';
 import { PageHeader } from '@components/layout';
 import { useCashToday, useCloseCash, useCreateExpense } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
-import { day, downloadCsv, formatFolio, mxn } from '@lib/utils/format';
+import { day, downloadCsv, formatFolio, mxn, todayMatamorosIso } from '@lib/utils/format';
 import { PAYMENT_METHODS } from '@lib/utils/constants';
 import type { CashExpenseRow, CashIncomeRow } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
@@ -58,7 +59,7 @@ export function CashPage() {
   const canClose = userRole === 'admin' || userRole === 'cobrador';
 
   const [selectedDate, setSelectedDate] = useState('');
-  const { data: cash, isLoading } = useCashToday(selectedDate || undefined);
+  const { data: cash, isLoading, isError, error, refetch } = useCashToday(selectedDate || undefined);
   const createExpense = useCreateExpense();
   const closeCash = useCloseCash();
 
@@ -210,6 +211,10 @@ export function CashPage() {
         }
       />
 
+      {isError && (
+        <QueryErrorState title="No se pudo cargar el corte de caja" error={error} onRetry={() => void refetch()} />
+      )}
+
       {isClosed && cash?.closing && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-3 text-sm">
           <div className="flex items-center gap-2.5">
@@ -348,7 +353,7 @@ export function CashPage() {
         isOpen={showCloseModal}
         onClose={() => setShowCloseModal(false)}
         title="Corte de caja segura"
-        description={`Sellado de caja · ${day(cash?.day ?? new Date().toISOString())}`}
+        description={`Sellado de caja · ${day(cash?.day ?? todayMatamorosIso())}`}
         size="lg"
       >
         <div className="mb-5 rounded-2xl border border-primary-200/70 dark:border-primary-800/60 bg-gradient-to-r from-primary-50 via-white to-emerald-50/50 dark:from-primary-950/30 dark:via-neutral-900 dark:to-emerald-950/20 p-4">
@@ -383,7 +388,7 @@ export function CashPage() {
         <form onSubmit={(e) => void handleCloseSubmit(e)} className="space-y-4">
           {closeStep === 1 ? (
             <>
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/50 p-3">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Ingresos</p>
                   <p className="mt-1 text-base font-extrabold tabular-nums text-emerald-700 dark:text-emerald-400">{mxn(cashIncomeTotal)}</p>

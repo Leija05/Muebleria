@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from pymongo.client_session import ClientSession
 
-from ..db import by_id, col, find, insert, lookup, next_id, out, tx
+from ..db import assert_day_open, by_id, col, find, insert, lookup, next_id, out, tx
 from ..notifications import notify_admins
 from ..tutorial_sessions import assert_active_tutorial_session
 from ..util import (
@@ -21,6 +21,7 @@ from ..util import (
     num,
     one_of,
     opt,
+    read_json_dict,
     require_roles,
     text,
     today,
@@ -31,9 +32,26 @@ from .catalog import move_stock
 
 router = APIRouter()
 
-MAX_DISCOUNT_SELLER = 0.10
+DEFAULT_MAX_DISCOUNT_SELLER = 10.0
+DEFAULT_QUOTE_VALID_DAYS = 15
 CASH_DISCOUNT_PCT = 0.20
 DAYS = {"semanal": 7, "quincenal": 15}
+
+
+def _business_settings(session: ClientSession | None = None) -> dict[str, Any]:
+    return out(col("settings").find_one({"_id": 1}, session=session)) or {}
+
+
+def _quote_valid_days(session: ClientSession | None = None) -> int:
+    s = _business_settings(session)
+    raw = s.get("quote_valid_days")
+    return max(1, int(raw)) if raw is not None else DEFAULT_QUOTE_VALID_DAYS
+
+
+def _seller_max_discount_pct(session: ClientSession | None = None) -> float:
+    s = _business_settings(session)
+    raw = s.get("seller_max_discount_pct")
+    return max(0.0, float(raw)) if raw is not None else DEFAULT_MAX_DISCOUNT_SELLER
 
 
 def compute_max_cash_discount_c(items: list[dict[str, Any]], session: ClientSession | None) -> int:
@@ -69,9 +87,16 @@ def due_date(start: str, frequency: str, n: int) -> str:
 def _price_items(raw_items: Any, session: ClientSession | None = None) -> list[dict[str, Any]]:
     if not isinstance(raw_items, list) or not raw_items:
         fail("Agrega al menos un producto")
+    if any(not isinstance(item, dict) for item in raw_items):
+        fail("Producto no válido")
+    products = lookup("products", [item.get("product_id") for item in raw_items], session=session)
     result = []
     for item in raw_items:
-        p = by_id("products", item.get("product_id"), session=session)
+        try:
+            pid = int(item.get("product_id"))
+        except (TypeError, ValueError):
+            pid = 0
+        p = products.get(pid)
         if not p or not p.get("active"):
             fail("Producto no encontrado")
         result.append(
@@ -179,7 +204,7 @@ async def create_quote(request: Request, user: dict[str, Any] = Depends(require_
         "items": items,
         "total_cash": money(_sum_items(items, "price_cash")),
         "total_credit": money(_sum_items(items, "price_credit")),
-        "valid_until": add_days(today(), 15),
+        "valid_until": add_days(today(), _quote_valid_days()),
         "created_at": datetime.now(timezone.utc),
     }
     if training:
@@ -209,6 +234,31 @@ def get_sale_detail(sale_id: int, user: dict[str, Any] = Depends(require_roles("
     sale = summarize([found])[0]
     stored_customer = by_id("customers", sale["customer_id"]) or {}
     hidden = {"rfc", "razon_social", "regimen_fiscal", "codigo_postal", "uso_cfdi", "email"}
+    if user["role"] == "bodega":
+        hidden |= {
+            "curp",
+            "ine_folio",
+            "birth_date",
+            "monthly_income",
+            "spouse_name",
+            "spouse_address",
+            "spouse_phone",
+            "spouse_email",
+            "spouse_marital_status",
+            "spouse_occupation",
+            "spouse_company",
+            "spouse_work_address",
+            "spouse_work_phone",
+            "spouse_position",
+            "spouse_income",
+            "personal_refs",
+            "commercial_refs",
+            "rental_info",
+            "emergency_contact_name",
+            "emergency_contact_phone",
+            "emergency_contact_relation",
+            "credit_officer_name",
+        }
     customer_data = {k: v for k, v in stored_customer.items() if k not in hidden}
     payments = find("payments", {"sale_id": sale["id"]})
     users = lookup("users", [p.get("user_id") for p in payments])
@@ -274,13 +324,14 @@ def get_sale_detail(sale_id: int, user: dict[str, Any] = Depends(require_roles("
 
 @router.post("/sales")
 async def create_sale(request: Request, user: dict[str, Any] = Depends(require_roles("vendedor"))):
-    b = await request.json()
+    b = await read_json_dict(request)
     sale_type = one_of(b.get("type"), ["contado", "credito"], "tipo de venta")
+    customer_id = int(num(b.get("customer_id"), "cliente", min_val=1, integer=True))
 
     def _run(session: ClientSession | None):
         now = datetime.now(timezone.utc)
         customer_doc = col("customers").find_one_and_update(
-            {"_id": int(b.get("customer_id") or 0)},
+            {"_id": customer_id},
             {"$set": {"last_sale_at": now}},
             session=session,
         )
@@ -291,7 +342,30 @@ async def create_sale(request: Request, user: dict[str, Any] = Depends(require_r
         sid = b.get("tutorial_session_id") or customer.get("tutorial_session_id")
         training = assert_active_tutorial_session(sid, user["id"], session) if sid else None
 
-        items = _price_items(b.get("items"), session)
+        quote = None
+        quote_prices: dict[int, dict[str, Any]] = {}
+        raw_items_payload = b.get("items")
+        if b.get("quote_id") not in (None, ""):
+            quote = by_id("quotes", b.get("quote_id"), session=session)
+            if not quote:
+                fail("Cotización no encontrada", 404)
+            if quote.get("status") == "convertida":
+                fail("Esta cotización ya fue convertida en venta")
+            if str(quote.get("valid_until") or "") < today():
+                fail("La cotización ya venció; genera una nueva cotización")
+            for qi in quote.get("items", []):
+                quote_prices[int(qi["product_id"])] = qi
+            if not raw_items_payload:
+                raw_items_payload = [{"product_id": qi["product_id"], "qty": qi["qty"]} for qi in quote.get("items", [])]
+
+        items = _price_items(raw_items_payload, session)
+        if quote_prices:
+            for item in items:
+                qp = quote_prices.get(int(item["product_id"]))
+                if qp:
+                    item["price_cash"] = qp.get("price_cash", item["price_cash"])
+                    item["price_credit"] = qp.get("price_credit", item["price_credit"])
+
         price_field = "price_cash" if sale_type == "contado" else "price_credit"
         subtotal_c = _sum_items(items, price_field)
         discount_c = cents(num(b.get("discount", 0), "descuento"))
@@ -300,10 +374,10 @@ async def create_sale(request: Request, user: dict[str, Any] = Depends(require_r
         if user["role"] != "admin":
             if sale_type == "contado":
                 max_cash_c = compute_max_cash_discount_c(items, session)
-                if discount_c > max(round(subtotal_c * MAX_DISCOUNT_SELLER), max_cash_c):
-                    fail("El descuento supera el 20% de contado permitido para estos productos")
-            elif discount_c > subtotal_c * MAX_DISCOUNT_SELLER:
-                fail("Ese descuento necesita a un administrador")
+                if discount_c > max_cash_c:
+                    fail("El descuento supera el límite de contado permitido sin vender debajo del costo")
+            elif discount_c > 0:
+                fail("Las ventas a crédito no admiten descuento sin autorización de administrador")
 
         sale_total_c = subtotal_c - discount_c
         down_c = sale_total_c if sale_type == "contado" else cents(num(b.get("down_payment", 0), "enganche"))
@@ -324,6 +398,8 @@ async def create_sale(request: Request, user: dict[str, Any] = Depends(require_r
                 fail("La venta rebasa el límite de crédito del cliente")
 
         day_str = today()
+        if down_c > 0 and not training:
+            assert_day_open(day_str, session)
         rest_c = sale_total_c - down_c
         installments = []
         if sale_type == "credito" and rest_c > 0 and num_payments and frequency:
@@ -375,23 +451,28 @@ async def create_sale(request: Request, user: dict[str, Any] = Depends(require_r
             sale_doc["tutorial_session_id"] = training["id"]
 
         sale = insert("sales", sale_doc, session=session)
+        if quote:
+            col("quotes").update_one(
+                {"_id": quote["id"]},
+                {"$set": {"status": "convertida", "converted_sale_id": sale["id"], "converted_at": now}},
+                session=session,
+            )
         if down_c > 0:
             payment_method = method(b.get("method"))
             concept = "pago de contado" if sale_type == "contado" else "enganche"
-            insert(
-                "payments",
-                {
-                    "sale_id": sale["id"],
-                    "amount": money(down_c),
-                    "method": payment_method,
-                    "concept": concept,
-                    "user_id": user["id"],
-                    "voided": False,
-                    "day": day_str,
-                    "created_at": now,
-                },
-                session=session,
-            )
+            pay_doc: dict[str, Any] = {
+                "sale_id": sale["id"],
+                "amount": money(down_c),
+                "method": payment_method,
+                "concept": concept,
+                "user_id": user["id"],
+                "voided": False,
+                "day": day_str,
+                "created_at": now,
+            }
+            if training:
+                pay_doc["tutorial_session_id"] = training["id"]
+            insert("payments", pay_doc, session=session)
             notif_data: dict[str, Any] = {
                 "sale_id": sale["id"],
                 "sale_type": sale_type,
@@ -432,25 +513,26 @@ def add_payment(
     sale = out(sale_doc)
     if not sale:
         fail("La venta no admite abonos")
+    if not sale.get("tutorial_session_id"):
+        assert_day_open(today(), session)
     paid = total(find("payments", {"sale_id": sale["id"], "voided": False}, session=session), "amount")
     balance_c = cents(sale["total"]) - cents(paid)
     if amount_c > balance_c:
         fail(f"El abono es mayor que el saldo ({money(balance_c)})")
     payment_method = method(how)
-    p = insert(
-        "payments",
-        {
-            "sale_id": sale["id"],
-            "amount": money(amount_c),
-            "method": payment_method,
-            "concept": "abono",
-            "user_id": user_id,
-            "voided": False,
-            "day": today(),
-            "created_at": datetime.now(timezone.utc),
-        },
-        session=session,
-    )
+    pay_doc: dict[str, Any] = {
+        "sale_id": sale["id"],
+        "amount": money(amount_c),
+        "method": payment_method,
+        "concept": "abono",
+        "user_id": user_id,
+        "voided": False,
+        "day": today(),
+        "created_at": datetime.now(timezone.utc),
+    }
+    if sale.get("tutorial_session_id"):
+        pay_doc["tutorial_session_id"] = sale["tutorial_session_id"]
+    p = insert("payments", pay_doc, session=session)
     if amount_c == balance_c:
         col("sales").update_one({"_id": sale["id"]}, {"$set": {"status": "liquidada"}}, session=session)
     customer = by_id("customers", sale["customer_id"], session=session)
@@ -499,6 +581,12 @@ async def void_payment(
         fail("Escribe el motivo")
 
     def _run(session: ClientSession | None):
+        existing_p = by_id("payments", payment_id, session=session)
+        if not existing_p or existing_p.get("voided"):
+            fail("El pago no existe o ya estaba anulado")
+        linked_sale = by_id("sales", existing_p.get("sale_id"), session=session)
+        if not (linked_sale and linked_sale.get("tutorial_session_id")):
+            assert_day_open(str(existing_p.get("day") or today()), session)
         p = col("payments").find_one_and_update(
             {"_id": int(payment_id), "voided": False},
             {"$set": {"voided": True, "void_reason": reason}},
@@ -540,6 +628,9 @@ async def cancel_sale(
         paid = total(find("payments", {"sale_id": sale["id"], "voided": False}, session=session), "amount")
         if refund_c + cents(sale.get("refunded", 0)) > cents(paid):
             fail("El reembolso es mayor que lo pagado")
+        if refund_c > 0 and not sale.get("tutorial_session_id"):
+            assert_day_open(today(), session)
+        tut_meta = {"tutorial_session_id": sale["tutorial_session_id"]} if sale.get("tutorial_session_id") else None
         for item in sale.get("items", []):
             to_return = int(item.get("delivered_qty") or 0) - int(item.get("returned_qty") or 0)
             if to_return > 0:
@@ -550,6 +641,7 @@ async def cancel_sale(
                     f"Folio {sale['id']}",
                     user["id"],
                     session,
+                    metadata=tut_meta,
                 )
         col("deliveries").update_many(
             {"sale_id": sale["id"], "status": {"$in": ["programada", "en_ruta", "fallida"]}},
@@ -557,20 +649,19 @@ async def cancel_sale(
             session=session,
         )
         if refund_c > 0:
-            insert(
-                "expenses",
-                {
-                    "concept": f"Reembolso folio {sale['id']}",
-                    "category": "Devoluciones",
-                    "amount": money(refund_c),
-                    "method": method(b.get("method")),
-                    "user_id": user["id"],
-                    "sale_id": sale["id"],
-                    "day": today(),
-                    "created_at": datetime.now(timezone.utc),
-                },
-                session=session,
-            )
+            exp_doc: dict[str, Any] = {
+                "concept": f"Reembolso folio {sale['id']}",
+                "category": "Devoluciones",
+                "amount": money(refund_c),
+                "method": method(b.get("method")),
+                "user_id": user["id"],
+                "sale_id": sale["id"],
+                "day": today(),
+                "created_at": datetime.now(timezone.utc),
+            }
+            if sale.get("tutorial_session_id"):
+                exp_doc["tutorial_session_id"] = sale["tutorial_session_id"]
+            insert("expenses", exp_doc, session=session)
         return {"ok": True}
 
     return tx(_run)
@@ -624,6 +715,8 @@ async def return_items(
     sale_item_id = int(num(b.get("sale_item_id"), "producto de la venta", min_val=1, integer=True))
     proof_photo = _proof_photo(b.get("proof_photo"))
     refund_c = cents(num(b.get("refund", 0), "reembolso", min_val=0))
+    if refund_c > 0 and user["role"] not in ("admin", "cobrador"):
+        fail("Solo un administrador o cobrador puede autorizar reembolsos en efectivo", 403)
     refund_method = method(b.get("method"))
 
     def _run(session: ClientSession | None):
@@ -632,6 +725,8 @@ async def return_items(
             fail("Venta no encontrada", 404)
         if sale.get("status") == "cancelada":
             fail("No se pueden devolver productos de una venta cancelada")
+        if refund_c > 0 and not sale.get("tutorial_session_id"):
+            assert_day_open(today(), session)
 
         item = next((i for i in sale.get("items", []) if int(i["id"]) == sale_item_id), None)
         if not item:
@@ -654,6 +749,8 @@ async def return_items(
         new_refunded_c = refunded_before + refund_c
         old_balance_c = max(0, old_total_c - cents(paid_c) + refunded_before)
         new_balance_c = max(0, new_total_c - cents(paid_c) + new_refunded_c)
+        if sale.get("type") == "contado" and new_balance_c > old_balance_c:
+            fail("El reembolso no puede exceder el valor devuelto ni dejar deuda en una venta de contado")
 
         col("sales").update_one(
             {"_id": sale_id, "items.id": sale_item_id},
@@ -687,7 +784,7 @@ async def return_items(
             "total_after": money(new_total_c),
         }
 
-        meta = {
+        meta: dict[str, Any] = {
             "return_reason": reason,
             "condition": condition,
             "proof_photo": proof_photo,
@@ -695,6 +792,8 @@ async def return_items(
             "sale_id": sale_id,
             "return_qty": qty,
         }
+        if sale.get("tutorial_session_id"):
+            meta["tutorial_session_id"] = sale["tutorial_session_id"]
         if condition == "vendible":
             movement = move_stock(
                 item["product_id"],
@@ -749,6 +848,9 @@ async def return_items(
         for number, inst in enumerate(adjusted, 1):
             inst["number"] = number
 
+        old_comm_c = cents(sale.get("commission") or 0)
+        new_comm_c = round(old_comm_c * (new_total_c / old_total_c)) if old_total_c > 0 else 0
+
         col("sales").update_one(
             {"_id": sale_id},
             {
@@ -757,6 +859,7 @@ async def return_items(
                     "total": money(new_total_c),
                     "subtotal": money(max(0, cents(sale.get("subtotal", 0)) - return_value_c)),
                     "refunded": money(new_refunded_c),
+                    "commission": money(new_comm_c),
                     "installments": adjusted,
                     "status": "liquidada" if new_balance_c == 0 else "activa",
                     "updated_at": now,
@@ -766,20 +869,19 @@ async def return_items(
         )
 
         if refund_c > 0:
-            insert(
-                "expenses",
-                {
-                    "concept": f"Reembolso devolución folio {sale_id} · {item['name']}",
-                    "category": "Devoluciones",
-                    "amount": money(refund_c),
-                    "method": refund_method,
-                    "user_id": user["id"],
-                    "sale_id": sale_id,
-                    "day": day_str,
-                    "created_at": now,
-                },
-                session=session,
-            )
+            exp_ret: dict[str, Any] = {
+                "concept": f"Reembolso devolución folio {sale_id} · {item['name']}",
+                "category": "Devoluciones",
+                "amount": money(refund_c),
+                "method": refund_method,
+                "user_id": user["id"],
+                "sale_id": sale_id,
+                "day": day_str,
+                "created_at": now,
+            }
+            if sale.get("tutorial_session_id"):
+                exp_ret["tutorial_session_id"] = sale["tutorial_session_id"]
+            insert("expenses", exp_ret, session=session)
 
         return {
             "ok": True,

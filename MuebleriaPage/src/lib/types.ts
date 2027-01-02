@@ -116,6 +116,7 @@ export interface ProductRecord {
   max_cash_discount_pct?: number;
   cash_discount_eligible?: boolean;
   min_stock: number;
+  low_stock?: boolean;
   stock: number;
   reserved: number;
   available: number;
@@ -226,6 +227,8 @@ export interface QuoteRecord {
   total_cash: number;
   total_credit: number;
   valid_until: string;
+  status?: 'activa' | 'convertida';
+  converted_sale_id?: number | null;
   created_at: string;
 }
 
@@ -451,6 +454,7 @@ export interface PendingPaymentRecord {
   sale_id: number;
   delivered_at: string;
   reported_amount: number | null;
+  reported_method?: string | null;
   driver?: string;
   customer?: string;
 }

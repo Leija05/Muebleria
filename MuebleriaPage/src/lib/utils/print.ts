@@ -1,12 +1,18 @@
 const LETTER_HEIGHT_PX = (279.4 - 16) * (96 / 25.4);
 
-export function printCleanSheet(rootSelector = '.nova-print-root'): void {
+function applyPrintAutoFit(rootSelector: string): () => void {
   const elements = Array.from(document.querySelectorAll<HTMLElement>(rootSelector));
   const previousZooms = elements.map((el) => el.style.zoom);
-  const previousTitle = document.title;
+  const unhiddenParents: HTMLElement[] = [];
 
   for (const el of elements) {
-    if (el.offsetParent === null && !el.classList.contains('print:block')) continue;
+    const hiddenParent = el.closest<HTMLElement>('.hidden.print\\:block');
+    if (el.offsetParent === null && hiddenParent) {
+      hiddenParent.classList.remove('hidden');
+      unhiddenParents.push(hiddenParent);
+    } else if (el.offsetParent === null && !el.classList.contains('print:block')) {
+      continue;
+    }
     el.style.zoom = '1';
     const height = el.scrollHeight;
     if (height > LETTER_HEIGHT_PX && height <= LETTER_HEIGHT_PX * 1.45) {
@@ -14,14 +20,26 @@ export function printCleanSheet(rootSelector = '.nova-print-root'): void {
     }
   }
 
+  return () => {
+    elements.forEach((el, i) => {
+      el.style.zoom = previousZooms[i] ?? '';
+    });
+    unhiddenParents.forEach((parent) => {
+      parent.classList.add('hidden');
+    });
+  };
+}
+
+export function printCleanSheet(rootSelector = '.nova-print-root'): void {
+  const restoreFit = applyPrintAutoFit(rootSelector);
+  const previousTitle = document.title;
+
   document.title = ' ';
   document.body.classList.add('nova-printing-doc');
   const restore = () => {
     document.title = previousTitle;
     document.body.classList.remove('nova-printing-doc');
-    elements.forEach((el, i) => {
-      el.style.zoom = previousZooms[i] ?? '';
-    });
+    restoreFit();
     window.removeEventListener('afterprint', restore);
   };
   window.addEventListener('afterprint', restore);
@@ -47,6 +65,7 @@ export async function exportStructuredPdf(
   rootSelector = '.nova-print-root'
 ): Promise<boolean> {
   if (typeof window.novaDesktop?.savePdf === 'function') {
+    const restoreFit = applyPrintAutoFit(rootSelector);
     const previousTitle = document.title;
     document.title = suggestedName.replace(/\.pdf$/i, '');
     document.body.classList.add('nova-printing-doc');
@@ -57,6 +76,7 @@ export async function exportStructuredPdf(
     } finally {
       document.title = previousTitle;
       document.body.classList.remove('nova-printing-doc');
+      restoreFit();
     }
   }
   printCleanSheet(rootSelector);

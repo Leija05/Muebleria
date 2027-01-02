@@ -130,6 +130,11 @@ Future<T?> showNovaDialog<T>({
                         ],
                       ),
                     ),
+                    IconButton(
+                      tooltip: 'Cerrar',
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      icon: Icon(Icons.close, size: 20, color: scheme.onSurfaceVariant),
+                    ),
                   ],
                 ),
               ),

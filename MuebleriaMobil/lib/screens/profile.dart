@@ -9,8 +9,27 @@ import '../widgets/nova_dialog.dart';
 import '../widgets/nova_logo.dart';
 import '../widgets/renewal_sheet.dart';
 
-class ProfilePage extends StatelessWidget {
+class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
+
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  late Future<LicenseState> _licenseFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _licenseFuture = LicenseService.fetchStatus();
+  }
+
+  void _refreshLicense() {
+    setState(() {
+      _licenseFuture = LicenseService.fetchStatus();
+    });
+  }
 
   Future<void> _changePassword(BuildContext context) async {
     final currentCtrl = TextEditingController();
@@ -275,10 +294,28 @@ class ProfilePage extends StatelessWidget {
         const SectionHeader(title: 'Licencia'),
         const SizedBox(height: 10),
         FutureBuilder<LicenseState>(
-          future: LicenseService.fetchStatus(),
+          future: _licenseFuture,
           builder: (context, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return AppCard(
+                child: Row(
+                  children: [
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      'Verificando licencia...',
+                      style: TextStyle(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              );
+            }
             final status = snap.data;
-            if (status == null) {
+            if (status == null || snap.hasError) {
               return const AppCard(
                 child: Text('No se pudo consultar el estado de la licencia.'),
               );
@@ -317,7 +354,10 @@ class ProfilePage extends StatelessWidget {
                   ),
                   if (expiring)
                     FilledButton(
-                      onPressed: () => showRenewalSheet(context, status),
+                      onPressed: () async {
+                        await showRenewalSheet(context, status);
+                        if (mounted) _refreshLicense();
+                      },
                       style: FilledButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 14)),
                       child: const Text('Renovar'),
@@ -487,9 +527,15 @@ class _AIKeysManagerSheetState extends State<_AIKeysManagerSheet> {
                 ],
                 onChanged: (v) async {
                   if (v == null) return;
+                  final prev = _preferred;
                   setState(() => _preferred = v);
-                  await Api.put('/settings', {'ai_provider': v});
-                  if (context.mounted) toast(context, 'Prioridad actualizada');
+                  try {
+                    await Api.put('/settings', {'ai_provider': v});
+                    if (context.mounted) toast(context, 'Prioridad actualizada');
+                  } catch (e) {
+                    if (mounted) setState(() => _preferred = prev);
+                    if (context.mounted) toast(context, e, error: true);
+                  }
                 },
               ),
               const SizedBox(height: 14),

@@ -34,20 +34,80 @@ function parseSafeDate(value: string | Date): Date | null {
   return isValid(fallback) ? fallback : null;
 }
 
+export const BUSINESS_TIMEZONE = 'America/Matamoros';
+
+export function todayMatamorosIso(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: BUSINESS_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
 export const day = (value: string | Date | null | undefined): string => {
   if (!value) return '';
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return value.split('-').reverse().join('/');
   }
   const date = parseSafeDate(value);
-  return date ? format(date, 'dd/MM/yyyy', { locale: es }) : String(value);
+  if (!date) return String(value);
+  return new Intl.DateTimeFormat('es-MX', {
+    timeZone: BUSINESS_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
 };
 
 export const dayTime = (value: string | Date | null | undefined): string => {
   if (!value) return '';
   const date = parseSafeDate(value);
-  return date ? format(date, 'dd/MM/yyyy HH:mm', { locale: es }) : String(value);
+  if (!date) return String(value);
+  return new Intl.DateTimeFormat('es-MX', {
+    timeZone: BUSINESS_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date);
 };
+
+export function compressImageToDataUrl(file: File, maxSide = 800, quality = 0.8): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) {
+      reject(new Error('El archivo debe ser una imagen'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('No se pudo leer la imagen'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Imagen no válida'));
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('No se pudo procesar la imagen'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = typeof reader.result === 'string' ? reader.result : '';
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export const timeAgo = (value: string | Date | null | undefined): string => {
   if (!value) return '';

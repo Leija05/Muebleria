@@ -170,6 +170,7 @@ def branch_location() -> dict[str, Any]:
         "lat": coords["lat"] if coords else None,
         "lng": coords["lng"] if coords else None,
         "address": address,
+        "city": merged.get("city") or "",
     }
 
 
@@ -178,21 +179,31 @@ def get_settings(user: dict[str, Any] = Depends(get_current_user)):
     reload_env()
     stored = out(col("settings").find_one({"_id": 1})) or {}
     branch = branch_location()
+    is_admin = user.get("role") == "admin"
     excluded = {"rfc", "regimen_fiscal", "cp_expedicion", "iva_pct", "pac_provider", "ai_keys", "brand_color", "ai_model"}
     safe_stored = {k: v for k, v in stored.items() if k not in excluded}
     status_map = build_ai_providers_status(stored)
-    return {
+    base = {
         **DEFAULT_SETTINGS,
         **safe_stored,
         "branch_lat": branch["lat"],
         "branch_lng": branch["lng"],
         "id": 1,
-        "ai_keys": {},
-        "ai_api_key": _mask_key(stored.get("ai_api_key")),
-        "has_ai_api_key": any(v["has_db_key"] for v in status_map.values()),
-        "ai_providers_available": [k for k, v in status_map.items() if v["configured"]],
-        "ai_providers_status": status_map,
     }
+    if is_admin:
+        base.update(
+            {
+                "ai_keys": {},
+                "ai_api_key": _mask_key(stored.get("ai_api_key")),
+                "has_ai_api_key": any(v["has_db_key"] for v in status_map.values()),
+                "ai_providers_available": [k for k, v in status_map.items() if v["configured"]],
+                "ai_providers_status": status_map,
+            }
+        )
+    else:
+        base.pop("ai_api_key", None)
+        base.pop("ai_provider", None)
+    return base
 
 
 @router.put("/settings")
@@ -255,12 +266,20 @@ async def update_settings(request: Request, user: dict[str, Any] = Depends(requi
         "seller_max_discount_pct": (
             num(b.get("seller_max_discount_pct"), "descuento máximo", min_val=0)
             if b.get("seller_max_discount_pct") is not None
-            else (stored.get("seller_max_discount_pct") or DEFAULT_SETTINGS["seller_max_discount_pct"])
+            else (
+                stored["seller_max_discount_pct"]
+                if stored.get("seller_max_discount_pct") is not None
+                else DEFAULT_SETTINGS["seller_max_discount_pct"]
+            )
         ),
         "quote_valid_days": (
             int(num(b.get("quote_valid_days"), "días vigencia", min_val=1, integer=True))
             if b.get("quote_valid_days") is not None
-            else (stored.get("quote_valid_days") or DEFAULT_SETTINGS["quote_valid_days"])
+            else (
+                stored["quote_valid_days"]
+                if stored.get("quote_valid_days") is not None
+                else DEFAULT_SETTINGS["quote_valid_days"]
+            )
         ),
         "whatsapp_prefix": opt(b.get("whatsapp_prefix")) or stored.get("whatsapp_prefix") or DEFAULT_SETTINGS["whatsapp_prefix"],
         "ai_provider": prov,
@@ -300,7 +319,7 @@ async def change_password(request: Request, user: dict[str, Any] = Depends(get_c
         fail("La contraseña actual es incorrecta")
     col("users").update_one(
         {"_id": user["id"]},
-        {"$set": {"password_hash": hash_password(nxt)}},
+        {"$set": {"password_hash": hash_password(nxt)}, "$inc": {"token_version": 1}},
     )
     return {"ok": True}
 

@@ -30,12 +30,14 @@ class _SalesPageState extends State<SalesPage> {
     super.dispose();
   }
 
-  void _reload() {
+  Future<void> _reload() async {
     final q = _search.text.trim();
+    final future = Api.getList('/sales', q.isEmpty ? null : {'q': q})
+        .then((rows) => rows.map(SaleSummary.fromJson).toList());
     setState(() {
-      _future = Api.getList('/sales', q.isEmpty ? null : {'q': q})
-          .then((rows) => rows.map(SaleSummary.fromJson).toList());
+      _future = future;
     });
+    await future.catchError((_) => <SaleSummary>[]);
   }
 
   List<SaleSummary> _applyFilter(List<SaleSummary> rows) {
@@ -58,7 +60,7 @@ class _SalesPageState extends State<SalesPage> {
       useSafeArea: true,
       builder: (_) => SaleDetailSheet(saleId: sale.id, onChanged: _reload),
     );
-    _reload();
+    if (mounted) _reload();
   }
 
   Future<void> _newSale() async {
@@ -68,7 +70,7 @@ class _SalesPageState extends State<SalesPage> {
       useSafeArea: true,
       builder: (_) => NewSaleSheet(onCreated: _reload),
     );
-    _reload();
+    if (mounted) _reload();
   }
 
   @override
@@ -83,7 +85,7 @@ class _SalesPageState extends State<SalesPage> {
             )
           : null,
       body: RefreshIndicator(
-        onRefresh: () async => _reload(),
+        onRefresh: _reload,
         child: FutureBuilder<List<SaleSummary>>(
           future: _future,
           builder: (context, snap) {
@@ -108,6 +110,7 @@ class _SalesPageState extends State<SalesPage> {
                 TextField(
                   controller: _search,
                   textInputAction: TextInputAction.search,
+                  onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _reload(),
                   decoration: fieldDecoration(
                     'Buscar por cliente, teléfono o folio',
@@ -217,30 +220,37 @@ class _SaleCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
+          runSpacing: 6,
           children: [
-            Expanded(
-              child: Text(
-                'Venta #${sale.id}',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: scheme.onSurface,
-                ),
+            Text(
+              'Venta #${sale.id}',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: scheme.onSurface,
               ),
             ),
-            StatusChip(
-              label: sale.statusLabel,
-              color: sale.statusColor,
-              icon: sale.statusIcon,
-              compact: true,
-            ),
-            const SizedBox(width: 6),
-            StatusChip(
-              label: sale.deliveryLabel,
-              color: sale.deliveryColor,
-              icon: Icons.local_shipping_outlined,
-              compact: true,
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                StatusChip(
+                  label: sale.statusLabel,
+                  color: sale.statusColor,
+                  icon: sale.statusIcon,
+                  compact: true,
+                ),
+                StatusChip(
+                  label: sale.deliveryLabel,
+                  color: sale.deliveryColor,
+                  icon: Icons.local_shipping_outlined,
+                  compact: true,
+                ),
+              ],
             ),
           ],
         ),
@@ -734,25 +744,28 @@ class _SaleDetailSheetState extends State<SaleDetailSheet> {
                 ...installments.map((i) {
                   final paid = (i['paid'] as num? ?? 0).toDouble();
                   final amount = (i['amount'] as num? ?? 0).toDouble();
-                  return AppCard(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Abono #${i['number']} · ${formatDay('${i['due_date']}')}',
-                            style: const TextStyle(fontWeight: FontWeight.w600),
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: AppCard(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Abono #${i['number']} · ${formatDay('${i['due_date']}')}',
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
                           ),
-                        ),
-                        StatusChip(
-                          label: paid >= amount ? 'Pagado' : 'Pendiente',
-                          color: paid >= amount ? AppColors.success : AppColors.warning,
-                          compact: true,
-                        ),
-                        const SizedBox(width: 10),
-                        Text(money(amount),
-                            style: const TextStyle(fontWeight: FontWeight.w700)),
-                      ],
+                          StatusChip(
+                            label: paid >= amount ? 'Pagado' : 'Pendiente',
+                            color: paid >= amount ? AppColors.success : AppColors.warning,
+                            compact: true,
+                          ),
+                          const SizedBox(width: 10),
+                          Text(money(amount),
+                              style: const TextStyle(fontWeight: FontWeight.w700)),
+                        ],
+                      ),
                     ),
                   );
                 }),
@@ -763,46 +776,49 @@ class _SaleDetailSheetState extends State<SaleDetailSheet> {
                 const SizedBox(height: 8),
                 ...payments.map((p) {
                   final voided = p['voided'] == true;
-                  return AppCard(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                money(p['amount']),
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  decoration: voided
-                                      ? TextDecoration.lineThrough
-                                      : null,
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: AppCard(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  money(p['amount']),
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    decoration: voided
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                  ),
                                 ),
-                              ),
-                              Text(
-                                '${p['method']} · ${formatDay('${p['day']}')} · ${p['user_name'] ?? ''}',
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant),
-                              ),
-                            ],
+                                Text(
+                                  '${p['method']} · ${formatDay('${p['day']}')} · ${p['user_name'] ?? ''}',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        if (voided)
-                          const StatusChip(
-                              label: 'Anulado',
-                              color: AppColors.outline,
-                              compact: true)
-                        else if (Session.role == 'admin')
-                          IconButton(
-                            tooltip: 'Anular pago',
-                            icon: const Icon(Icons.undo_outlined, size: 18),
-                            onPressed: () => _voidPayment((p['id'] as num).toInt()),
-                          ),
-                      ],
+                          if (voided)
+                            const StatusChip(
+                                label: 'Anulado',
+                                color: AppColors.outline,
+                                compact: true)
+                          else if (Session.role == 'admin')
+                            IconButton(
+                              tooltip: 'Anular pago',
+                              icon: const Icon(Icons.undo_outlined, size: 18),
+                              onPressed: () => _voidPayment((p['id'] as num).toInt()),
+                            ),
+                        ],
+                      ),
                     ),
                   );
                 }),
@@ -950,28 +966,25 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
 
   double get _eligibleCashDiscount {
     if (_type != 'contado' || _lines.isEmpty) return 0;
-    double totalEligible = 0;
+    int totalEligibleCents = 0;
     for (final line in _lines) {
       final qty = line.quantity;
       if (qty <= 0) continue;
-      final lineCash = line.product.priceCash * qty;
-      final twenty = lineCash * 0.20;
+      final lineCashCents = (line.product.priceCash * 100).round() * qty;
+      final twentyCents = (lineCashCents * 0.20).round();
+      final costCents = ((line.product.cost ?? 0) * 100).round() * qty;
       final pctCap = line.product.maxCashDiscountPct;
-      if (pctCap != null) {
-        final capAmt = lineCash * (pctCap / 100.0);
-        final usable = twenty < capAmt ? twenty : capAmt;
-        if (usable > 0) totalEligible += usable;
+      if (costCents > 0) {
+        final marginCents = (lineCashCents - costCents).clamp(0, lineCashCents);
+        totalEligibleCents += twentyCents < marginCents ? twentyCents : marginCents;
+      } else if (pctCap != null) {
+        final capCents = (lineCashCents * (pctCap / 100.0)).round();
+        totalEligibleCents += twentyCents < capCents ? twentyCents : capCents;
       } else {
-        final cost = (line.product.cost ?? 0) * qty;
-        if (cost > 0) {
-          final margin = (lineCash - cost).clamp(0.0, double.infinity);
-          totalEligible += twenty < margin ? twenty : margin;
-        } else {
-          totalEligible += twenty;
-        }
+        totalEligibleCents += twentyCents;
       }
     }
-    return double.parse(totalEligible.toStringAsFixed(2));
+    return totalEligibleCents / 100.0;
   }
 
   Future<void> _submit() async {
@@ -1118,7 +1131,14 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                     ButtonSegment(value: 'credito', icon: Icon(Icons.credit_score_outlined, size: 18), label: Text('Crédito')),
                   ],
                   selected: {_type},
-                  onSelectionChanged: (s) => setState(() => _type = s.first),
+                  onSelectionChanged: (s) => setState(() {
+                    _type = s.first;
+                    if (_type == 'credito') {
+                      _discount.clear();
+                    } else {
+                      _downPayment.clear();
+                    }
+                  }),
                 ),
                 const SizedBox(height: 16),
                 const SectionHeader(
@@ -1381,25 +1401,29 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                   ),
                 Row(
                   children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _discount,
-                        keyboardType:
-                            const TextInputType.numberWithOptions(decimal: true),
-                        decoration: fieldDecoration('Descuento', prefix: const Icon(Icons.local_offer_outlined, size: 18)),
-                        onChanged: (_) => setState(() {}),
+                    if (_type == 'contado' || Session.role == 'admin') ...[
+                      Expanded(
+                        child: TextFormField(
+                          controller: _discount,
+                          keyboardType:
+                              const TextInputType.numberWithOptions(decimal: true),
+                          decoration: fieldDecoration('Descuento', prefix: const Icon(Icons.local_offer_outlined, size: 18)),
+                          onChanged: (_) => setState(() {}),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _downPayment,
-                        keyboardType:
-                            const TextInputType.numberWithOptions(decimal: true),
-                        decoration: fieldDecoration('Enganche', prefix: const Icon(Icons.savings_outlined, size: 18)),
-                        onChanged: (_) => setState(() {}),
+                    ],
+                    if ((_type == 'contado' || Session.role == 'admin') && _type == 'credito')
+                      const SizedBox(width: 10),
+                    if (_type == 'credito')
+                      Expanded(
+                        child: TextFormField(
+                          controller: _downPayment,
+                          keyboardType:
+                              const TextInputType.numberWithOptions(decimal: true),
+                          decoration: fieldDecoration('Enganche', prefix: const Icon(Icons.savings_outlined, size: 18)),
+                          onChanged: (_) => setState(() {}),
+                        ),
                       ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 12),

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '@lib/utils/cn';
@@ -39,6 +39,9 @@ export function Modal({
 }: ModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
   const previousActiveElement = useRef<HTMLElement | null>(null);
+  const uid = useId();
+  const titleId = `modal-title-${uid}`;
+  const descriptionId = `modal-description-${uid}`;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -98,8 +101,8 @@ export function Modal({
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={title ? 'modal-title' : undefined}
-        aria-describedby={description ? 'modal-description' : undefined}
+        aria-labelledby={title ? titleId : undefined}
+        aria-describedby={description ? descriptionId : undefined}
         className={cn(
           'w-full bg-white dark:bg-neutral-900 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 animate-in',
           'flex flex-col max-h-[88vh] focus:outline-none',
@@ -111,12 +114,12 @@ export function Modal({
           <div className="flex items-start justify-between px-5 py-4 border-b border-neutral-200 dark:border-neutral-800 flex-shrink-0">
             <div>
               {title && (
-                <h2 id="modal-title" className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">
+                <h2 id={titleId} className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">
                   {title}
                 </h2>
               )}
               {description && (
-                <p id="modal-description" className="mt-0.5 text-sm text-neutral-500 dark:text-neutral-400">
+                <p id={descriptionId} className="mt-0.5 text-sm text-neutral-500 dark:text-neutral-400">
                   {description}
                 </p>
               )}

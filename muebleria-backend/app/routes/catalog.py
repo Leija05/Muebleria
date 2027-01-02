@@ -7,9 +7,10 @@ from fastapi import APIRouter, Depends, Request
 from pymongo import ReturnDocument
 from pymongo.client_session import ClientSession
 
-from ..db import by_id, col, find, insert, lookup, out, tx
+from ..db import assert_day_open, by_id, col, find, insert, lookup, out, tx
 from ..tutorial_sessions import assert_active_tutorial_session
 from ..util import (
+    add_days,
     cents,
     fail,
     hash_password,
@@ -19,6 +20,7 @@ from ..util import (
     num,
     one_of,
     opt,
+    read_json_dict,
     require_roles,
     text,
     today,
@@ -28,7 +30,7 @@ from ..util import (
 router = APIRouter()
 
 ROLES = ["admin", "vendedor", "cobrador", "repartidor", "bodega"]
-NEW_USER_ROLES = ["admin", "vendedor", "repartidor"]
+NEW_USER_ROLES = list(ROLES)
 
 
 def _update(name: str, item_id: Any, set_fields: dict[str, Any]) -> dict[str, Any]:
@@ -91,7 +93,17 @@ async def toggle_user_active(
     if int(user_id) == int(user["id"]):
         fail("No puedes desactivar tu propio usuario")
     b = await request.json()
-    _update("users", user_id, {"active": bool(b.get("active"))})
+    is_active = bool(b.get("active"))
+    update_doc: dict[str, Any] = {"$set": {"active": is_active}}
+    if not is_active:
+        update_doc["$inc"] = {"token_version": 1}
+    doc = col("users").find_one_and_update(
+        {"_id": int(user_id)},
+        update_doc,
+        return_document=ReturnDocument.AFTER,
+    )
+    if not doc:
+        fail("Registro no encontrado", 404)
     return {"ok": True}
 
 
@@ -222,8 +234,42 @@ async def update_customer(
     request: Request,
     user: dict[str, Any] = Depends(require_roles("vendedor")),
 ):
-    b = await request.json()
-    return _update("customers", customer_id, _customer_fields(b))
+    b = await read_json_dict(request)
+    existing = by_id("customers", customer_id)
+    if not existing:
+        fail("Registro no encontrado", 404)
+    update_fields: dict[str, Any] = {}
+    if "name" in b:
+        update_fields["name"] = text(b.get("name"), "nombre")
+    if "phone" in b:
+        update_fields["phone"] = text(b.get("phone"), "teléfono")
+    opt_keys = (
+        "email", "address", "neighborhood", "city", "references_text", "curp", "ine_folio",
+        "birth_date", "marital_status", "occupation", "workplace", "work_address",
+        "job_position", "work_phone", "housing_type", "years_at_address",
+        "spouse_name", "spouse_address", "spouse_phone", "spouse_email",
+        "spouse_marital_status", "spouse_occupation", "spouse_company",
+        "spouse_work_address", "spouse_work_phone", "spouse_position", "spouse_income",
+        "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relation",
+        "credit_officer_name", "credit_notes",
+    )
+    for key in opt_keys:
+        if key in b:
+            update_fields[key] = opt(b.get(key))
+    update_fields.update(_clean_credit_application_refs(b))
+    if "monthly_income" in b:
+        update_fields["monthly_income"] = (
+            num(b.get("monthly_income"), "ingreso mensual", min_val=0)
+            if b.get("monthly_income") not in (None, "")
+            else None
+        )
+    if "lat" in b:
+        update_fields["lat"] = num(b.get("lat"), "latitud", min_val=-90) if b.get("lat") not in (None, "") else None
+    if "lng" in b:
+        update_fields["lng"] = num(b.get("lng"), "longitud", min_val=-180) if b.get("lng") not in (None, "") else None
+    if not update_fields:
+        return existing
+    return _update("customers", customer_id, update_fields)
 
 
 @router.put("/customers/{customer_id}/credit")
@@ -287,6 +333,38 @@ async def update_customer_credit(
 
 
 # ---------- Productos e inventario ----------
+def reserved_by_product(session: ClientSession | None = None) -> dict[int, int]:
+    agg = col("sales").aggregate(
+        [
+            {"$match": {"status": {"$ne": "cancelada"}, "tutorial_session_id": {"$exists": False}}},
+            {"$unwind": "$items"},
+            {
+                "$group": {
+                    "_id": "$items.product_id",
+                    "n": {
+                        "$sum": {
+                            "$subtract": [
+                                {"$ifNull": ["$items.qty", 0]},
+                                {"$ifNull": ["$items.delivered_qty", 0]},
+                            ]
+                        }
+                    },
+                }
+            },
+        ],
+        session=session,
+    )
+    return {int(x["_id"]): max(0, int(x["n"] or 0)) for x in agg if x.get("_id") is not None}
+
+
+def is_low_stock(product: dict[str, Any], reserved_qty: int = 0) -> bool:
+    min_s = int(product.get("min_stock") or 0)
+    if not product.get("active") or min_s <= 0:
+        return False
+    available = int(product.get("stock") or 0) - int(reserved_qty or 0)
+    return available <= min_s
+
+
 @router.get("/products")
 def list_products(q: str = "", user: dict[str, Any] = Depends(require_roles("vendedor", "bodega", "cobrador", "repartidor"))):
     rows = find(
@@ -295,19 +373,7 @@ def list_products(q: str = "", user: dict[str, Any] = Depends(require_roles("ven
         sort=[("name", 1)],
         limit=500,
     )
-    agg = col("sales").aggregate(
-        [
-            {"$match": {"status": {"$ne": "cancelada"}}},
-            {"$unwind": "$items"},
-            {
-                "$group": {
-                    "_id": "$items.product_id",
-                    "n": {"$sum": {"$subtract": ["$items.qty", "$items.delivered_qty"]}},
-                }
-            },
-        ]
-    )
-    reserved = {x["_id"]: x["n"] for x in agg}
+    reserved = reserved_by_product()
     res: list[dict[str, Any]] = []
     for p in rows:
         item = dict(p)
@@ -329,6 +395,7 @@ def list_products(q: str = "", user: dict[str, Any] = Depends(require_roles("ven
         stock = int(p.get("stock") or 0)
         item["reserved"] = res_qty
         item["available"] = stock - res_qty
+        item["low_stock"] = is_low_stock(p, res_qty)
         res.append(item)
     return res
 
@@ -491,8 +558,36 @@ async def update_product(
     request: Request,
     user: dict[str, Any] = Depends(require_roles()),
 ):
-    b = await request.json()
-    return _update("products", product_id, _product_fields(b))
+    b = await read_json_dict(request)
+    existing = by_id("products", product_id)
+    if not existing:
+        fail("Registro no encontrado", 404)
+    update_fields: dict[str, Any] = {}
+    if "sku" in b:
+        update_fields["sku"] = text(b.get("sku"), "clave")
+    if "name" in b:
+        update_fields["name"] = text(b.get("name"), "nombre")
+    for key in ("model", "color", "size", "category", "shape_3d", "material", "color_hex", "image_url", "zone"):
+        if key in b:
+            update_fields[key] = opt(b.get(key))
+    for key, label in (("width_cm", "ancho (cm)"), ("height_cm", "alto (cm)"), ("depth_cm", "fondo (cm)")):
+        if key in b:
+            update_fields[key] = _opt_num(b.get(key), label, min_val=1)
+    if "spec_3d" in b:
+        update_fields["spec_3d"] = _opt_spec_3d(b.get("spec_3d"))
+    if "cost" in b:
+        update_fields["cost"] = num(b.get("cost") if b.get("cost") is not None else 0, "costo")
+    if "price_cash" in b:
+        update_fields["price_cash"] = num(b.get("price_cash"), "precio contado")
+    if "price_credit" in b:
+        update_fields["price_credit"] = num(b.get("price_credit"), "precio crédito")
+    if "min_stock" in b:
+        update_fields["min_stock"] = num(b.get("min_stock") if b.get("min_stock") is not None else 0, "mínimo", integer=True)
+    if "parts" in b:
+        update_fields["parts"] = _parts(b.get("parts"))
+    if not update_fields:
+        return existing
+    return _update("products", product_id, update_fields)
 
 
 def _price_patch(b: dict[str, Any]) -> dict[str, int]:
@@ -713,9 +808,16 @@ async def create_purchase(request: Request, user: dict[str, Any] = Depends(requi
     raw_items = b.get("items")
     if not isinstance(raw_items, list) or not raw_items:
         fail("Agrega al menos un producto")
+    if any(not isinstance(item, dict) for item in raw_items):
+        fail("Producto no válido")
+    products_map = lookup("products", [item.get("product_id") for item in raw_items])
     items = []
     for item in raw_items:
-        p = by_id("products", item.get("product_id"))
+        try:
+            pid = int(item.get("product_id"))
+        except (TypeError, ValueError):
+            pid = 0
+        p = products_map.get(pid)
         if not p:
             fail("Producto no encontrado")
         items.append(
@@ -723,14 +825,14 @@ async def create_purchase(request: Request, user: dict[str, Any] = Depends(requi
                 "product_id": p["id"],
                 "name": p["name"],
                 "qty": int(num(item.get("qty"), "cantidad", min_val=1, integer=True)),
-                "cost": num(item.get("cost"), "costo"),
+                "cost": money(cents(num(item.get("cost"), "costo"))),
             }
         )
     credit_days = int(supplier.get("credit_days") or 0)
     if b.get("due_date"):
         due = valid_date(b.get("due_date"), "vencimiento")
     elif credit_days > 0:
-        due = (datetime.now(timezone.utc) + timedelta(days=credit_days)).strftime("%Y-%m-%d")
+        due = add_days(today(), credit_days)
     else:
         due = None
 
@@ -785,7 +887,7 @@ async def pay_purchase(
     user: dict[str, Any] = Depends(require_roles()),
 ):
     b = await request.json()
-    amount = num(b.get("amount"), "monto", min_val=0.01)
+    amount = money(cents(num(b.get("amount"), "monto", min_val=0.01)))
     how = method(b.get("method") or "transferencia")
     reference = opt(b.get("reference"))
 
@@ -795,6 +897,8 @@ async def pay_purchase(
             fail("El pago excede lo que se debe")
         if c.get("tutorial_session_id"):
             assert_active_tutorial_session(c["tutorial_session_id"], user["id"], session)
+        else:
+            assert_day_open(today(), session)
         now = datetime.now(timezone.utc)
         entry: dict[str, Any] = {
             "amount": amount,

@@ -1,8 +1,9 @@
 import type { ReactNode} from 'react';
 import { useState, useEffect, useCallback } from 'react';
 import type { User } from '../api';
-import { getToken, getUser, setToken, setUser, clearAuth } from '../api';
+import { api, getToken, getUser, setToken, setUser, clearAuth } from '../api';
 import { authApi } from '../api';
+import { clearTutorialSession, getTutorialSession } from '../tutorialSession';
 import { AuthContext, type AuthContextType } from './AuthContext';
 
 function initializeAuth(): { user: User | null; isLoading: boolean } {
@@ -34,6 +35,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refreshUser();
+    if (import.meta.env.MODE !== 'test' && getToken()) {
+      void api.get('/alerts').catch(() => undefined);
+    }
+    const onCleared = () => setUserState(null);
+    window.addEventListener('nova:auth-cleared', onCleared);
+    return () => window.removeEventListener('nova:auth-cleared', onCleared);
   }, [refreshUser]);
 
   const login = async (username: string, password: string, keepSession = false) => {
@@ -48,6 +55,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = () => {
+    const activeSandbox = getTutorialSession(user?.id);
+    if (activeSandbox && getToken()) {
+      void api.post('/tutorial/session/cleanup', { session_id: activeSandbox.id }).catch(() => undefined);
+    }
+    clearTutorialSession(user?.id);
     clearAuth();
     setUserState(null);
   };

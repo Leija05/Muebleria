@@ -34,7 +34,7 @@ def _active_activation(device_code: str, slot: str) -> dict[str, Any] | None:
     return rows[0] if rows else None
 
 
-def _status_for(device_code: str, slot: str) -> dict[str, Any]:
+def _status_for(device_code: str, slot: str, *, include_customer: bool = False) -> dict[str, Any]:
     activation = _active_activation(device_code, slot)
     if not activation:
         return {
@@ -73,7 +73,7 @@ def _status_for(device_code: str, slot: str) -> dict[str, Any]:
         "mobile_uses": len(mob_devices),
         "mobile_max_uses": mob_max,
         "computers_count": int(lic_out.get("computers_count") or activation.get("computers_count") or 1) if lic_out else 1,
-        "customer": lic_out.get("customer") if lic_out else None,
+        "customer": lic_out.get("customer") if (lic_out and include_customer) else None,
     }
 
 
@@ -255,4 +255,4 @@ async def activate_license(request: Request):
             )
 
     tx(_run)
-    return _status_for(device_code, slot)
+    return _status_for(device_code, slot, include_customer=True)

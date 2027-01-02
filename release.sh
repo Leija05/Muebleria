@@ -166,20 +166,22 @@ if [[ -n "$VERSION_ARG" ]]; then
   [[ "$VERSION_ARG" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || err "Versión inválida '$VERSION_ARG'. Usa formato SemVer, por ejemplo 2.0.1"
   TARGET_VERSION="$VERSION_ARG"
 elif [[ -n "$BUMP_KIND" ]]; then
+  [[ "$BUMP_KIND" =~ ^(patch|minor|major)$ ]] || err "Tipo de --bump inválido '$BUMP_KIND' (usa patch, minor o major)."
   TARGET_VERSION="$(node -e "
-    const v = '$CURRENT_VERSION'.split('-')[0].split('.').map(Number);
+    const v = String(process.argv[1] || '').split('-')[0].split('.').map(Number);
     if (v.length !== 3 || v.some(Number.isNaN)) process.exit(1);
-    const kind = '$BUMP_KIND';
+    const kind = process.argv[2];
     if (kind === 'major') { v[0]++; v[1]=0; v[2]=0; }
     else if (kind === 'minor') { v[1]++; v[2]=0; }
     else if (kind === 'patch') { v[2]++; }
     else process.exit(2);
     console.log(v.join('.'));
-  ")" || err "No se pudo incrementar la versión desde $CURRENT_VERSION con --bump $BUMP_KIND"
+  " "$CURRENT_VERSION" "$BUMP_KIND")" || err "No se pudo incrementar la versión desde $CURRENT_VERSION con --bump $BUMP_KIND"
 fi
 
 TAG_NAME="v$TARGET_VERSION"
 BRANCH_NAME="$(git -C "$ROOT_DIR" rev-parse --abbrev-ref HEAD)"
+[[ "$BRANCH_NAME" != "HEAD" ]] || err "HEAD desacoplado (detached HEAD); cambia a una rama antes de lanzar release."
 
 printf "\n${C_BOLD}=== Resumen del Release ===${C_RESET}\n"
 printf "  Repositorio   : %s\n" "$REPO_SLUG"
@@ -264,7 +266,9 @@ if [[ "$WITH_APK" == true ]]; then
     log "Compilando APK release de Flutter en MuebleriaMobil..."
     cd "$MOBILE_DIR"
     DART_ENV_ARGS=()
-    if [[ -f "$MOBILE_DIR/.env" ]]; then
+    if [[ -f "$MOBILE_DIR/.env.release" ]]; then
+      DART_ENV_ARGS+=("--dart-define-from-file=.env.release")
+    elif [[ -f "$MOBILE_DIR/.env" ]]; then
       DART_ENV_ARGS+=("--dart-define-from-file=.env")
     fi
     flutter build apk --release "${DART_ENV_ARGS[@]}"
@@ -287,8 +291,11 @@ fi
 cd "$ROOT_DIR"
 if [[ "$COMMIT_ALL" == true ]]; then
   if [[ -n "$(git status --porcelain)" ]]; then
-    log "Guardando todos los cambios pendientes en Git antes de etiquetar..."
-    git add -A
+    log "Guardando archivos rastreados modificados en Git antes de etiquetar..."
+    git add -u
+    if git diff --cached --name-only | grep -qE '(^|/)\.env$'; then
+      err "Abortado: se detectó un archivo .env en staging."
+    fi
     if ! git diff --cached --quiet; then
       git commit -m "chore(release): prepare $TAG_NAME"
     fi

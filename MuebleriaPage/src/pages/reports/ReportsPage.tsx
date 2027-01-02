@@ -1,7 +1,7 @@
 import { PageHeader } from '@components/layout';
 import { Card, CardContent, CardHeader, KpiCard, Table, Button, Badge, EmptyState, type Column } from '@components/ui';
 import { useReports } from '@hooks/useApi';
-import { day, downloadCsv, mxn } from '@lib/utils/format';
+import { day, downloadCsv, mxn, todayMatamorosIso } from '@lib/utils/format';
 import {
   TrendingUp,
   DollarSign,
@@ -27,7 +27,7 @@ export function ReportsPage() {
   const handleExportProducts = () => {
     if (!data?.top_products?.length) return;
     downloadCsv(
-      `reporte-productos-${new Date().toISOString().slice(0, 10)}.csv`,
+      `reporte-productos-${todayMatamorosIso()}.csv`,
       ['SKU', 'Producto', 'Unidades vendidas', 'Ingresos'],
       data.top_products.map((p) => [p.sku, p.name, p.qty, p.revenue]),
       {
@@ -127,7 +127,15 @@ export function ReportsPage() {
                         mxn(value),
                         name === 'sales_total' ? 'Vendido' : 'Cobrado',
                       ]}
-                      contentStyle={{ borderRadius: '12px', border: '1px solid #e5e5e5', fontSize: '12px' }}
+                      contentStyle={{
+                        borderRadius: '12px',
+                        border: '1px solid rgba(128,128,128,0.28)',
+                        backgroundColor: 'rgba(28, 26, 24, 0.94)',
+                        color: '#fffaf4',
+                        fontSize: '12px',
+                      }}
+                      itemStyle={{ color: '#ffe5ae' }}
+                      labelStyle={{ color: '#fffaf4', fontWeight: 600 }}
                     />
                     <Area type="monotone" dataKey="sales_total" stroke="#b4532a" fill="#b4532a" fillOpacity={0.18} strokeWidth={2} />
                     <Area type="monotone" dataKey="collected_total" stroke="#22c55e" fill="#22c55e" fillOpacity={0.14} strokeWidth={2} />

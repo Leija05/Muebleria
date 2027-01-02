@@ -59,3 +59,28 @@ def test_geocode_falls_back_to_nominatim_without_caching_none(monkeypatch):
     assert geocode_address("Domicilio Temporal Falla") is None
     assert not any("domicilio temporal falla" in k for k in geo_mod._geocode_cache)
 
+
+def test_road_distance_matrix_no_cache_on_error_and_safe_duration(monkeypatch):
+    from app.routes import geo as geo_mod
+
+    geo_mod._matrix_cache.clear()
+    pts = [{"lat": 27.50, "lng": -99.50}, {"lat": 27.51, "lng": -99.51}]
+
+    def failing_osrm(url: str, timeout_s: float = 8.0):
+        raise RuntimeError("OSRM caído")
+
+    monkeypatch.setattr("app.routes.geo._fetch_json", failing_osrm)
+    assert geo_mod.road_distance_matrix(pts) is None
+    assert len(geo_mod._matrix_cache) == 0
+
+    def missing_durations_osrm(url: str, timeout_s: float = 8.0):
+        return {"distances": [[0, 3000], [3000, 0]]}
+
+    monkeypatch.setattr("app.routes.geo._fetch_json", missing_durations_osrm)
+    mat = geo_mod.road_distance_matrix(pts)
+    assert mat is not None
+    assert mat["distance_km"][0][1] == 3.0
+    # 3 km at ~30 km/h should be ~6 minutes, NOT 3000 / 60 = 50 minutes
+    assert mat["duration_min"][0][1] <= 10.0
+
+

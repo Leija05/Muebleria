@@ -117,11 +117,12 @@ export function Investment({ computers, onChangeComputers, onSelectPlan }: Inves
                 <div className="plan-includes">
                   {plan.includes} · {computers} computadora{computers === 1 ? '' : 's'}
                 </div>
-                <p className="plan-detail">
-                  {extraCost > 0
-                    ? `Plan ${formatMoney(plan.total)} + ${extraCount} PC extra (${formatMoney(extraCost)})`
-                    : plan.detail}
-                </p>
+                <p className="plan-detail">{plan.detail}</p>
+                {extraCost > 0 && (
+                  <p className="plan-extra-note mono">
+                    Plan {formatMoney(plan.total)} + {extraCount} PC adicional ({formatMoney(extraCost)})
+                  </p>
+                )}
                 <a
                   className={`btn${plan.featured ? ' btn-gold' : ' btn-secondary'}`}
                   href="#contacto"

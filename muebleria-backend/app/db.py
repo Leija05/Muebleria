@@ -29,8 +29,7 @@ def reload_env() -> None:
         val = (values.get(key) or "").strip()
         if val:
             os.environ[key] = val
-        else:
-            os.environ.pop(key, None)
+
 
 T = TypeVar("T")
 
@@ -43,7 +42,12 @@ def get_client() -> MongoClient:
         mongo_url = os.getenv("MONGO_URL")
         if not mongo_url:
             raise RuntimeError("Falta MONGO_URL en el archivo .env")
-        _client = MongoClient(mongo_url)
+        _client = MongoClient(
+            mongo_url,
+            tz_aware=True,
+            serverSelectionTimeoutMS=8000,
+            socketTimeoutMS=20000,
+        )
     return _client
 
 
@@ -163,11 +167,26 @@ def lookup(name: str, ids: list[Any], session: ClientSession | None = None) -> d
     return {int(r["id"]): r for r in rows}
 
 
+def assert_day_open(day_str: str, session: ClientSession | None = None) -> None:
+    if col("closings").find_one({"day": day_str}, session=session):
+        from .util import fail
+
+        fail(f"La caja del día {day_str} ya está cerrada; no se pueden registrar ni anular movimientos", 409)
+
+
 def create_indexes() -> None:
     col("users").create_index([("username", 1)], unique=True)
     col("products").create_index([("sku", 1)], unique=True)
     col("closings").create_index([("day", 1)], unique=True)
     col("sales").create_index([("customer_id", 1), ("status", 1)])
+    col("sales").create_index([("day", 1), ("status", 1)])
     col("payments").create_index([("sale_id", 1)])
     col("payments").create_index([("day", 1)])
     col("deliveries").create_index([("sale_id", 1)])
+    col("deliveries").create_index([("scheduled_date", 1), ("status", 1)])
+    col("deliveries").create_index([("driver_id", 1), ("status", 1)])
+    col("notifications").create_index([("user_id", 1), ("read_at", 1), ("created_at", -1)])
+    col("license_activations").create_index([("device_code", 1), ("slot", 1)])
+    col("tutorial_sessions").create_index([("expires_at", 1)])
+    col("purchases").create_index([("status", 1), ("supplier_id", 1)])
+    col("ai_action_tokens").create_index([("exp", 1)])

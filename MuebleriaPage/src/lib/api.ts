@@ -102,8 +102,16 @@ async function request<T>(path: string, options: ApiOptions = {}): Promise<T> {
   }
 
   const token = getToken();
+  let deviceCodeHeader: string | null = null;
+  try {
+    deviceCodeHeader = localStorage.getItem('nova:device_code');
+  } catch {
+    deviceCodeHeader = null;
+  }
   const defaultHeaders: HeadersInit = {
     'Content-Type': 'application/json',
+    'X-License-Slot': 'web',
+    ...(deviceCodeHeader ? { 'X-Device-Code': deviceCodeHeader } : {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 
@@ -145,6 +153,9 @@ export function clearAuth(): void {
     sessionStorage.removeItem('user');
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('nova:auth-cleared'));
+    }
   } catch {
     // ignore
   }

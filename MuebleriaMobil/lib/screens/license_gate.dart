@@ -128,7 +128,9 @@ class _LicenseGateState extends State<LicenseGate> with TickerProviderStateMixin
         await launchUrl(uri, mode: LaunchMode.platformDefault);
       }
     } catch (_) {
-      await launchUrl(uri, mode: LaunchMode.platformDefault);
+      if (mounted) {
+        toast(context, 'No se pudo abrir el enlace en este dispositivo', error: true);
+      }
     }
   }
 
@@ -168,41 +170,54 @@ class _LicenseGateState extends State<LicenseGate> with TickerProviderStateMixin
     if (status != null && !status.needsActivation) {
       return Stack(
         children: [
-          widget.child,
-          if (status.showWarning)
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              child: Material(
-                color: Colors.amber.shade100,
-                elevation: 4,
-                child: SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.warning_amber_rounded, color: Colors.amber, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            status.warningMessage ??
-                                'Tu licencia vence en ${status.daysRemaining} día(s). Contacta al desarrollador.',
-                            style: const TextStyle(fontSize: 13, color: Color(0xFF5C3D00)),
+          Column(
+            children: [
+              if (status.showWarning)
+                Material(
+                  color: scheme.brightness == Brightness.dark
+                      ? const Color(0xFF422A06)
+                      : Colors.amber.shade100,
+                  elevation: 2,
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            color: scheme.brightness == Brightness.dark
+                                ? const Color(0xFFFCD34D)
+                                : const Color(0xFFB45309),
+                            size: 20,
                           ),
-                        ),
-                        FilledButton(
-                          onPressed: () => showRenewalSheet(context, status),
-                          style: FilledButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 14)),
-                          child: const Text('Renovar'),
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              status.warningMessage ??
+                                  'Tu licencia vence en ${status.daysRemaining} día(s). Contacta al desarrollador.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: scheme.brightness == Brightness.dark
+                                    ? const Color(0xFFFEF3C7)
+                                    : const Color(0xFF5C3D00),
+                              ),
+                            ),
+                          ),
+                          FilledButton(
+                            onPressed: () => showRenewalSheet(context, status),
+                            style: FilledButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 14)),
+                            child: const Text('Renovar'),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ),
+              Expanded(child: widget.child),
+            ],
+          ),
           if (_celebrating)
             AnimatedBuilder(
               animation: _celebrationController,
@@ -268,7 +283,7 @@ class _LicenseGateState extends State<LicenseGate> with TickerProviderStateMixin
       );
     }
 
-    final emailText = status?.email ?? 'leijahector5@gmai.com';
+    final emailText = status?.email ?? 'leijahector5@gmail.com';
     final phoneText = status?.phone ?? '8674718298';
     final waNumber = status?.whatsapp ?? '528674718298';
 

@@ -48,25 +48,33 @@ export function Header({ onMenuClick, onOpenCommandPalette, breadcrumbs }: Heade
 
   const passwordForm = useForm<{ current_password: string; new_password: string; confirm_password: string }>();
 
+  const canCollections = canAccessPage(userRole, '/cobranza');
+  const canProducts = canAccessPage(userRole, '/productos');
+  const canDeliveries = canAccessPage(userRole, '/entregas');
+  const visibleLowStock = canProducts ? (alerts?.low_stock_count ?? 0) : 0;
+  const visiblePendingPayments = canCollections ? (alerts?.pending_payments_count ?? 0) : 0;
+  const visibleOverdue = canCollections ? (alerts?.overdue_count ?? 0) : 0;
+  const visibleDeliveries = canDeliveries ? (alerts?.pending_deliveries_count ?? 0) : 0;
+
   const totalAlerts =
-    (alerts?.low_stock_count ?? 0) +
-    (alerts?.pending_payments_count ?? 0) +
-    (alerts?.overdue_count ?? 0) +
-    (alerts?.pending_deliveries_count ?? 0) +
+    visibleLowStock +
+    visiblePendingPayments +
+    visibleOverdue +
+    visibleDeliveries +
     (notifications?.unread_count ?? 0);
 
   const alertItems: DropdownItem[] = [
-    ...(alerts?.pending_payments_count
-      ? [{ label: `${alerts.pending_payments_count} avisos de pago por capturar`, value: '/cobranza', icon: <DollarSign className="h-4 w-4 text-warning-DEFAULT" /> }]
+    ...(visiblePendingPayments
+      ? [{ label: `${visiblePendingPayments} avisos de pago por capturar`, value: '/cobranza', icon: <DollarSign className="h-4 w-4 text-warning-DEFAULT" /> }]
       : []),
-    ...(alerts?.overdue_count
-      ? [{ label: `${alerts.overdue_count} cuentas con saldo atrasado`, value: '/cobranza', icon: <AlertTriangle className="h-4 w-4 text-error-DEFAULT" />, danger: true }]
+    ...(visibleOverdue
+      ? [{ label: `${visibleOverdue} cuentas con saldo atrasado`, value: '/cobranza', icon: <AlertTriangle className="h-4 w-4 text-error-DEFAULT" />, danger: true }]
       : []),
-    ...(alerts?.low_stock_count
-      ? [{ label: `${alerts.low_stock_count} muebles con stock bajo`, value: '/productos', icon: <Package className="h-4 w-4 text-warning-DEFAULT" /> }]
+    ...(visibleLowStock
+      ? [{ label: `${visibleLowStock} muebles con stock bajo`, value: '/productos', icon: <Package className="h-4 w-4 text-warning-DEFAULT" /> }]
       : []),
-    ...(alerts?.pending_deliveries_count
-      ? [{ label: `${alerts.pending_deliveries_count} entregas pendientes`, value: '/entregas', icon: <Truck className="h-4 w-4 text-info-DEFAULT" /> }]
+    ...(visibleDeliveries
+      ? [{ label: `${visibleDeliveries} entregas pendientes`, value: '/entregas', icon: <Truck className="h-4 w-4 text-info-DEFAULT" /> }]
       : []),
     ...(notifications?.items.map((notification) => ({
       label: `${notification.read_at ? '' : 'Nuevo · '}${notification.title}: ${notification.message}`,
@@ -197,11 +205,15 @@ export function Header({ onMenuClick, onOpenCommandPalette, breadcrumbs }: Heade
                   const notification = notifications?.items.find((item) => item.id === id);
                   if (notification) {
                     markNotificationRead.mutate(id);
-                    navigate(notification.href);
+                    if (notification.href && canAccessPage(userRole, notification.href)) {
+                      navigate(notification.href);
+                    }
                   }
                   return;
                 }
-                navigate(value);
+                if (canAccessPage(userRole, value)) {
+                  navigate(value);
+                }
               }}
               align="right"
             />

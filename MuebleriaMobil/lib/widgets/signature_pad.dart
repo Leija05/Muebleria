@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' show ImageByteFormat;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -50,7 +51,7 @@ class SignaturePadState extends State<SignaturePad> {
   bool _inside(Offset point, Size size) =>
       point.dx >= 0 && point.dy >= 0 && point.dx <= size.width && point.dy <= size.height;
 
-  void _finish(DragEndDetails details) => setState(() => _current = null);
+  void _finish() => setState(() => _current = null);
 
   void clear() => setState(() {
         _strokes.clear();
@@ -101,18 +102,32 @@ class SignaturePadState extends State<SignaturePad> {
           child: SizedBox(
             width: double.infinity,
             height: 150,
-            child: GestureDetector(
+            child: RawGestureDetector(
               behavior: HitTestBehavior.opaque,
-              onPanStart: (details) {
-                final render = _paintKey.currentContext?.findRenderObject();
-                if (render is RenderBox && render.hasSize) _start(details, render);
+              gestures: <Type, GestureRecognizerFactory<_EagerSignatureRecognizer>>{
+                _EagerSignatureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<_EagerSignatureRecognizer>(
+                  () => _EagerSignatureRecognizer(),
+                  (recognizer) {
+                    recognizer.onStartPos = (pos) {
+                      final render = _paintKey.currentContext?.findRenderObject();
+                      if (render is RenderBox && render.hasSize) {
+                        _start(DragStartDetails(globalPosition: pos), render);
+                      }
+                    };
+                    recognizer.onMovePos = (pos) {
+                      final render = _paintKey.currentContext?.findRenderObject();
+                      if (render is RenderBox && render.hasSize) {
+                        _move(
+                          DragUpdateDetails(globalPosition: pos, delta: Offset.zero),
+                          render,
+                        );
+                      }
+                    };
+                    recognizer.onEndPos = _finish;
+                  },
+                ),
               },
-              onPanUpdate: (details) {
-                final render = _paintKey.currentContext?.findRenderObject();
-                if (render is RenderBox && render.hasSize) _move(details, render);
-              },
-              onPanEnd: _finish,
-              onPanCancel: () => setState(() => _current = null),
               child: ClipRect(
                 child: CustomPaint(
                   painter: _SignaturePainter(_strokes, scheme),
@@ -138,14 +153,25 @@ class _SignaturePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final rrect = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(12));
     canvas.save();
-    canvas.clipRect(Offset.zero & size);
-    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
+    canvas.clipRRect(rrect);
+    canvas.drawRRect(rrect, Paint()..color = Colors.white);
     final border = Paint()
       ..color = scheme.outlineVariant
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    canvas.drawRect(Offset.zero & size, border);
+      ..strokeWidth = 1.2;
+    canvas.drawRRect(rrect, border);
+    if (strokes.isEmpty) {
+      final tp = TextPainter(
+        text: const TextSpan(
+          text: 'Firme dentro del recuadro',
+          style: TextStyle(color: Color(0xFF9E9289), fontSize: 12.5, fontWeight: FontWeight.w500),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: size.width - 24);
+      tp.paint(canvas, Offset((size.width - tp.width) / 2, (size.height - tp.height) / 2));
+    }
     final ink = Paint()
       ..color = const Color(0xFF211A16)
       ..strokeWidth = 2.4
@@ -170,4 +196,33 @@ class _SignaturePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SignaturePainter oldDelegate) => true;
+}
+
+class _EagerSignatureRecognizer extends OneSequenceGestureRecognizer {
+  void Function(Offset globalPos)? onStartPos;
+  void Function(Offset globalPos)? onMovePos;
+  VoidCallback? onEndPos;
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    startTrackingPointer(event.pointer, event.transform);
+    resolve(GestureDisposition.accepted);
+    onStartPos?.call(event.position);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event is PointerMoveEvent) {
+      onMovePos?.call(event.position);
+    } else if (event is PointerUpEvent || event is PointerCancelEvent) {
+      stopTrackingPointer(event.pointer);
+      onEndPos?.call();
+    }
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {}
+
+  @override
+  String get debugDescription => 'eager signature pan';
 }

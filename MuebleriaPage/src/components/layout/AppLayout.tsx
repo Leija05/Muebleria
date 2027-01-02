@@ -8,7 +8,7 @@ import { generateBreadcrumbs } from './breadcrumbUtils';
 import { CommandPalette } from '@components/command/CommandPalette';
 import { FirstRunTutorial } from '@components/tutorial/FirstRunTutorial';
 import { UpdateModal, type DesktopUpdatePayload } from '@components/updates/UpdateModal';
-import { CURRENT_APP_VERSION, compareVersions } from '@lib/utils/version';
+import { CURRENT_APP_VERSION, GITHUB_REPO, compareVersions } from '@lib/utils/version';
 import { BUSINESS } from '../../business';
 
 export function AppLayout() {
@@ -42,7 +42,7 @@ export function AppLayout() {
           const currentVer = info?.version || CURRENT_APP_VERSION;
           const res = await window.novaDesktop.checkUpdates();
           if (!res?.delegatedToWeb) return;
-          const gh = await fetch('https://api.github.com/repos/Leija05/Muebleria/releases/latest', {
+          const gh = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
             headers: { Accept: 'application/vnd.github+json' },
           });
           if (!gh.ok || cancelled) return;
@@ -59,7 +59,7 @@ export function AppLayout() {
             setShowStartupUpdate(true);
           }
         } else {
-          const gh = await fetch('https://api.github.com/repos/Leija05/Muebleria/releases/latest', {
+          const gh = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
             headers: { Accept: 'application/vnd.github+json' },
           });
           if (!gh.ok || cancelled) return;

@@ -35,17 +35,19 @@ const ROLE_LABELS: Record<Role, string> = {
   bodega: 'Bodega',
 };
 
-const CREATABLE_ROLES = [
+const CREATABLE_ROLES: { value: Role; label: string }[] = [
   { value: 'admin', label: 'Administrador' },
   { value: 'vendedor', label: 'Vendedor' },
+  { value: 'cobrador', label: 'Cobrador' },
   { value: 'repartidor', label: 'Repartidor' },
-] as const;
+  { value: 'bodega', label: 'Bodega' },
+];
 
 interface CreateUserValues {
   username: string;
   name: string;
   password: string;
-  role: 'admin' | 'vendedor' | 'repartidor';
+  role: Role;
 }
 
 export function UsersPage() {

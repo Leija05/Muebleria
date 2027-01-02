@@ -31,13 +31,19 @@ class _CollectionsPageState extends State<CollectionsPage>
     super.dispose();
   }
 
-  void _reload() {
+  Future<void> _reload() async {
+    final overdue = Api.getList('/collections')
+        .then((rows) => rows.map(SaleSummary.fromJson).toList());
+    final pending = Api.getList('/pending-payments')
+        .then((rows) => rows.map(PendingPayment.fromJson).toList());
     setState(() {
-      _overdueFuture = Api.getList('/collections')
-          .then((rows) => rows.map(SaleSummary.fromJson).toList());
-      _pendingFuture = Api.getList('/pending-payments')
-          .then((rows) => rows.map(PendingPayment.fromJson).toList());
+      _overdueFuture = overdue;
+      _pendingFuture = pending;
     });
+    await Future.wait([
+      overdue.catchError((_) => <SaleSummary>[]),
+      pending.catchError((_) => <PendingPayment>[]),
+    ]);
   }
 
   Future<void> _paySale(SaleSummary sale) async {
@@ -118,7 +124,7 @@ class _CollectionsPageState extends State<CollectionsPage>
 
   Future<void> _capture(PendingPayment p) async {
     final amount = TextEditingController(text: p.reportedAmount.toStringAsFixed(2));
-    String method = 'efectivo';
+    String method = p.reportedMethod.isNotEmpty ? p.reportedMethod : 'efectivo';
     try {
       final ok = await showDialog<bool>(
         context: context,
@@ -229,7 +235,7 @@ class _CollectionsPageState extends State<CollectionsPage>
       );
 
   Widget _overdueTab() => RefreshIndicator(
-        onRefresh: () async => _reload(),
+        onRefresh: _reload,
         child: FutureBuilder<List<SaleSummary>>(
           future: _overdueFuture,
           builder: (context, snap) {
@@ -321,7 +327,7 @@ class _CollectionsPageState extends State<CollectionsPage>
       );
 
   Widget _pendingTab() => RefreshIndicator(
-        onRefresh: () async => _reload(),
+        onRefresh: _reload,
         child: FutureBuilder<List<PendingPayment>>(
           future: _pendingFuture,
           builder: (context, snap) {
@@ -348,50 +354,53 @@ class _CollectionsPageState extends State<CollectionsPage>
                     title: 'Pagos reportados', subtitle: '${rows.length} pendientes'),
                 const SizedBox(height: 10),
                 ...rows.map(
-                  (p) => AppCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                p.customer.isEmpty ? 'Venta #${p.saleId}' : p.customer,
-                                style: const TextStyle(fontWeight: FontWeight.w700),
+                  (p) => Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  p.customer.isEmpty ? 'Venta #${p.saleId}' : p.customer,
+                                  style: const TextStyle(fontWeight: FontWeight.w700),
+                                ),
                               ),
-                            ),
-                            Text(money(p.reportedAmount),
-                                style: const TextStyle(
-                                    fontSize: 16, fontWeight: FontWeight.w800)),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Entrega #${p.id} · ${p.driver} · ${formatDateTime(p.deliveredAt)}',
-                          style: TextStyle(
-                              fontSize: 12,
-                              color: Theme.of(context).colorScheme.onSurfaceVariant),
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: () => _dismiss(p),
-                                child: const Text('Descartar'),
+                              Text(money(p.reportedAmount),
+                                  style: const TextStyle(
+                                      fontSize: 16, fontWeight: FontWeight.w800)),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Entrega #${p.id} · ${p.driver} · ${formatDateTime(p.deliveredAt)}',
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: Theme.of(context).colorScheme.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () => _dismiss(p),
+                                  child: const Text('Descartar'),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: FilledButton.icon(
-                                onPressed: () => _capture(p),
-                                icon: const Icon(Icons.check, size: 18),
-                                label: const Text('Capturar'),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: FilledButton.icon(
+                                  onPressed: () => _capture(p),
+                                  icon: const Icon(Icons.check, size: 18),
+                                  label: const Text('Capturar'),
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ],
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

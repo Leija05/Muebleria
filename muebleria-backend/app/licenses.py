@@ -13,6 +13,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .db import col
 from .util import fail, today, valid_date
 
 LICENSE_PREFIX = "NF1"
@@ -22,7 +23,7 @@ SLOTS = ("web", "mobile")
 WARNING_DAYS = 7
 
 CONTACT = {
-    "email": "leijahector5@gmai.com",
+    "email": "leijahector5@gmail.com",
     "phone": "8674718298",
     "whatsapp": "528674718298",
 }
@@ -54,7 +55,7 @@ LICENSE_PLANS: dict[str, dict[str, Any]] = {
         "renewal_name": "Renovación trimestral",
         "includes": "Implementación y 3 rentas",
         "renewal_includes": "3 meses con $2,000 de descuento",
-        "detail": "2 meses con $2,000 de descuento",
+        "detail": "3 meses con $2,000 de descuento",
     },
     "anio": {
         "id": "anio",
@@ -257,3 +258,37 @@ def license_status(
         "expires_at": expires_at,
         "contact": CONTACT,
     }
+
+
+def verify_active_license_for_request(
+    device_code_hdr: str | None = None,
+    slot_hdr: str | None = None,
+) -> None:
+    """Valida que el equipo o tienda cuente con una licencia activa, vigente y no revocada."""
+    if os.getenv("ENFORCE_LICENSE", "1") == "0":
+        return
+
+    clean_dev = (device_code_hdr or "").strip()
+    clean_slot = (slot_hdr or "").strip()
+    activations = col("license_activations")
+    licenses = col("licenses")
+
+    if clean_dev:
+        code = normalize_device_code(clean_dev)
+        flt: dict[str, Any] = {"device_code": code, "active": True}
+        if clean_slot in SLOTS:
+            flt["slot"] = clean_slot
+        rows = list(activations.find(flt))
+        for act in rows:
+            lic = licenses.find_one({"_id": act.get("token_id")})
+            exp = act.get("expires_at") or (lic or {}).get("expires_at")
+            if lic and not lic.get("revoked") and exp and days_until(str(exp)) >= 0:
+                return
+        fail("Tu licencia está vencida, revocada o no activada en este equipo.", 403)
+
+    for act in activations.find({"active": True}):
+        lic = licenses.find_one({"_id": act.get("token_id")})
+        exp = act.get("expires_at") or (lic or {}).get("expires_at")
+        if lic and not lic.get("revoked") and exp and days_until(str(exp)) >= 0:
+            return
+    fail("La licencia del sistema está vencida, revocada o sin activar.", 403)

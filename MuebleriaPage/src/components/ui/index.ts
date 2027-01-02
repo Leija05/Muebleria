@@ -15,6 +15,7 @@ export { Tooltip, HoverCard } from './Tooltip';
 export { Spinner, Skeleton, SkeletonText, SkeletonCard, SkeletonTable, OverlayLoader } from './Loading';
 export { KpiCard, type KpiTone } from './KpiCard';
 export { EmptyState } from './EmptyState';
+export { QueryErrorState } from './QueryErrorState';
 export { SearchFilterBar } from './SearchFilterBar';
 export {
   FormField,

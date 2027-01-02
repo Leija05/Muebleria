@@ -85,9 +85,24 @@ export function Simulator() {
       </div>
 
       <div className="note-foot">
-        <span className="note-status">Al corriente</span>
-        <div className="seal" aria-hidden="true">
-          AL<br />DÍA
+        <div>
+          <span className="note-status">{total > 0 ? 'Al corriente' : 'Agrega un mueble'}</span>
+          <span className="note-subnote">Crédito sin intereses ordinarios</span>
+        </div>
+        <div className={`seal${total === 0 ? ' seal-muted' : ''}`} aria-hidden="true">
+          {total > 0 ? (
+            <>
+              AL
+              <br />
+              DÍA
+            </>
+          ) : (
+            <>
+              COTIZA
+              <br />
+              HOY
+            </>
+          )}
         </div>
       </div>
     </div>

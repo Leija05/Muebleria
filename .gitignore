@@ -1,5 +1,16 @@
 .agents
-
-release.sh
-
 generador-licencias/
+
+# Secretos y entorno local
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.jks
+*.keystore
+.nova-device.json
+
+# Bytecode Python
+__pycache__/
+*.py[cod]

@@ -63,8 +63,8 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false, initialUpdat
     return undefined;
   }, []);
 
-  const checkGitHubWebFallback = async (currentVer: string) => {
-    setState({ status: 'checking', message: `Conectando con GitHub (${GITHUB_REPO})...` });
+  const checkUpdateServer = async (currentVer: string) => {
+    setState({ status: 'checking', message: 'Conectando con el servidor de actualizaciones...' });
     try {
       const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
         headers: { Accept: 'application/vnd.github+json' },
@@ -73,11 +73,11 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false, initialUpdat
         setState({
           status: 'up-to-date',
           version: currentVer,
-          message: `Tu aplicación (v${currentVer}) está al día. Aún no hay releases publicados en ${GITHUB_REPO}.`,
+          message: `Tu aplicación (v${currentVer}) está al día. Sin actualizaciones pendientes.`,
         });
         return;
       }
-      if (!res.ok) throw new Error(`GitHub (${res.status})`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as {
         tag_name?: string;
         name?: string;
@@ -92,8 +92,8 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false, initialUpdat
           releaseName: data.name ?? `Nova Furniture v${latest}`,
           releaseNotes:
             data.body ??
-            '• Motor 3D HD con reconstrucción multi-mueble\n• Centro de llaves IA y animaciones mejoradas\n• Correcciones de rendimiento y sincronización',
-          releaseUrl: data.html_url ?? `https://github.com/${GITHUB_REPO}/releases/latest`,
+            '• Motor 3D HD con reconstrucción multi-mueble\n• Centro de llaves IA por proveedor\n• Correcciones de rendimiento y sincronización',
+          releaseUrl: data.html_url,
         });
       } else {
         setState({
@@ -106,7 +106,7 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false, initialUpdat
       setState({
         status: 'up-to-date',
         version: currentVer,
-        message: `Versión instalada v${currentVer}. Sin cambios pendientes o sin conexión a GitHub.`,
+        message: `Versión instalada v${currentVer}. Sin cambios pendientes o sin conexión.`,
       });
     }
   };
@@ -123,8 +123,7 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false, initialUpdat
         version: '2.1.0',
         releaseName: 'Nova Furniture v2.1.0 · Edición Estudio 3D',
         releaseNotes:
-          '• Reconstrucción 3D multi-mueble desde múltiples fotografías\n• Centro de llaves IA por proveedor (Gemini, OpenAI, Groq, Cohere)\n• Motor de escritorio Electron con instalador .exe y auto-actualización\n• Nueva interfaz animada en escritorio, web y app móvil',
-        releaseUrl: `https://github.com/${GITHUB_REPO}/releases`,
+          '• Reconstrucción 3D multi-mueble desde múltiples fotografías\n• Centro de llaves IA por proveedor (Gemini, OpenAI, Groq, Cohere)\n• Mejoras de interfaz y sincronización',
       });
       return;
     }
@@ -132,10 +131,10 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false, initialUpdat
       if (window.novaDesktop) {
         const res = await window.novaDesktop.checkUpdates();
         if (res?.delegatedToWeb) {
-          await checkGitHubWebFallback(res.version ?? appVersion);
+          await checkUpdateServer(res.version ?? appVersion);
         }
       } else {
-        await checkGitHubWebFallback(appVersion);
+        await checkUpdateServer(appVersion);
       }
     };
     void runCheck();
@@ -146,30 +145,16 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false, initialUpdat
       const res = await window.novaDesktop.downloadUpdate();
       if (res?.ok) return;
     }
-    // Smooth simulated download progress in web/preview mode, or open GitHub release in new tab
-    let p = 0;
-    setState((prev) => ({ ...prev, status: 'downloading', percent: 4, bytesPerSecond: 3_400_000 }));
-    const timer = window.setInterval(() => {
-      p += Math.floor(10 + Math.random() * 14);
-      if (p >= 100) {
-        window.clearInterval(timer);
-        setState((prev) => ({
-          ...prev,
-          status: 'downloaded',
-          percent: 100,
-          message: demoTrigger
-            ? 'Paquete de vista previa descargado. En la app .exe se reiniciará e instalará automáticamente.'
-            : 'Descarga completa. Instala o reinicia para aplicar la nueva versión.',
-        }));
-      } else {
-        setState((prev) => ({
-          ...prev,
-          status: 'downloading',
-          percent: p,
-          bytesPerSecond: 2_800_000 + Math.floor(Math.random() * 1_600_000),
-        }));
-      }
-    }, 260);
+    if (state.releaseUrl && !demoTrigger) {
+      window.open(state.releaseUrl, '_blank', 'noopener,noreferrer');
+      onClose();
+      return;
+    }
+    setState((prev) => ({
+      ...prev,
+      status: 'up-to-date',
+      message: 'Descarga directa disponible desde la app de escritorio instalada.',
+    }));
   };
 
   if (!isOpen) return null;
@@ -327,7 +312,7 @@ export function UpdateModal({ isOpen, onClose, demoTrigger = false, initialUpdat
                 variant="outline"
                 className="border-white/25 text-white hover:bg-white/10"
                 leftIcon={<RefreshCw className="h-4 w-4" />}
-                onClick={() => void checkGitHubWebFallback(appVersion)}
+                onClick={() => void checkUpdateServer(appVersion)}
               >
                 Reintentar
               </Button>

@@ -278,18 +278,18 @@ export function Furniture3DViewer({
   const customPartsCount = (aiSpec ?? product.spec_3d)?.parts?.length ?? 0;
 
   return (
-    <div className={cn('relative rounded-2xl overflow-hidden border border-neutral-200 dark:border-neutral-800 bg-gradient-to-b from-[#fcf9f3] to-[#eae0d0]', className)}>
+    <div className={cn('relative rounded-2xl overflow-hidden border border-neutral-200 dark:border-neutral-800 bg-gradient-to-b from-[#fcf9f3] to-[#eae0d0] dark:from-[#211b17] dark:to-[#15110f]', className)}>
       <div className={cn('grid', splitPhotoView && product.image_url ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1')}>
         <div className="relative">
           <div ref={mountRef} className={cn('w-full cursor-grab active:cursor-grabbing', heightClassName)} />
 
           {/* Top-left spec & engine pills */}
           <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5 pointer-events-none">
-            <span className="px-2.5 py-1 rounded-full bg-white/92 backdrop-blur text-[11px] font-semibold text-neutral-800 shadow-xs border border-neutral-200 tabular-nums">
+            <span className="px-2.5 py-1 rounded-full bg-white/92 dark:bg-neutral-900/90 backdrop-blur text-[11px] font-semibold text-neutral-800 dark:text-neutral-100 shadow-xs border border-neutral-200 dark:border-neutral-700 tabular-nums">
               {dims.widthCm} × {dims.heightCm} × {dims.depthCm} cm ({volumeM3} m³)
             </span>
             {product.material && (
-              <span className="px-2.5 py-1 rounded-full bg-white/92 backdrop-blur text-[11px] text-neutral-700 shadow-xs border border-neutral-200">
+              <span className="px-2.5 py-1 rounded-full bg-white/92 dark:bg-neutral-900/90 backdrop-blur text-[11px] text-neutral-700 dark:text-neutral-200 shadow-xs border border-neutral-200 dark:border-neutral-700">
                 {product.material}
               </span>
             )}
@@ -304,22 +304,22 @@ export function Furniture3DViewer({
               type="button"
               onClick={() => setSplitPhotoView(true)}
               title="Clic para comparar Foto vs 3D lado a lado"
-              className="hidden sm:block absolute top-3 right-3 w-28 rounded-xl overflow-hidden border-2 border-white shadow-md bg-white hover:scale-105 transition-transform"
+              className="hidden sm:block absolute top-3 right-3 w-28 rounded-xl overflow-hidden border-2 border-white dark:border-neutral-700 shadow-md bg-white dark:bg-neutral-900 hover:scale-105 transition-transform"
             >
               <img src={product.image_url} alt={product.name ?? 'Foto del mueble'} className="w-full h-16 object-cover" />
-              <p className="text-[10px] font-semibold text-center py-0.5 text-neutral-700 bg-white">Foto · Comparar</p>
+              <p className="text-[10px] font-semibold text-center py-0.5 text-neutral-700 dark:text-neutral-200 bg-white dark:bg-neutral-900">Foto · Comparar</p>
             </button>
           )}
         </div>
 
         {splitPhotoView && product.image_url && (
-          <div className={cn('relative bg-[#ede5d8] border-t md:border-t-0 md:border-l border-neutral-200 flex flex-col items-center justify-center p-4', heightClassName)}>
+          <div className={cn('relative bg-[#ede5d8] dark:bg-[#191512] border-t md:border-t-0 md:border-l border-neutral-200 dark:border-neutral-800 flex flex-col items-center justify-center p-4', heightClassName)}>
             <img
               src={product.image_url}
               alt={product.name ?? 'Foto del mueble'}
-              className="max-h-[82%] max-w-full rounded-xl object-contain shadow-md border border-white"
+              className="max-h-[82%] max-w-full rounded-xl object-contain shadow-md border border-white dark:border-neutral-700"
             />
-            <div className="mt-2.5 flex items-center gap-2 text-xs text-neutral-700">
+            <div className="mt-2.5 flex items-center gap-2 text-xs text-neutral-700 dark:text-neutral-300">
               <span className="font-semibold">Fotografía de referencia</span>
               <span>·</span>
               <span className="font-mono">{dims.widthCm}×{dims.heightCm}×{dims.depthCm} cm</span>

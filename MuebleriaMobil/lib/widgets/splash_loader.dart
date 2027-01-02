@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -58,10 +57,13 @@ class _SplashLoaderState extends State<SplashLoader> with TickerProviderStateMix
 
   Future<void> _wakeServer() async {
     final start = DateTime.now();
+    final hasCachedSession = Session.token != null && Session.token!.isNotEmpty;
+    final maxWaitSec = hasCachedSession ? 8 : 20;
+    final minHoldMs = hasCachedSession ? 1100 : 1800;
     final healthUri = Uri.parse('$apiUrl/api/health');
     while (mounted) {
       try {
-        final res = await http.get(healthUri).timeout(const Duration(seconds: 5));
+        final res = await http.get(healthUri).timeout(const Duration(seconds: 4));
         if (res.statusCode >= 200 && res.statusCode < 500) {
           if (mounted) setState(() => _serverReady = true);
           break;
@@ -69,10 +71,10 @@ class _SplashLoaderState extends State<SplashLoader> with TickerProviderStateMix
       } catch (_) {
         // Despertando servicio en la nube
       }
-      if (DateTime.now().difference(start).inSeconds >= 60) break;
-      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      if (DateTime.now().difference(start).inSeconds >= maxWaitSec) break;
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
     }
-    final remainingMs = 3000 - DateTime.now().difference(start).inMilliseconds;
+    final remainingMs = minHoldMs - DateTime.now().difference(start).inMilliseconds;
     if (remainingMs > 0) {
       await Future<void>.delayed(Duration(milliseconds: remainingMs));
     }
@@ -93,24 +95,21 @@ class _SplashLoaderState extends State<SplashLoader> with TickerProviderStateMix
 
     final logoWidth = (MediaQuery.sizeOf(context).width - 48).clamp(280.0, 480.0);
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: const Color(0xFF0E0A08),
       body: Stack(
         fit: StackFit.expand,
         children: [
-          BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-              decoration: const BoxDecoration(
-                gradient: RadialGradient(
-                  center: Alignment.center,
-                  radius: 1.05,
-                  colors: [
-                    Color(0x7A381C0F),
-                    Color(0xE0130E0B),
-                    Color(0xF20B0806),
-                  ],
-                  stops: [0.0, 0.6, 1.0],
-                ),
+          Container(
+            decoration: const BoxDecoration(
+              gradient: RadialGradient(
+                center: Alignment.center,
+                radius: 1.05,
+                colors: [
+                  Color(0xFF2B180F),
+                  Color(0xFF140D0A),
+                  Color(0xFF0A0705),
+                ],
+                stops: [0.0, 0.58, 1.0],
               ),
             ),
           ),

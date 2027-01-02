@@ -139,6 +139,7 @@ class Product {
   final double priceCredit;
   final double? cost;
   final double? maxCashDiscountPct;
+  final bool? lowStockFromServer;
   final int stock;
   final int reserved;
   final int available;
@@ -162,6 +163,7 @@ class Product {
         maxCashDiscountPct = j.containsKey('max_cash_discount_pct') && j['max_cash_discount_pct'] != null
             ? _num(j['max_cash_discount_pct']).toDouble()
             : null,
+        lowStockFromServer = j.containsKey('low_stock') ? j['low_stock'] == true : null,
         stock = _int(j['stock']),
         reserved = _int(j['reserved']),
         available = _int(j['available']),
@@ -170,13 +172,13 @@ class Product {
 
   Color get stockColor {
     if (available <= 0) return AppColors.error;
-    if (available <= minStock) return AppColors.warning;
+    if (lowStockFromServer ?? (minStock > 0 && available <= minStock)) return AppColors.warning;
     return AppColors.success;
   }
 
   String get stockLabel {
     if (available <= 0) return 'Agotado';
-    if (available <= minStock) return 'Stock bajo';
+    if (lowStockFromServer ?? (minStock > 0 && available <= minStock)) return 'Stock bajo';
     return 'Disponible';
   }
 }
@@ -210,6 +212,8 @@ class Delivery {
   final double saleBalance;
   final bool collectOnDelivery;
   final double amountToCollect;
+  final bool ready;
+  final bool checklistOk;
 
   Delivery.fromJson(Map<String, dynamic> j)
       : id = _int(j['id']),
@@ -239,7 +243,9 @@ class Delivery {
         salePaid = _num(j['sale_paid']).toDouble(),
         saleBalance = _num(j['sale_balance']).toDouble(),
         collectOnDelivery = j['collect_on_delivery'] == true,
-        amountToCollect = _num(j['amount_to_collect']).toDouble();
+        amountToCollect = _num(j['amount_to_collect']).toDouble(),
+        ready = j['ready'] == true,
+        checklistOk = j['checklist_ok'] == true;
 
   String get statusLabel {
     switch (status) {
@@ -291,6 +297,7 @@ class PendingPayment {
   final int saleId;
   final String deliveredAt;
   final double reportedAmount;
+  final String reportedMethod;
   final String driver;
   final String customer;
 
@@ -299,6 +306,7 @@ class PendingPayment {
         saleId = _int(j['sale_id']),
         deliveredAt = _str(j['delivered_at']),
         reportedAmount = _num(j['reported_amount']).toDouble(),
+        reportedMethod = _str(j['reported_method']).isEmpty ? 'efectivo' : _str(j['reported_method']),
         driver = _str(j['driver']),
         customer = _str(j['customer']);
 }
@@ -408,9 +416,21 @@ class AlertsData {
   int get total => lowStock + pendingPayments + overdue + pendingDeliveries;
 }
 
+DateTime? _parseBackendDate(String value) {
+  final clean = value.trim();
+  if (clean.isEmpty) return null;
+  final hasTime = clean.contains('T');
+  final hasTz = clean.endsWith('Z') ||
+      RegExp(r'[+-]\d{2}:?\d{2}$').hasMatch(clean);
+  final normalized = hasTime && !hasTz ? '${clean}Z' : clean;
+  final parsed = DateTime.tryParse(normalized);
+  if (parsed == null) return null;
+  return hasTime ? parsed.toLocal() : parsed;
+}
+
 String formatDay(String value) {
   if (value.isEmpty) return '—';
-  final date = DateTime.tryParse(value);
+  final date = _parseBackendDate(value);
   if (date == null) return value.length > 10 ? value.substring(0, 10) : value;
   final d = date.day.toString().padLeft(2, '0');
   final m = date.month.toString().padLeft(2, '0');
@@ -419,14 +439,14 @@ String formatDay(String value) {
 
 String formatDateTime(String value) {
   if (value.isEmpty) return '—';
-  final date = DateTime.tryParse(value);
+  final date = _parseBackendDate(value);
   if (date == null) return formatDay(value);
   return '${formatDay(value)} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
 }
 
 Color stockColor(int available, int minStock) {
   if (available <= 0) return AppColors.error;
-  if (available <= minStock) return AppColors.warning;
+  if (minStock > 0 && available <= minStock) return AppColors.warning;
   return AppColors.success;
 }
 

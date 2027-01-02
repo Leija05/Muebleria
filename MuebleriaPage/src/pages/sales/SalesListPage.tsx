@@ -9,13 +9,14 @@ import {
   Table,
   SearchFilterBar,
   KpiCard,
+  QueryErrorState,
   type Column,
 } from '@components/ui';
 import { useSales } from '@hooks/useApi';
 import { useDebounce } from '@hooks/useDebounce';
 import { useAuth } from '@lib/auth';
 import { canAccessPage } from '@lib/auth/permissions';
-import { day, downloadCsv, formatFolio, mxn } from '@lib/utils/format';
+import { day, downloadCsv, formatFolio, mxn, todayMatamorosIso } from '@lib/utils/format';
 import type { SaleSummary } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
 import { Plus, Download, Receipt, DollarSign, AlertTriangle, CheckCircle2 } from 'lucide-react';
@@ -34,7 +35,7 @@ export function SalesListPage() {
   const [typeFilter, setTypeFilter] = useState('');
   const debouncedSearch = useDebounce(search, 250);
 
-  const { data: sales = [], isLoading } = useSales(debouncedSearch || undefined);
+  const { data: sales = [], isLoading, isError, error, refetch } = useSales(debouncedSearch || undefined);
 
   const filteredSales = useMemo(() => {
     return sales.filter((s) => {
@@ -58,7 +59,7 @@ export function SalesListPage() {
 
   const handleExport = () => {
     downloadCsv(
-      `ventas-${new Date().toISOString().slice(0, 10)}.csv`,
+      `ventas-${todayMatamorosIso()}.csv`,
       ['Folio', 'Fecha', 'Cliente', 'Teléfono', 'Tipo', 'Estado', 'Total', 'Pagado', 'Saldo', 'Atraso'],
       filteredSales.map((s) => [
         formatFolio(s.id),
@@ -181,6 +182,10 @@ export function SalesListPage() {
           )
         }
       />
+
+      {isError && (
+        <QueryErrorState title="No se pudieron cargar las ventas" error={error} onRetry={() => void refetch()} />
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard label="Registros" value={stats.count} icon={Receipt} tone="neutral" loading={isLoading} />

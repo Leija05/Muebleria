@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../ai.dart';
 import '../api.dart';
@@ -26,11 +28,13 @@ class _AIStudioPageState extends State<AIStudioPage>
   int _selectedIdx = 0;
   bool _analyzing = false;
   bool _savingAll = false;
+  bool _generatingDesc = false;
   final _sku = TextEditingController();
   final _priceCash = TextEditingController();
   final _priceCredit = TextEditingController();
 
   final _question = TextEditingController();
+  final _chatScroll = ScrollController();
   final List<_ChatMessage> _messages = [
     _ChatMessage(
       role: 'ai',
@@ -54,6 +58,7 @@ class _AIStudioPageState extends State<AIStudioPage>
     _priceCash.dispose();
     _priceCredit.dispose();
     _question.dispose();
+    _chatScroll.dispose();
     super.dispose();
   }
 
@@ -172,7 +177,7 @@ class _AIStudioPageState extends State<AIStudioPage>
         final sp = pfx.isEmpty ? 'MUEBL' : pfx.substring(0, pfx.length > 5 ? 5 : pfx.length);
         final est = (((item.widthCm * item.depthCm * 0.48) / 100).round() * 100).clamp(1200, 999999);
         await Api.post('/products', {
-          'sku': 'IA-$sp-${100 + DateTime.now().millisecond % 900}-${i + 1}',
+          'sku': 'IA-$sp-${DateTime.now().microsecondsSinceEpoch % 100000}-${i + 1}',
           'name': item.name,
           'category': item.category,
           'shape_3d': item.shape3d,
@@ -200,7 +205,8 @@ class _AIStudioPageState extends State<AIStudioPage>
 
   Future<void> _generateContent() async {
     final spec = _spec;
-    if (spec == null) return;
+    if (spec == null || _generatingDesc) return;
+    setState(() => _generatingDesc = true);
     try {
       final res = await AIService.describeProduct({
         'name': spec.name,
@@ -213,6 +219,7 @@ class _AIStudioPageState extends State<AIStudioPage>
         'price_credit': num.tryParse(_priceCredit.text) ?? 0,
       });
       if (!mounted) return;
+      final scheme = Theme.of(context).colorScheme;
       showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
@@ -237,9 +244,44 @@ class _AIStudioPageState extends State<AIStudioPage>
               ],
               const SizedBox(height: 16),
               AppCard(
-                backgroundColor: const Color(0xFFE7F5EC),
-                child: _SafeText(_safeWrap(res.whatsapp),
-                    style: const TextStyle(fontSize: 13, height: 1.5)),
+                backgroundColor: scheme.primaryContainer.withValues(alpha: .42),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _SafeText(
+                      _safeWrap(res.whatsapp),
+                      style: TextStyle(fontSize: 13, height: 1.5, color: scheme.onSurface),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              await Clipboard.setData(ClipboardData(text: res.whatsapp));
+                              if (ctx.mounted) toast(ctx, 'Mensaje copiado');
+                            },
+                            icon: const Icon(Icons.copy_rounded, size: 17),
+                            label: const Text('Copiar'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: () async {
+                              final uri = Uri.parse(
+                                'https://wa.me/?text=${Uri.encodeComponent(res.whatsapp)}',
+                              );
+                              await launchUrl(uri, mode: LaunchMode.externalApplication);
+                            },
+                            icon: const Icon(Icons.send_rounded, size: 17),
+                            label: const Text('WhatsApp'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -247,7 +289,21 @@ class _AIStudioPageState extends State<AIStudioPage>
       );
     } catch (e) {
       if (mounted) toast(context, e, error: true);
+    } finally {
+      if (mounted) setState(() => _generatingDesc = false);
     }
+  }
+
+  void _scrollChatToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_chatScroll.hasClients) {
+        _chatScroll.animateTo(
+          _chatScroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      }
+    });
   }
 
   Future<void> _ask([String? text]) async {
@@ -282,6 +338,7 @@ class _AIStudioPageState extends State<AIStudioPage>
       }
     } finally {
       if (mounted) setState(() => _asking = false);
+      _scrollChatToBottom();
     }
   }
 
@@ -618,9 +675,18 @@ class _AIStudioPageState extends State<AIStudioPage>
                     children: [
                       Flexible(
                         child: OutlinedButton.icon(
-                          onPressed: _generateContent,
-                          icon: const Icon(Icons.description_outlined, size: 18),
-                          label: const Text('WhatsApp', overflow: TextOverflow.ellipsis),
+                          onPressed: _generatingDesc ? null : _generateContent,
+                          icon: _generatingDesc
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.description_outlined, size: 18),
+                          label: Text(
+                            _generatingDesc ? 'Generando...' : 'WhatsApp',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -676,15 +742,20 @@ class _AIStudioPageState extends State<AIStudioPage>
                   child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 20),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Asistente de negocio',
+                      const Text('Asistente de negocio',
                           style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
-                      SizedBox(height: 2),
-                      Text('Consultas y cambios con confirmación previa',
-                          style: TextStyle(fontSize: 11.5, color: AppColors.brandDark)),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Consultas y cambios con confirmación previa',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -699,6 +770,7 @@ class _AIStudioPageState extends State<AIStudioPage>
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) => ListView(
+                controller: _chatScroll,
                 primary: false,
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
                 children: [
@@ -750,7 +822,7 @@ class _AIStudioPageState extends State<AIStudioPage>
                                           fontSize: 13,
                                           height: 1.45,
                                           color: m.role == 'user'
-                                              ? Colors.white
+                                              ? Theme.of(context).colorScheme.onPrimary
                                               : Theme.of(context).colorScheme.onSurface,
                                         ),
                                       ),
@@ -909,18 +981,37 @@ class _AIStudioPageState extends State<AIStudioPage>
 
   String _actionLabel(String key) {
     const labels = {
+      'search_name': 'Buscar',
       'name': 'Nombre',
       'phone': 'Teléfono',
       'address': 'Dirección',
       'neighborhood': 'Colonia',
       'city': 'Ciudad',
+      'references_text': 'Referencias',
+      'emergency_contact_name': 'Contacto respaldo',
+      'emergency_contact_phone': 'Tel. respaldo',
       'credit_limit': 'Crédito',
       'credit_approved': 'Crédito aprobado',
       'id_checked': 'ID verificada',
+      'sku': 'Clave SKU',
+      'category': 'Categoría',
+      'shape_3d': 'Forma 3D',
+      'material': 'Material',
+      'color': 'Color',
+      'width_cm': 'Ancho (cm)',
+      'height_cm': 'Alto (cm)',
+      'depth_cm': 'Fondo (cm)',
+      'price_cash': 'Precio contado',
+      'price_credit': 'Precio crédito',
+      'cost': 'Costo',
+      'stock': 'Stock',
+      'min_stock': 'Stock mínimo',
+      'zone': 'Zona',
       'qty': 'Cantidad',
       'reason': 'Motivo',
       'concept': 'Concepto',
       'amount': 'Monto',
+      'method': 'Método',
     };
     return labels[key] ?? key;
   }

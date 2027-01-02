@@ -69,7 +69,7 @@ class LicenseState {
     this.expiresAt,
     required this.deviceCode,
     this.deviceLabel = '',
-    this.email = 'leijahector5@gmai.com',
+    this.email = 'leijahector5@gmail.com',
     this.phone = '8674718298',
     this.whatsapp = '528674718298',
     this.plans = const [],
@@ -87,7 +87,7 @@ class LicenseState {
       expiresAt: json['expires_at'] as String?,
       deviceCode: '${json['device_code'] ?? ''}',
       deviceLabel: '${json['device_label'] ?? ''}',
-      email: '${contact['email'] ?? 'leijahector5@gmai.com'}',
+      email: '${contact['email'] ?? 'leijahector5@gmail.com'}',
       phone: '${contact['phone'] ?? '8674718298'}',
       whatsapp: '${contact['whatsapp'] ?? '528674718298'}',
       plans: rawPlans
@@ -112,7 +112,10 @@ class LicenseState {
           'name': p.name,
           'months': p.months,
           'price': p.price,
+          'renewal_price': p.renewalPrice,
+          'renewal_name': p.renewalName,
           'includes': p.includes,
+          'renewal_includes': p.renewalIncludes,
           'detail': p.detail,
         }).toList(),
       };
@@ -147,12 +150,14 @@ class LicenseService {
     final p = await SharedPreferences.getInstance();
     final existing = p.getString(deviceCodeKey)?.trim().toUpperCase();
     if (existing != null && _devicePattern.hasMatch(existing)) {
+      Session.deviceCode = existing;
       return existing;
     }
     final rng = Random.secure();
     final hex = List.generate(16, (_) => rng.nextInt(16).toRadixString(16).toUpperCase()).join();
     final generated = 'NF-${hex.substring(0, 4)}-${hex.substring(4, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}';
     await p.setString(deviceCodeKey, generated);
+    Session.deviceCode = generated;
     return generated;
   }
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import threading
 from collections import OrderedDict
 from typing import Any
 from urllib.parse import urlencode
@@ -14,6 +15,7 @@ from ..util import get_current_user
 
 router = APIRouter()
 
+_cache_lock = threading.Lock()
 _geocode_cache: OrderedDict[str, Any] = OrderedDict()
 _reverse_cache: OrderedDict[str, Any] = OrderedDict()
 _route_cache: OrderedDict[str, Any] = OrderedDict()
@@ -23,10 +25,19 @@ UA = "NovaFurniture/1.0 (gestion de entregas)"
 
 
 def _remember(cache: OrderedDict[str, Any], key: str, value: Any) -> Any:
-    if len(cache) >= CACHE_LIMIT:
-        cache.popitem(last=False)
-    cache[key] = value
+    with _cache_lock:
+        if len(cache) >= CACHE_LIMIT:
+            cache.popitem(last=False)
+        cache[key] = value
     return value
+
+
+def _cached(cache: OrderedDict[str, Any], key: str) -> tuple[bool, Any]:
+    with _cache_lock:
+        if key in cache:
+            cache.move_to_end(key)
+            return True, cache[key]
+    return False, None
 
 
 def parse_coords(value: Any) -> dict[str, float] | None:
@@ -127,8 +138,9 @@ def geocode_address(address: str, near: dict[str, float] | None = None) -> dict[
         return None
     near_key = f"{near['lat']:.2f},{near['lng']:.2f}" if near else ""
     key = f"{clean.lower()}|{near_key}"
-    if key in _geocode_cache:
-        return _geocode_cache[key]
+    hit_cached, hit_val = _cached(_geocode_cache, key)
+    if hit_cached:
+        return hit_val
 
     try:
         no_hash = re.sub(r"\s+", " ", re.sub(r"#\s*", " ", clean)).strip()
@@ -160,8 +172,9 @@ def geocode_address(address: str, near: dict[str, float] | None = None) -> dict[
 
 def reverse_geocode(point: dict[str, float]) -> str | None:
     key = f"{point['lat']:.5f},{point['lng']:.5f}"
-    if key in _reverse_cache:
-        return _reverse_cache[key]
+    hit_cached, hit_val = _cached(_reverse_cache, key)
+    if hit_cached:
+        return hit_val
     try:
         base = os.getenv("GEOCODER_URL", "https://photon.komoot.io/api/").strip()
         base = base.replace("/api/", "/reverse").replace("/api", "/reverse")
@@ -192,8 +205,9 @@ def road_distance_matrix(points: list[dict[str, float]]) -> dict[str, Any] | Non
     if len(points) < 2:
         return None
     key = "|".join(f"{p['lat']:.4f},{p['lng']:.4f}" for p in points)
-    if key in _matrix_cache:
-        return _matrix_cache[key]
+    hit_cached, hit_val = _cached(_matrix_cache, key)
+    if hit_cached:
+        return hit_val
     try:
         coords = ";".join(f"{p['lng']},{p['lat']}" for p in points)
         url = f"https://router.project-osrm.org/table/v1/driving/{coords}?annotations=distance,duration"
@@ -201,9 +215,10 @@ def road_distance_matrix(points: list[dict[str, float]]) -> dict[str, Any] | Non
         distances = data.get("distances") if isinstance(data, dict) else None
         durations = data.get("durations") if isinstance(data, dict) else None
         if not isinstance(distances, list) or len(distances) != len(points):
-            return _remember(_matrix_cache, key, None)
+            return None
         if not isinstance(durations, list) or len(durations) != len(points):
-            durations = distances
+            # Si OSRM omite duraciones, estimar tiempo a velocidad urbana (~30 km/h = 8.33 m/s)
+            durations = [[(float(v) / 8.33) if v is not None else None for v in row] for row in distances]
         return _remember(
             _matrix_cache,
             key,
@@ -214,7 +229,7 @@ def road_distance_matrix(points: list[dict[str, float]]) -> dict[str, Any] | Non
             },
         )
     except Exception:
-        return _remember(_matrix_cache, key, None)
+        return None
 
 
 def _haversine_meters(a: dict[str, float], b: dict[str, float]) -> float:
@@ -234,8 +249,9 @@ def shortest_route(frm: dict[str, float], to: dict[str, float]) -> dict[str, Any
         "provider": "directa",
     }
     key = f"{frm['lat']:.5f},{frm['lng']:.5f}>{to['lat']:.5f},{to['lng']:.5f}"
-    if key in _route_cache:
-        return _route_cache[key]
+    hit_cached, hit_val = _cached(_route_cache, key)
+    if hit_cached:
+        return hit_val
     try:
         url = (
             f"https://router.project-osrm.org/route/v1/driving/"

@@ -10,6 +10,7 @@ import {
   ConfirmDialog,
   FormField,
   KpiCard,
+  QueryErrorState,
   toastHelpers,
   type Column,
 } from '@components/ui';
@@ -52,7 +53,7 @@ export function PurchasesPage() {
   const isAdmin = userRole === 'admin';
   const canManagePurchases = isAdmin || userRole === 'bodega';
 
-  const { data: purchases = [], isLoading } = usePurchases();
+  const { data: purchases = [], isLoading, isError, error, refetch } = usePurchases();
   const { data: suppliers = [] } = useSuppliers();
   const { data: products = [] } = useProducts();
   const { data: dashStats } = useDashboardStats(isAdmin);
@@ -304,6 +305,10 @@ export function PurchasesPage() {
         }
       />
 
+      {isError && (
+        <QueryErrorState title="No se pudieron cargar las compras" error={error} onRetry={() => void refetch()} />
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard label="CPP · Saldo a proveedores" value={mxn(stats.totalPayable)} subtitle={stats.overduePayable > 0 ? `${mxn(stats.overduePayable)} vencido` : 'Al corriente'} icon={DollarSign} tone={stats.overduePayable > 0 ? 'error' : stats.totalPayable > 0 ? 'warning' : 'success'} loading={isLoading} />
         <KpiCard label="CPC · Saldo por cobrar a clientes" value={mxn(stats.totalReceivable)} subtitle="Cartera activa" icon={Wallet} tone="info" loading={isLoading} />
@@ -368,7 +373,7 @@ export function PurchasesPage() {
       {/* Modal nuevo pedido */}
       <Modal isOpen={showOrderModal} onClose={() => setShowOrderModal(false)} title="Nuevo pedido a proveedor (CPP)" size="lg">
         <form onSubmit={(e) => void handleCreateOrder(e)} className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="lg:col-span-2">
               <label htmlFor="order-supplier" className="block text-sm font-medium mb-1">Proveedor *</label>
               <select

@@ -83,9 +83,9 @@ class _HomeState extends State<Home> {
           ),
           _GuideStep(
             label: 'Inventario',
-            title: '3. Proveedores y pedidos CPP',
-            description: 'En Compras crea un proveedor temporal y registra un pedido a Cuentas por Pagar.',
-            actionHint: 'Entra a la pestaña Compras y toca "Nuevo proveedor" o "Nueva compra".',
+            title: '3. Proveedores CPP',
+            description: 'En Compras crea un proveedor temporal para luego registrar pedidos a Cuentas por Pagar.',
+            actionHint: 'Entra a Inventario -> Compras y toca "Nuevo proveedor" para avanzar.',
             expectedAction: 'supplier_created',
           ),
           _GuideStep(
@@ -553,41 +553,49 @@ class _HomeState extends State<Home> {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const NovaLogo(size: 120),
-            const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('Nova Furniture',
-                    style: TextStyle(fontSize: 16, letterSpacing: -.2, fontWeight: FontWeight.w800)),
-                AnimatedSwitcher(
-                  duration: MediaQuery.of(context).disableAnimations
-                      ? Duration.zero
-                      : const Duration(milliseconds: 220),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  transitionBuilder: (child, animation) => FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, .18),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
+            const NovaLogo(size: 86),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Nova Furniture',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 15, letterSpacing: -.2, fontWeight: FontWeight.w800),
+                  ),
+                  AnimatedSwitcher(
+                    duration: MediaQuery.of(context).disableAnimations
+                        ? Duration.zero
+                        : const Duration(milliseconds: 220),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0, .18),
+                          end: Offset.zero,
+                        ).animate(animation),
+                        child: child,
+                      ),
+                    ),
+                    child: Text(
+                      '${tabs[selected].label} · ${Session.roleLabel}',
+                      key: ValueKey(tabs[selected].label),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
-                  child: Text(
-                    '${tabs[selected].label} · ${Session.roleLabel}',
-                    key: ValueKey(tabs[selected].label),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
@@ -763,6 +771,11 @@ class _HomeState extends State<Home> {
               final expected = _guideSteps[_guideStep];
               if (tabs[i].label != expected.label) {
                 toast(context, 'Para continuar, toca ${expected.label} en la barra inferior.');
+                return;
+              }
+              if (expected.expectedAction != null) {
+                setState(() => _index = i);
+                if (i == 0) _refreshAlerts();
                 return;
               }
               final finished = _guideStep + 1 >= _guideSteps.length;

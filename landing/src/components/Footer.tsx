@@ -1,4 +1,4 @@
-import { brand, contactEmail, contactPhone, navLinks, proposalDate } from '../config';
+import { brand, contactEmail, contactPhone, navLinks } from '../config';
 
 export function Footer() {
   return (
@@ -6,7 +6,7 @@ export function Footer() {
       <div className="wrap footer-inner">
         <div className="footer-brand">
           <img src={brand.logo} alt="" width={28} height={28} />
-          <span className="mono">Propuesta del {proposalDate}</span>
+          <span className="mono">© {new Date().getFullYear()} {brand.name} · Nova Furniture · Nuevo Laredo, Tamps.</span>
         </div>
         <div className="footer-links mono">
           {navLinks.map((link) => (

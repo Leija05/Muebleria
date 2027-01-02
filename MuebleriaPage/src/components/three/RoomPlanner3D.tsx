@@ -41,6 +41,22 @@ export function RoomPlanner3D({
   const [viewMode, setViewMode] = useState<'3d' | 'top'>('3d');
   const [angles, setAngles] = useState({ yaw: 0.56, pitch: 0.48 });
 
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const propsRef = useRef({ roomWidthM, roomDepthM, finishKey, selectedUid });
+  propsRef.current = { roomWidthM, roomDepthM, finishKey, selectedUid };
+  const localItemsRef = useRef<PlacedRoomItem[]>(items.map((i) => ({ ...i })));
+  const viewRef = useRef({ yaw: 0.56, pitch: 0.48, zoom: 1 });
+  const frameRef = useRef<ReturnType<typeof renderSoftwareRoomFrame> | null>(null);
+
+  const drawScene = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const { roomWidthM: rw, roomDepthM: rd, finishKey: fk, selectedUid: sel } = propsRef.current;
+    const { yaw, pitch, zoom: z } = viewRef.current;
+    frameRef.current = renderSoftwareRoomFrame(canvas, rw, rd, localItemsRef.current, sel, yaw, pitch, z, fk);
+    return frameRef.current;
+  };
+
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -59,33 +75,15 @@ export function RoomPlanner3D({
     canvas.style.display = 'block';
     container.innerHTML = '';
     container.appendChild(canvas);
+    canvasRef.current = canvas;
 
-    let yaw = viewMode === 'top' ? 0 : angles.yaw;
-    let pitch = viewMode === 'top' ? 1.48 : angles.pitch;
-    let curZoom = zoom;
     let mode: 'idle' | 'orbit' | 'drag-item' = 'idle';
     let draggingUid: string | null = null;
     let dragOffset = { x: 0, z: 0 };
     let downPos = { x: 0, y: 0 };
     let last = { x: 0, y: 0 };
 
-    // Keep live copy during drag so rendering is 60fps smooth without waiting for React state commit
-    let localItems = items.map((i) => ({ ...i }));
-
-    const draw = () =>
-      renderSoftwareRoomFrame(
-        canvas,
-        roomWidthM,
-        roomDepthM,
-        localItems,
-        selectedUid,
-        yaw,
-        pitch,
-        curZoom,
-        finishKey
-      );
-
-    let frameInfo = draw();
+    drawScene();
 
     const onDown = (e: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
@@ -93,13 +91,15 @@ export function RoomPlanner3D({
       const py = e.clientY - rect.top;
       downPos = { x: e.clientX, y: e.clientY };
       last = { x: e.clientX, y: e.clientY };
+      const frameInfo = frameRef.current;
+      if (!frameInfo) return;
 
       const hit = frameInfo.hits.find((h) => Math.hypot(px - h.cx, py - h.cy) <= h.radius);
       if (hit) {
         mode = 'drag-item';
         draggingUid = hit.uid;
         onSelectRef.current(hit.uid);
-        const target = localItems.find((i) => i.uid === hit.uid);
+        const target = localItemsRef.current.find((i) => i.uid === hit.uid);
         const floorPt = frameInfo.screenToFloor(px, py);
         if (target) {
           dragOffset = { x: target.x - floorPt.x, z: target.z - floorPt.z };
@@ -111,38 +111,35 @@ export function RoomPlanner3D({
 
     const onMove = (e: PointerEvent) => {
       if (mode === 'idle') return;
+      const frameInfo = frameRef.current;
+      if (!frameInfo) return;
       const rect = canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
 
       if (mode === 'drag-item' && draggingUid) {
+        const { roomWidthM: rw, roomDepthM: rd } = propsRef.current;
         const floorPt = frameInfo.screenToFloor(px, py);
         const rawX = floorPt.x + dragOffset.x;
         const rawZ = floorPt.z + dragOffset.z;
-        const snappedX = Math.max(
-          -roomWidthM / 2 + 0.25,
-          Math.min(roomWidthM / 2 - 0.25, Math.round(rawX * 10) / 10)
-        );
-        const snappedZ = Math.max(
-          -roomDepthM / 2 + 0.25,
-          Math.min(roomDepthM / 2 - 0.25, Math.round(rawZ * 10) / 10)
-        );
-        localItems = localItems.map((it) =>
+        const snappedX = Math.max(-rw / 2 + 0.25, Math.min(rw / 2 - 0.25, Math.round(rawX * 10) / 10));
+        const snappedZ = Math.max(-rd / 2 + 0.25, Math.min(rd / 2 - 0.25, Math.round(rawZ * 10) / 10));
+        localItemsRef.current = localItemsRef.current.map((it) =>
           it.uid === draggingUid ? { ...it, x: snappedX, z: snappedZ } : it
         );
-        frameInfo = draw();
+        drawScene();
       } else if (mode === 'orbit') {
-        yaw += (e.clientX - last.x) * 0.008;
-        pitch = Math.max(0.18, Math.min(1.48, pitch + (e.clientY - last.y) * 0.006));
+        viewRef.current.yaw += (e.clientX - last.x) * 0.008;
+        viewRef.current.pitch = Math.max(0.18, Math.min(1.48, viewRef.current.pitch + (e.clientY - last.y) * 0.006));
         last = { x: e.clientX, y: e.clientY };
-        frameInfo = draw();
+        drawScene();
       }
     };
 
     const onUp = (e: PointerEvent) => {
       if (mode === 'drag-item' && draggingUid) {
         const movedDist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
-        const updated = localItems.find((i) => i.uid === draggingUid);
+        const updated = localItemsRef.current.find((i) => i.uid === draggingUid);
         if (updated && movedDist > 3) {
           onMoveRef.current(draggingUid, updated.x, updated.z);
         }
@@ -153,9 +150,10 @@ export function RoomPlanner3D({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      curZoom = Math.max(0.6, Math.min(2.0, Number((curZoom - e.deltaY * 0.001).toFixed(2))));
-      setZoom(curZoom);
-      frameInfo = draw();
+      const nextZoom = Math.max(0.6, Math.min(2.0, Number((viewRef.current.zoom - e.deltaY * 0.001).toFixed(2))));
+      viewRef.current.zoom = nextZoom;
+      setZoom(nextZoom);
+      drawScene();
     };
 
     canvas.addEventListener('pointerdown', onDown);
@@ -171,7 +169,7 @@ export function RoomPlanner3D({
       canvas.height = Math.round(ch * nextDpr);
       canvas.dataset.cw = String(cw);
       canvas.dataset.ch = String(ch);
-      frameInfo = draw();
+      drawScene();
     });
     resizeObserver.observe(container);
 
@@ -181,11 +179,24 @@ export function RoomPlanner3D({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       canvas.removeEventListener('wheel', onWheel);
+      canvasRef.current = null;
     };
-  }, [roomWidthM, roomDepthM, finishKey, items, selectedUid, zoom, viewMode, angles]);
+  }, []);
+
+  useEffect(() => {
+    localItemsRef.current = items.map((i) => ({ ...i }));
+    viewRef.current.zoom = zoom;
+    drawScene();
+  }, [roomWidthM, roomDepthM, finishKey, items, selectedUid, zoom]);
+
+  useEffect(() => {
+    viewRef.current.yaw = viewMode === 'top' ? 0 : angles.yaw;
+    viewRef.current.pitch = viewMode === 'top' ? 1.48 : angles.pitch;
+    drawScene();
+  }, [viewMode, angles]);
 
   return (
-    <div className="relative rounded-2xl overflow-hidden border border-neutral-200 dark:border-neutral-800 bg-[#f4efe8]">
+    <div className="relative rounded-2xl overflow-hidden border border-neutral-200 dark:border-neutral-800 bg-[#f4efe8] dark:bg-[#191512]">
       <div ref={mountRef} className="w-full h-[470px] cursor-grab active:cursor-grabbing" />
 
       {/* Floating view controls */}
