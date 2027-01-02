@@ -1,11 +1,28 @@
+import { useEffect, useState } from 'react';
 import { NovaLogo } from './NovaLogo';
 
 interface SplashScreenProps {
   visible: boolean;
   statusText?: string;
+  onDismiss?: () => void;
 }
 
-export function SplashScreen({ visible, statusText = 'Preparando showroom y catálogo...' }: SplashScreenProps) {
+export function SplashScreen({
+  visible,
+  statusText = 'Preparando showroom y catálogo...',
+  onDismiss,
+}: SplashScreenProps) {
+  const [canSkip, setCanSkip] = useState(false);
+
+  useEffect(() => {
+    if (!visible) {
+      setCanSkip(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setCanSkip(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [visible]);
+
   return (
     <div
       aria-hidden={!visible}
@@ -27,6 +44,15 @@ export function SplashScreen({ visible, statusText = 'Preparando showroom y cat�
             <div className="h-full w-1/2 animate-pulse rounded-full bg-gradient-to-r from-[#b4532a] to-[#d4a662]" />
           </div>
         </div>
+        {canSkip && onDismiss && (
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="mt-1 rounded-full border border-stone-700 px-3.5 py-1 text-[11px] font-semibold text-stone-300 hover:border-[#d4a662] hover:text-white transition-colors"
+          >
+            Entrar ahora
+          </button>
+        )}
       </div>
     </div>
   );

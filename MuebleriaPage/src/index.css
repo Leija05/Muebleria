@@ -6,6 +6,11 @@
   html {
     scroll-behavior: smooth;
   }
+
+  :focus-visible {
+    outline: 2px solid #b4532a;
+    outline-offset: 2px;
+  }
 }
 
 @keyframes novaDrawStroke {
@@ -58,4 +63,18 @@
 
 .nova-glow {
   animation: novaPulseGlow 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .nova-draw-logo path,
+  .nova-draw-logo rect,
+  .nova-fade-up,
+  .nova-glow {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+  }
 }
