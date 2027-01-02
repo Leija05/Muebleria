@@ -2,14 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button, Card, CardContent, QueryErrorState } from '@components/ui';
 import { PageHeader } from '@components/layout';
 import { PrintPriceList, PrintPriceTags } from '@components/print/PrintPriceList';
-import { buildAutoTagLayouts, type PriceTagLayout } from '@lib/utils/priceList';
-import { useProducts } from '@hooks/useApi';
+import { buildAutoTagLayouts, resolvePublicCatalogOrigin, type PriceTagLayout } from '@lib/utils/priceList';
+import { useProducts, useSettings } from '@hooks/useApi';
 import { downloadCsv, mxn, todayMatamorosIso } from '@lib/utils/format';
 import { Download, FileDown, LayoutGrid, Printer, Tag } from 'lucide-react';
 import { exportStructuredPdf, printCleanSheet } from '@lib/utils/print';
 
 export function PriceListPage() {
   const { data: products = [], isLoading, isError, error, refetch } = useProducts();
+  const { data: settings } = useSettings();
+  const qrOrigin = resolvePublicCatalogOrigin(settings?.public_catalog_url);
   const [mode, setMode] = useState<'list' | 'tags'>('list');
   const [selectedIds, setSelectedIds] = useState<Record<number, boolean>>({});
   const [tagQuery, setTagQuery] = useState('');
@@ -184,12 +186,14 @@ export function PriceListPage() {
                   onClick={handleThermalPreset}
                   className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-primary-300 dark:border-primary-800 text-primary-700 dark:text-primary-300 hover:bg-primary-50 dark:hover:bg-primary-950/30"
                 >
-                  Etiqueta compacta / anaquel (3 col)
+                  Etiqueta compacta (3 col)
                 </button>
                 <span className="text-xs text-neutral-500">
                   {activeProduct
                     ? `Editando: ${activeProduct.name}`
-                    : 'Haz clic en una etiqueta para ajustar su tamaño'}
+                    : qrOrigin
+                      ? `QR abre: ${qrOrigin}/catalogo/…`
+                      : 'Haz clic en una etiqueta para ajustar su tamaño'}
                 </span>
               </div>
 
@@ -250,6 +254,7 @@ export function PriceListPage() {
               editable
               layouts={tagLayouts}
               selectedTagId={activeTagId}
+              publicCatalogUrl={settings?.public_catalog_url}
               onSelectTag={(id) => setActiveTagId(id)}
               onChangeLayout={handleUpdateTag}
             />

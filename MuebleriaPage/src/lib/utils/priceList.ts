@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from '@lib/api';
 import type { ProductRecord } from '@lib/types';
 
 export const PRICE_CATEGORY_ORDER = [
@@ -89,12 +90,13 @@ export const TAG_PAGE_HEIGHT = 960;
 
 export function buildAutoTagLayouts(products: ProductRecord[]): Record<number, PriceTagLayout> {
   const count = products.length;
-  const cols = count <= 1 ? 1 : count <= 4 ? 2 : 3;
-  const gap = 14;
+  const cols = count <= 1 ? 1 : 2;
+  const gap = 16;
   const padding = 14;
   const colW = Math.floor((TAG_SHEET_WIDTH - padding * 2 - gap * (cols - 1)) / cols);
-  const rowH = count === 1 ? 300 : cols === 2 ? 210 : 175;
-  const defaultScale = count === 1 ? 1.55 : cols === 2 ? 1.1 : 0.92;
+  const rowH = count === 1 ? 340 : 272;
+  const defaultScale = count === 1 ? 1.55 : 1.18;
+  const defaultLogoScale = count === 1 ? 1.35 : 1.25;
   const map: Record<number, PriceTagLayout> = {};
   let pageOffset = 0;
   let lastRow = 0;
@@ -116,8 +118,40 @@ export function buildAutoTagLayouts(products: ProductRecord[]): Record<number, P
       width: colW,
       height: rowH,
       fontScale: defaultScale,
-      logoScale: 1,
+      logoScale: defaultLogoScale,
     };
   });
   return map;
+}
+
+export function resolvePublicCatalogOrigin(publicCatalogUrl?: string): string {
+  const configured = publicCatalogUrl?.trim().replace(/\/$/, '');
+  if (configured) return configured;
+
+  const envUrl = (import.meta.env.VITE_PUBLIC_CATALOG_URL as string | undefined)?.trim().replace(/\/$/, '');
+  if (envUrl) return envUrl;
+
+  if (typeof window !== 'undefined') {
+    const { protocol, hostname, origin } = window.location;
+    const isLocal =
+      protocol === 'file:' ||
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === '0.0.0.0';
+    if (!isLocal && (protocol === 'http:' || protocol === 'https:')) {
+      return origin.replace(/\/$/, '');
+    }
+  }
+
+  const apiOrigin = getApiBaseUrl().replace(/\/api\/?$/, '').replace(/\/$/, '');
+  if (apiOrigin && !/localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(apiOrigin)) {
+    return apiOrigin;
+  }
+  return '';
+}
+
+export function productQrUrl(productId: number, publicCatalogUrl?: string): string {
+  const origin = resolvePublicCatalogOrigin(publicCatalogUrl);
+  if (!origin) return `NF-SKU-${productId}`;
+  return `${origin}/catalogo/${productId}`;
 }

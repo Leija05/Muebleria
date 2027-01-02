@@ -8,6 +8,7 @@ import {
   buildAutoTagLayouts,
   formatPriceShort,
   groupProductsForPriceList,
+  productQrUrl,
   type PriceCategoryKey,
   type PriceTagLayout,
 } from '@lib/utils/priceList';
@@ -74,25 +75,22 @@ export function PrintPriceList({ products, categoryFilter, updatedAt }: PrintPri
 
 interface PrintPriceTagProps {
   product: ProductRecord;
+  publicCatalogUrl?: string;
 }
 
-function productQrUrl(productId: number): string {
-  if (typeof window === 'undefined' || window.location.protocol === 'file:') {
-    return `NF-SKU-${productId}`;
-  }
-  return `${window.location.origin}/catalogo/${productId}`;
-}
-
-export function PrintPriceTag({ product }: PrintPriceTagProps) {
+export function PrintPriceTag({ product, publicCatalogUrl }: PrintPriceTagProps) {
   return (
     <div className="nova-print-root nova-print-sheet nova-price-tag bg-white text-neutral-900 flex flex-col items-center justify-center text-center p-8">
-      <div className="rounded-xl border-2 border-neutral-900 bg-white px-4 py-2 mb-6 shadow-sm inline-flex items-center justify-center">
-        <BrandLogo size="custom" tone="dark" svgClassName="h-28 w-auto" />
+      <div className="rounded-xl border-2 border-neutral-900 bg-white px-5 py-2.5 mb-6 shadow-sm inline-flex items-center justify-center">
+        <BrandLogo size="custom" tone="dark" svgClassName="h-32 w-auto" />
       </div>
-      <p className="text-[44pt] leading-none font-black tabular-nums">{formatPriceShort(product.price_cash)}</p>
-      <p className="text-[14pt] font-bold uppercase tracking-[0.06em] mt-4">{product.name}</p>
-      <p className="text-[10pt] text-neutral-500 mt-2 mb-3">Nova Furniture · MXN</p>
-      <QrBadge value={productQrUrl(product.id)} size={54} label={product.sku} />
+      <p className="text-[48pt] leading-none font-black tabular-nums">{formatPriceShort(product.price_cash)}</p>
+      <p className="text-[15pt] font-extrabold uppercase tracking-[0.06em] mt-4">{product.name}</p>
+      <p className="text-[10pt] text-neutral-500 mt-2 mb-4">Nova Furniture · Precio de contado MXN</p>
+      <div className="rounded-xl border-2 border-neutral-900 bg-white p-2.5 inline-flex flex-col items-center gap-1">
+        <QrBadge value={productQrUrl(product.id, publicCatalogUrl)} size={96} label={product.sku} />
+        <span className="text-[8.5pt] font-bold uppercase tracking-[0.08em] text-neutral-700">Escanea para ver ficha</span>
+      </div>
     </div>
   );
 }
@@ -102,6 +100,7 @@ interface PrintPriceTagsProps {
   editable?: boolean;
   layouts?: Record<number, PriceTagLayout>;
   selectedTagId?: number | null;
+  publicCatalogUrl?: string;
   onSelectTag?: (id: number) => void;
   onChangeLayout?: (id: number, patch: Partial<PriceTagLayout>) => void;
 }
@@ -111,6 +110,7 @@ export function PrintPriceTags({
   editable = false,
   layouts,
   selectedTagId = null,
+  publicCatalogUrl,
   onSelectTag,
   onChangeLayout,
 }: PrintPriceTagsProps) {
@@ -194,11 +194,13 @@ export function PrintPriceTags({
         {products.map((product) => {
           const lay = layouts[product.id] ?? fallbackLayouts[product.id]!;
           const isSelected = selectedTagId === product.id;
-          const logoMult = lay.logoScale ?? 1;
-          const maxLogoH = Math.max(36, Math.round(lay.height * 0.48));
-          const logoH = Math.round(Math.max(24, Math.min(maxLogoH, lay.height * 0.24 * lay.fontScale * logoMult)));
-          const priceSize = Math.round(Math.max(18, Math.min(54, Math.min(lay.width * 0.145, lay.height * 0.2) * lay.fontScale)));
-          const titleSize = Math.round(Math.max(10, Math.min(20, lay.width * 0.052 * lay.fontScale)));
+          const logoMult = lay.logoScale ?? 1.2;
+          const maxLogoH = Math.max(42, Math.round(lay.height * 0.34));
+          const logoH = Math.round(Math.max(28, Math.min(maxLogoH, lay.height * 0.2 * lay.fontScale * logoMult)));
+          const priceSize = Math.round(Math.max(22, Math.min(60, Math.min(lay.width * 0.145, lay.height * 0.19) * lay.fontScale)));
+          const titleSize = Math.round(Math.max(11, Math.min(20, lay.width * 0.045 * lay.fontScale)));
+          const showQr = lay.width >= 150 && lay.height >= 120;
+          const qrSize = Math.round(Math.max(42, Math.min(76, Math.min(lay.width * 0.2, lay.height * 0.26))));
 
           return (
             <div
@@ -223,43 +225,60 @@ export function PrintPriceTags({
                 width: `${lay.width}px`,
                 height: `${lay.height}px`,
               }}
-              className={`absolute flex flex-col items-center justify-center text-center rounded-lg px-2.5 py-2 cursor-move transition-shadow ${
+              className={`absolute flex flex-col justify-between text-center rounded-xl px-3.5 py-2.5 cursor-move transition-shadow overflow-hidden ${
                 isSelected
                   ? 'border-2 border-[#b4532a] ring-2 ring-[#b4532a]/25 bg-white shadow-md print:border print:border-dashed print:border-neutral-400 print:ring-0 print:shadow-none'
                   : 'border border-dashed border-neutral-400 bg-white/95 hover:border-neutral-700'
               }`}
             >
-              <span className="print-hidden absolute top-1 left-1.5 inline-flex items-center gap-1 rounded bg-neutral-100 px-1.5 py-0.5 text-[9px] font-bold text-neutral-500 pointer-events-none">
+              <span className="print-hidden absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded bg-neutral-100 px-1.5 py-0.5 text-[9px] font-bold text-neutral-500 pointer-events-none">
                 <Move className="h-2.5 w-2.5" /> Mover
               </span>
-              <div className="rounded-lg border-2 border-neutral-900 bg-white px-2.5 py-1 inline-flex items-center justify-center pointer-events-none max-w-full overflow-hidden">
-                <BrandLogo
-                  size="custom"
-                  tone="dark"
-                  svgStyle={{ height: `${logoH}px`, width: 'auto', maxWidth: `${Math.max(80, lay.width - 28)}px` }}
-                />
-              </div>
-              <p
-                style={{ fontSize: `${priceSize}px` }}
-                className="leading-none font-black tabular-nums mt-2 pointer-events-none"
-              >
-                {formatPriceShort(product.price_cash)}
-              </p>
-              <p
-                style={{ fontSize: `${titleSize}px` }}
-                className="font-bold uppercase tracking-[0.04em] mt-1.5 line-clamp-2 pointer-events-none"
-              >
-                {product.name}
-              </p>
-              {lay.width >= 150 && lay.height >= 125 && (
-                <div className="pointer-events-none absolute bottom-1.5 left-1.5">
-                  <QrBadge
-                    value={productQrUrl(product.id)}
-                    size={26}
-                    className="inline-flex rounded border border-neutral-300 bg-white p-0.5"
+
+              <div className="pt-1 flex justify-center pointer-events-none">
+                <div className="rounded-xl border-2 border-neutral-900 bg-white px-3.5 py-1.5 shadow-sm inline-flex items-center justify-center max-w-full overflow-hidden">
+                  <BrandLogo
+                    size="custom"
+                    tone="dark"
+                    svgStyle={{ height: `${logoH}px`, width: 'auto', maxWidth: `${Math.max(100, lay.width - 38)}px` }}
                   />
                 </div>
-              )}
+              </div>
+
+              <div className="my-auto py-1 pointer-events-none">
+                <p
+                  style={{ fontSize: `${priceSize}px` }}
+                  className="leading-none font-black tabular-nums tracking-tight text-neutral-950"
+                >
+                  {formatPriceShort(product.price_cash)}
+                </p>
+                <p
+                  style={{ fontSize: `${titleSize}px` }}
+                  className="font-extrabold uppercase tracking-[0.04em] mt-1.5 line-clamp-2 text-neutral-800"
+                >
+                  {product.name}
+                </p>
+              </div>
+
+              <div className="flex items-end justify-between gap-2 pt-1 border-t border-neutral-200 pointer-events-none">
+                <div className="text-left min-w-0">
+                  <p className="text-[9px] font-extrabold uppercase tracking-[0.08em] text-[#b4532a]">Contado · MXN</p>
+                  <p className="text-[9px] font-semibold text-neutral-500 truncate">{product.sku}</p>
+                </div>
+                {showQr && (
+                  <div className="flex items-center gap-1.5 shrink-0 pr-5 print:pr-0">
+                    <span className="text-[8px] font-extrabold uppercase tracking-[0.06em] text-neutral-600 leading-tight text-right">
+                      Escanea<br />ficha
+                    </span>
+                    <QrBadge
+                      value={productQrUrl(product.id, publicCatalogUrl)}
+                      size={qrSize}
+                      className="inline-flex rounded-lg border-2 border-neutral-900 bg-white p-1 shadow-xs"
+                    />
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
                 aria-label={`Cambiar tamaño de etiqueta ${product.name}`}
@@ -278,7 +297,7 @@ export function PrintPriceTags({
                     origH: lay.height,
                   });
                 }}
-                className="print-hidden absolute bottom-1 right-1 h-6 w-6 rounded-md bg-[#b4532a] text-white grid place-items-center cursor-nwse-resize shadow-sm hover:bg-[#933e23]"
+                className="print-hidden absolute bottom-1.5 right-1.5 h-6 w-6 rounded-md bg-[#b4532a] text-white grid place-items-center cursor-nwse-resize shadow-sm hover:bg-[#933e23]"
               >
                 <Scaling className="h-3.5 w-3.5" />
               </button>

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import os
 import time
 from contextlib import asynccontextmanager
@@ -8,7 +9,7 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pymongo.errors import DuplicateKeyError
 
 from .db import col, create_indexes, out
@@ -96,6 +97,94 @@ def create_app() -> FastAPI:
     @application.get("/api/health")
     def health():
         return {"ok": True, "engine": "python-fastapi"}
+
+    @application.get("/catalogo/{product_id}", response_class=HTMLResponse)
+    def public_product_qr_page(product_id: int):
+        from .db import by_id
+
+        p = by_id("products", product_id)
+        if not p or not p.get("active") or p.get("tutorial_session_id"):
+            return HTMLResponse(
+                "<!doctype html><html lang='es'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                "<title>Producto no disponible · Nova Furniture</title>"
+                "<body style='font-family:system-ui,sans-serif;background:#f8f5f0;color:#231d18;display:grid;place-items:center;min-height:100vh;padding:24px'>"
+                "<div style='max-width:420px;background:#fff;border-radius:16px;padding:24px;text-align:center;border:1px solid #e7dfd5'>"
+                "<h1 style='margin:0 0 8px;font-size:20px'>Mueble no disponible</h1>"
+                "<p style='margin:0;color:#6b5e53;font-size:14px'>Este artículo ya no está activo en el catálogo.</p></div></body></html>",
+                status_code=404,
+            )
+
+        biz = catalog._public_business_info()
+        biz_name = html.escape(str(biz.get("name") or "Nova Furniture"))
+        biz_city = html.escape(str(biz.get("city") or ""))
+        biz_phone_raw = "".join(ch for ch in str(biz.get("phone") or "") if ch.isdigit())
+        wa_prefix = "".join(ch for ch in str(biz.get("whatsapp_prefix") or "52") if ch.isdigit()) or "52"
+        name = html.escape(str(p.get("name") or "Mueble"))
+        model = html.escape(str(p.get("model") or ""))
+        sku = html.escape(str(p.get("sku") or ""))
+        material = html.escape(str(p.get("material") or ""))
+        category = html.escape(str(p.get("category") or ""))
+        cash = float(p.get("price_cash") or 0)
+        credit = float(p.get("price_credit") or cash)
+        biweekly = credit / 12.0 if credit > 0 else 0.0
+        dims = f"{int(p.get('width_cm') or 0)} × {int(p.get('height_cm') or 0)} × {int(p.get('depth_cm') or 0)} cm"
+        img_url = str(p.get("image_url") or "").strip()
+        img_html = (
+            f"<img src='{html.escape(img_url)}' alt='{name}' style='width:100%;max-height:280px;object-fit:cover;border-radius:14px;border:1px solid #e7dfd5;margin-bottom:16px'>"
+            if img_url.startswith(("http://", "https://", "data:image/"))
+            else ""
+        )
+        wa_text = f"Hola {biz.get('name') or 'Nova Furniture'}, me interesa el mueble {p.get('name')} ({p.get('sku')}) de ${cash:,.0f} MXN."
+        from urllib.parse import quote
+        wa_link = (
+            f"https://wa.me/{wa_prefix}{biz_phone_raw}?text={quote(wa_text)}"
+            if biz_phone_raw
+            else "#"
+        )
+        wa_btn = (
+            f"<a href='{wa_link}' style='display:block;text-align:center;background:#b4532a;color:#fff;text-decoration:none;font-weight:700;padding:14px 18px;border-radius:12px;margin-top:16px'>Cotizar por WhatsApp</a>"
+            if biz_phone_raw
+            else ""
+        )
+        page_html = f"""<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{name} · {biz_name}</title>
+</head>
+<body style="margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f8f5f0;color:#231d18;padding:18px">
+  <main style="max-width:480px;margin:0 auto;background:#fffdf9;border:1px solid #e5ddd3;border-radius:20px;padding:20px;box-shadow:0 12px 30px rgba(35,29,24,.08)">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #efe8df;padding-bottom:12px;margin-bottom:16px">
+      <div>
+        <div style="font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#b4532a">{biz_name}</div>
+        <div style="font-size:12px;color:#6b5e53">{biz_city}</div>
+      </div>
+      <span style="font-size:11px;font-weight:700;background:#f3ece3;padding:5px 10px;border-radius:999px">SKU {sku}</span>
+    </div>
+    {img_html}
+    <h1 style="margin:0 0 4px;font-size:22px;line-height:1.2">{name}</h1>
+    <p style="margin:0 0 14px;font-size:13px;color:#6b5e53">{category}{(' · ' + model) if model else ''}{(' · ' + material) if material else ''}</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px">
+      <div style="background:#f8f5f0;border:1px solid #e7dfd5;border-radius:14px;padding:12px">
+        <div style="font-size:11px;font-weight:700;color:#6b5e53;text-transform:uppercase">Precio de contado</div>
+        <div style="font-size:26px;font-weight:900;color:#231d18;margin-top:2px">${cash:,.0f} <span style="font-size:12px;font-weight:700">MXN</span></div>
+      </div>
+      <div style="background:#fff6ef;border:1px solid #f0d7c4;border-radius:14px;padding:12px">
+        <div style="font-size:11px;font-weight:700;color:#933e23;text-transform:uppercase">A crédito</div>
+        <div style="font-size:19px;font-weight:800;color:#b4532a;margin-top:2px">12 × ${biweekly:,.0f}</div>
+        <div style="font-size:11px;color:#6b5e53">Quincenales · Total ${credit:,.0f}</div>
+      </div>
+    </div>
+    <div style="background:#fff;border:1px solid #e7dfd5;border-radius:12px;padding:10px 12px;font-size:13px;display:flex;justify-content:space-between">
+      <span style="color:#6b5e53;font-weight:600">Medidas (Ancho × Alto × Fondo)</span>
+      <strong style="font-variant-numeric:tabular-nums">{dims}</strong>
+    </div>
+    {wa_btn}
+  </main>
+</body>
+</html>"""
+        return HTMLResponse(page_html)
 
     @application.post("/api/login")
     async def login(request: Request):
