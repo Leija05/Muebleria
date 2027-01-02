@@ -355,13 +355,23 @@
   }
 
   .nova-print-root {
-    padding: 8mm 10mm !important;
+    padding: 6mm 8mm !important;
     margin: 0 !important;
     width: 100% !important;
     max-width: none !important;
     background: #ffffff !important;
     box-shadow: none !important;
     border: 0 !important;
+  }
+
+  .nova-credit-print-sheet {
+    padding: 5.5mm 7mm !important;
+    min-height: 274mm !important;
+    max-height: 278mm !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+    box-sizing: border-box !important;
   }
 
   .nova-print-root,

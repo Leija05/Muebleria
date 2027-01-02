@@ -1,4 +1,5 @@
-const LETTER_HEIGHT_PX = (279.4 - 16) * (96 / 25.4);
+// @page { margin: 0 } ya cede los 279.4 mm completos al elemento raíz con su propio padding; solo dejamos 2 mm de tolerancia contra redondeo
+const LETTER_HEIGHT_PX = (279.4 - 2) * (96 / 25.4);
 
 function applyPrintAutoFit(rootSelector: string): () => void {
   const elements = Array.from(document.querySelectorAll<HTMLElement>(rootSelector));

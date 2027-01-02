@@ -87,7 +87,7 @@ export function CreditApplicationPrint({ customer, blank = false, className = ''
 
   return (
     <div
-      className={`bg-white text-[#0F172A] mx-auto w-full max-w-[216mm] p-3.5 sm:p-4 rounded-xl border border-neutral-200 print:!p-[9mm_11mm] print:border-0 print:rounded-none print:max-w-none font-sans ${className}`}
+      className={`bg-white text-[#0F172A] mx-auto w-full max-w-[216mm] p-3 sm:p-4 rounded-xl border border-neutral-200 print:!p-[5.5mm_7mm] print:border-0 print:rounded-none print:max-w-none print:w-full print:mx-0 font-sans ${className}`}
     >
       {/* Encabezado ejecutivo */}
       <div className="flex items-end justify-between gap-4 border-b-2 border-[#1E293B] pb-1.5 mb-1.5">
@@ -230,14 +230,14 @@ export function CreditApplicationPrint({ customer, blank = false, className = ''
       </div>
 
       {/* Cierre: Firma y Nota obligatoria */}
-      <div className="pt-4 flex flex-col items-center">
-        <div className="w-56 border-t border-[#1E293B] pt-0.5 text-center">
-          <span className="text-[8.8px] font-bold tracking-wide text-[#1E293B]">Firma</span>
+      <div className="pt-3 flex flex-col items-center">
+        <div className="w-64 border-t border-[#1E293B] pt-0.5 text-center">
+          <span className="text-[9px] font-bold tracking-wide text-[#1E293B]">Firma</span>
         </div>
       </div>
 
-      <div className="mt-1.5 rounded border border-[#CBD5E1] bg-[#F8FAFC] px-2 py-1 text-center">
-        <p className="text-[7.8px] italic font-semibold text-[#1E293B] leading-snug">
+      <div className="mt-1.5 rounded border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1.5 text-center">
+        <p className="text-[8px] italic font-semibold text-[#1E293B] leading-snug">
           Nota: Adjuntar INE del solicitante y cónyuge, comprobante de domicilio reciente (máximo 3 meses) y comprobante de ingresos.
         </p>
       </div>

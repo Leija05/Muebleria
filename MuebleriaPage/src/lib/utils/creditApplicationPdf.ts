@@ -4,8 +4,8 @@ import { mxn } from '@lib/utils/format';
 
 const PAGE_W = 612; // 8.5 in * 72 pt
 const PAGE_H = 792; // 11 in * 72 pt
-const MARGIN_X = 28;
-const CONTENT_W = PAGE_W - MARGIN_X * 2; // 556 pt
+const MARGIN_X = 18;
+const CONTENT_W = PAGE_W - MARGIN_X * 2; // 576 pt (hoja completa)
 
 function toPdfWinAnsiLiteral(raw: string): string {
   const normalized = raw
@@ -151,26 +151,26 @@ export function buildCreditApplicationPdfBytes(
   };
 
   // === ENCABEZADO ===
-  drawVectorLogo(MARGIN_X - 2, 23, 0.052);
-  textAt(MARGIN_X + 26, 36, 'SOLICITUD DE CREDITO', { font: 'F2', size: 14, color: '#1E293B' });
-  textAt(MARGIN_X + 26, 46, bizName, { font: 'F1', size: 8.2, color: '#64748B' });
+  drawVectorLogo(MARGIN_X - 2, 17, 0.056);
+  textAt(MARGIN_X + 28, 30, 'SOLICITUD DE CREDITO', { font: 'F2', size: 15, color: '#1E293B' });
+  textAt(MARGIN_X + 28, 41, bizName, { font: 'F1', size: 8.5, color: '#64748B' });
 
   if (c?.id) {
-    textAt(PAGE_W - MARGIN_X - 175, 34, `Folio: #${c.id}`, { font: 'F2', size: 8.5, color: '#1E293B' });
+    textAt(PAGE_W - MARGIN_X - 180, 29, `Folio: #${c.id}`, { font: 'F2', size: 8.8, color: '#1E293B' });
   }
-  textAt(PAGE_W - MARGIN_X - 125, 44, 'Fecha:', { font: 'F2', size: 9, color: '#1E293B' });
+  textAt(PAGE_W - MARGIN_X - 128, 39, 'Fecha:', { font: 'F2', size: 9.2, color: '#1E293B' });
   const dateText = c?.created_at ? new Date(c.created_at).toLocaleDateString('es-MX') : '';
   if (dateText) {
-    textAt(PAGE_W - MARGIN_X - 90, 44, dateText, { font: 'F1', size: 9, color: '#0F172A' });
+    textAt(PAGE_W - MARGIN_X - 92, 39, dateText, { font: 'F1', size: 9.2, color: '#0F172A' });
   }
-  line(PAGE_W - MARGIN_X - 94, 46, PAGE_W - MARGIN_X, 46, 0.7, '#64748B');
-  line(MARGIN_X, 54, PAGE_W - MARGIN_X, 54, 1.5, '#1E293B');
+  line(PAGE_W - MARGIN_X - 96, 41, PAGE_W - MARGIN_X, 41, 0.75, '#64748B');
+  line(MARGIN_X, 49, PAGE_W - MARGIN_X, 49, 1.6, '#1E293B');
 
   // === SECCIÓN 1: DATOS GENERALES DEL SOLICITANTE ===
-  let curY = 60;
+  let curY = 55;
   drawSectionBand(curY, 'SECCIÓN 1 · DATOS GENERALES DEL SOLICITANTE');
-  curY += 17;
-  const rowH = 22.5;
+  curY += 16;
+  const rowH = 22.2;
   drawField(MARGIN_X + 2, curY, CONTENT_W - 4, 'Nombre completo', c?.name);
   curY += rowH;
   drawField(MARGIN_X + 2, curY, CONTENT_W - 4, 'Domicilio', fullAddress);
@@ -209,7 +209,7 @@ export function buildCreditApplicationPdfBytes(
 
   // === SECCIÓN 2: CÓNYUGE ===
   drawSectionBand(curY, 'SECCIÓN 2 · CÓNYUGUE');
-  curY += 17;
+  curY += 16;
   const rowH2 = 21.5;
   drawField(MARGIN_X + 2, curY, CONTENT_W - 4, 'Nombre completo', c?.spouse_name);
   curY += rowH2;
@@ -232,7 +232,7 @@ export function buildCreditApplicationPdfBytes(
 
   // === SECCIÓN 3: REFERENCIAS PERSONALES / FAMILIARES ===
   drawSectionBand(curY, 'SECCIÓN 3 · REFERENCIAS PERSONALES / FAMILIARES');
-  curY += 17;
+  curY += 16;
 
   // Cada referencia: Fila 1 (Nombre completo), Fila 2 (Domicilio), Fila 3 (Teléfono | Parentesco)
   personalRefs.forEach((refItem, idx) => {
@@ -270,7 +270,7 @@ export function buildCreditApplicationPdfBytes(
 
   // === SECCIÓN 4: REFERENCIAS COMERCIALES ===
   drawSectionBand(curY, 'SECCIÓN 4 · REFERENCIAS COMERCIALES');
-  curY += 17;
+  curY += 16;
 
   const comCardW = (CONTENT_W - 10) / 2;
   const comCardH = 66;
@@ -286,21 +286,21 @@ export function buildCreditApplicationPdfBytes(
     drawField(cx + 6 + (c3W + 5) * 2, curY + 22, c3W, 'Cta Saldada (Sí/No)', cref.paid_account);
     drawField(cx + 6, curY + 43, comCardW - 12, 'Monto de crédito autorizado $', cref.authorized_amount);
   });
-  curY += comCardH + 22;
+  curY += comCardH + 14;
 
   // === CIERRE Y PIE ===
-  const sigTop = Math.max(curY + 8, 712);
-  const sigHalf = 95;
+  const sigTop = Math.max(curY + 4, 728);
+  const sigHalf = 105;
   line(PAGE_W / 2 - sigHalf, sigTop, PAGE_W / 2 + sigHalf, sigTop, 0.9, '#1E293B');
-  textAt(PAGE_W / 2 - 11, sigTop + 10, 'Firma', { font: 'F2', size: 8.5, color: '#1E293B' });
+  textAt(PAGE_W / 2 - 12, sigTop + 10.5, 'Firma', { font: 'F2', size: 8.8, color: '#1E293B' });
 
   const noteTop = sigTop + 18;
   rect(MARGIN_X, noteTop, CONTENT_W, 24, '#F8FAFC', '#CBD5E1', 0.55);
   textAt(
-    MARGIN_X + 18,
+    MARGIN_X + 26,
     noteTop + 14.5,
     'Nota: Adjuntar INE del solicitante y cónyuge, comprobante de domicilio reciente (máximo 3 meses) y comprobante de ingresos.',
-    { font: 'F3', size: 7.4, color: '#1E293B' }
+    { font: 'F3', size: 7.5, color: '#1E293B' }
   );
 
   // Construir objetos PDF 1.4 válidos (sin dependencias ni imágenes)

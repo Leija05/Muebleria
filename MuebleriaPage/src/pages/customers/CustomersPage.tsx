@@ -827,7 +827,7 @@ export function CustomersPage() {
     </div>
     {(printCreditCustomer != null || printBlankCredit) && (
       <div className="hidden print:block">
-        <CreditApplicationPrint customer={printCreditCustomer} blank={printBlankCredit} className="nova-print-root nova-credit-print-sheet !p-[8mm_10mm]" />
+        <CreditApplicationPrint customer={printCreditCustomer} blank={printBlankCredit} className="nova-print-root nova-credit-print-sheet" />
       </div>
     )}
     </>
