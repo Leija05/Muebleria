@@ -79,6 +79,18 @@ LICENSE_PLANS: dict[str, dict[str, Any]] = {
         "renewal_includes": "Plazo definido por el desarrollador",
         "detail": "Pruebas, renovación o plazo a medida",
     },
+    "trial": {
+        "id": "trial",
+        "name": "Prueba gratuita (7 días)",
+        "months": 0,
+        "days": 7,
+        "price": 0,
+        "renewal_price": 0,
+        "renewal_name": "Fin de prueba",
+        "includes": "Demo guiada por 7 días sin costo (1 uso por equipo)",
+        "renewal_includes": "Activar plan mensual, trimestral o anual",
+        "detail": "Prueba gratuita limitada a 1 activación por equipo",
+    },
 }
 
 _DEVICE_FILE = Path(__file__).resolve().parent.parent / ".nova-device.json"

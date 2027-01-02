@@ -160,7 +160,7 @@ export const routes = [
       {
         path: 'caja',
         element: (
-          <ProtectedRoute allowedRoles={['admin']}>
+          <ProtectedRoute allowedRoles={['admin', 'cobrador']}>
             <PageWrapper>
               <CashPage />
             </PageWrapper>

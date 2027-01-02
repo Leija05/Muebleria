@@ -17,6 +17,7 @@ import {
 import { Furniture3DViewer } from '@components/three/Furniture3DViewer';
 import { FurnitureComparator3D } from '@components/three/FurnitureComparator3D';
 import { RoomPlanner3D, type PlacedRoomItem } from '@components/three/RoomPlanner3D';
+import { Warehouse3DScene } from '@components/three/Warehouse3DScene';
 import { inferShape3D, resolveDimensionsCm } from '@components/three/furnitureBuilder';
 import { checkRoomItemIssues } from '@components/three/software3DRenderer';
 import { analyzePhotoLocally } from '@components/three/photoTo3D';
@@ -355,6 +356,10 @@ export function Showroom3DPage() {
             <TabsTrigger value="simulador" className="flex items-center gap-2">
               <LayoutGrid className="h-4 w-4" />
               Simulador de Espacio
+            </TabsTrigger>
+            <TabsTrigger value="almacen" className="flex items-center gap-2">
+              <MapPin className="h-4 w-4" />
+              Almacén 3D
             </TabsTrigger>
           </TabsList>
 
@@ -811,6 +816,26 @@ export function Showroom3DPage() {
                 </Card>
               </div>
             </div>
+          </TabsContent>
+
+          {/* TAB 4: Almacén 3D */}
+          <TabsContent value="almacen">
+            <Card>
+              <CardHeader
+                title="Mapa 3D de Almacén y Existencias"
+                description="Estado visual en tiempo real de piezas disponibles, apartadas y stock bajo por zona"
+              />
+              <CardContent>
+                <Warehouse3DScene
+                  products={products}
+                  selectedId={activeProduct?.id ?? null}
+                  onSelectProduct={(p) => {
+                    setSelectedId(p.id);
+                    setTab('visor');
+                  }}
+                />
+              </CardContent>
+            </Card>
           </TabsContent>
         </Tabs>
       )}

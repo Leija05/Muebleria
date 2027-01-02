@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Button, Card, CardContent, QueryErrorState } from '@components/ui';
 import { BrandLogo } from '@components/ui/BrandLogo';
 import { PageHeader } from '@components/layout';
-import { useBitacora } from '@hooks/useApi';
+import { useBitacora, useSettings } from '@hooks/useApi';
+import { BUSINESS } from '../../business';
 import { downloadCsv, mxn, todayMatamorosIso } from '@lib/utils/format';
 import { Download, FileDown, Printer } from 'lucide-react';
 import { exportStructuredPdf, printCleanSheet } from '@lib/utils/print';
@@ -11,6 +12,7 @@ export function BitacoraPage() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [initialBalance, setInitialBalance] = useState(0);
+  const { data: settings } = useSettings();
   const { data, isLoading, isError, error, refetch } = useBitacora(startDate || null, endDate || null, initialBalance);
   const rows = data?.rows ?? [];
 
@@ -111,7 +113,7 @@ export function BitacoraPage() {
             </div>
             <div>
               <h1 className="text-[13pt] font-extrabold uppercase tracking-wide">Bitácora entrada y salida de dinero</h1>
-              <p className="text-[10pt] text-neutral-600">Nova Furniture · Av. Niños Héroes #2021</p>
+              <p className="text-[10pt] text-neutral-600">{settings?.name ?? BUSINESS.name} · {settings?.address ?? BUSINESS.address}</p>
             </div>
           </div>
           <div className="text-right text-[10pt]">

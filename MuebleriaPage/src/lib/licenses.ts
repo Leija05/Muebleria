@@ -6,6 +6,7 @@ export const LICENSE_CONTACT = {
 
 export const LICENSE_WARNING_DAYS = 7;
 export const LICENSE_MAX_USES = 2;
+export const EXTRA_COMPUTER_PRICE = 1800;
 export const LICENSE_SLOTS = ['web', 'mobile'] as const;
 export type LicenseSlot = (typeof LICENSE_SLOTS)[number];
 

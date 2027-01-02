@@ -70,7 +70,7 @@ const previewTabs = [
       'Genera descripción comercial lista para enviar al cliente por WhatsApp',
     ],
     stats: [
-      { label: 'Motor 3D', value: 'WebGL + Móvil' },
+      { label: 'Motor 3D', value: 'Tiempo real + Móvil' },
       { label: 'Cotas', value: 'Ancho · Alto · Prof' },
       { label: 'WhatsApp', value: 'Ficha al cliente' },
     ],

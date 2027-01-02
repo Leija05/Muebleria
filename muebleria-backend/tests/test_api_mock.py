@@ -810,7 +810,7 @@ def test_sistema_de_licencias_externo_dos_usos_y_aviso(monkeypatch):
     assert device["activated"] is False
     assert device["contact"]["email"] == "leijahector5@gmail.com"
     assert device["contact"]["phone"] == "8674718298"
-    assert {p["id"] for p in device["plans"]} == {"mes", "trimestre", "anio", "personalizado"}
+    assert {p["id"] for p in device["plans"]} == {"mes", "trimestre", "anio", "personalizado", "trial"}
 
     lic_id = 1
     issued = generate_token.build_token(code, "anio", customer="Mueblería Prueba", save=False, token_id=lic_id)
@@ -1720,6 +1720,23 @@ def test_phase3_backend_medium_fixes(monkeypatch):
     monkeypatch.setattr(generate_token, "_mongo_client_and_db", lambda: (_ for _ in ()).throw(RuntimeError("mongodb://user:pass@secret-host")))
     hstat = generate_token.health_status()
     assert hstat["mongo_connected"] is False and "secret-host" not in str(hstat.get("mongo_error") or "")
+
+    # Ola 1 IMP-18: Token trial ($0, 7 días) limitado a 1 activación por device_code
+    trial1 = generate_token.build_token("NF-AAAA-BBBB-CCCC-0001", "trial", save=False)
+    assert trial1["total_price"] == 0
+    res_t1 = client.post(
+        "/api/license/activate",
+        json={"token": trial1["token"], "slot": "web", "device_code": "NF-AAAA-BBBB-CCCC-0001"},
+    )
+    assert res_t1.status_code == 200 and res_t1.json()["activated"] is True
+
+    trial2 = generate_token.build_token("NF-AAAA-BBBB-CCCC-0001", "trial", expires_at=add_days(today(), 14), save=False)
+    res_t2 = client.post(
+        "/api/license/activate",
+        json={"token": trial2["token"], "slot": "web", "device_code": "NF-AAAA-BBBB-CCCC-0001"},
+    )
+    assert res_t2.status_code == 400
+    assert "prueba gratuita" in res_t2.json()["error"].lower()
 
 
 

@@ -276,12 +276,7 @@ async def create_delivery(request: Request, user: dict[str, Any] = Depends(requi
         d = insert("deliveries", doc, session=session)
         return {"id": d["id"]}
 
-    res = tx(_run)
-    if res.get("ok") and status == "entregada" and gps and not opt(b.get("gps_address")):
-        addr = reverse_geocode(gps)
-        if addr:
-            col("deliveries").update_one({"_id": int(delivery_id)}, {"$set": {"gps_address": addr}})
-    return res
+    return tx(_run)
 
 
 @router.put("/deliveries/{delivery_id}/location")
@@ -322,12 +317,7 @@ async def update_delivery_location(
             )
         return {"id": delivery["id"], **point, "saved": True}
 
-    res = tx(_run)
-    if res.get("ok") and status == "entregada" and gps and not opt(b.get("gps_address")):
-        addr = reverse_geocode(gps)
-        if addr:
-            col("deliveries").update_one({"_id": int(delivery_id)}, {"$set": {"gps_address": addr}})
-    return res
+    return tx(_run)
 
 
 @router.post("/deliveries/{delivery_id}/status")

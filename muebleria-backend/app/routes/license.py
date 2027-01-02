@@ -165,6 +165,18 @@ async def activate_license(request: Request):
         if lic_doc.get("revoked"):
             fail("Esta licencia fue revocada")
 
+        if str(payload.get("plan_id") or "") == "trial":
+            prior_trial = col("license_activations").find_one(
+                {
+                    "device_code": device_code,
+                    "plan_id": "trial",
+                    "token_id": {"$ne": effective_token_id},
+                },
+                session=session,
+            )
+            if prior_trial:
+                fail("Este equipo ya utilizó su licencia de prueba gratuita")
+
         eff_web_max = int(lic_doc.get("web_max_uses") if lic_doc.get("web_max_uses") is not None else web_max_limit)
         eff_mob_max = int(lic_doc.get("mobile_max_uses") if lic_doc.get("mobile_max_uses") is not None else mob_max_limit)
 

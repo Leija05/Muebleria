@@ -361,7 +361,7 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
     body = (
       <>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-neutral-700 border-b border-neutral-200 pb-2">
-          <span>@novafurniture25 · Facebook: Nova Furniture</span>
+          <span>{biz.name} · Nota de Remisión</span>
           <span>WhatsApp {biz.phone}</span>
         </div>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-4">

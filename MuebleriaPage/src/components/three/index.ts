@@ -2,6 +2,7 @@
 export { Furniture3DViewer } from './Furniture3DViewer';
 export { FurnitureComparator3D } from './FurnitureComparator3D';
 export { RoomPlanner3D } from './RoomPlanner3D';
+export { Warehouse3DScene } from './Warehouse3DScene';
 
 // Core Engine & Z-Buffer HD Rasterizer
 export type { FurnitureDimensions as FurnitureDimensionsBase } from './furnitureBuilder';

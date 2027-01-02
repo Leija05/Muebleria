@@ -29,7 +29,7 @@ class _LoginState extends State<Login> {
 
   Future<void> _checkCloud() async {
     try {
-      await Api.getMap('/api/health');
+      await Api.getMap('/health');
       if (mounted) setState(() => _cloudOnline = true);
     } catch (_) {
       if (mounted) setState(() => _cloudOnline = false);

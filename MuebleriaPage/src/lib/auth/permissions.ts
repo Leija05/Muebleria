@@ -18,7 +18,7 @@ const ROLE_PERMISSIONS: Record<Role, string[]> = {
     'warranties:create',
     'warranties:read',
   ],
-  cobrador: ['collections:read', 'collections:update', 'sales:read', 'sales:payment', 'customers:read', 'products:read', 'showroom:read'],
+  cobrador: ['collections:read', 'collections:update', 'sales:read', 'sales:payment', 'cash:read', 'customers:read', 'products:read', 'showroom:read'],
   repartidor: ['deliveries:read', 'deliveries:update', 'products:read', 'showroom:read'],
   bodega: [
     'products:read',
