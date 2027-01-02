@@ -119,12 +119,15 @@ void main() {
       'keep_session': true,
       'nova:device_code': 'NF-1234-5678-90AB-CDEF',
       'nova:license:mobile': '{"activated":true}',
+      'nova:license_token:mobile': 'NF1.abc.def',
     });
     await Session.clear();
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('token'), isNull);
     expect(prefs.getString('nova:device_code'), 'NF-1234-5678-90AB-CDEF');
     expect(prefs.getString('nova:license:mobile'), '{"activated":true}');
+    expect(prefs.getString('nova:license_token:mobile'), 'NF1.abc.def');
+    expect(await LicenseService.getStableDeviceCode(), 'NF-1234-5678-90AB-CDEF');
   });
 
   test('Phase 3D: Product low-stock, PendingPayment.reportedMethod y UTC formatDateTime', () {

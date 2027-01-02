@@ -12,6 +12,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.security.MessageDigest
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -31,6 +32,21 @@ class MainActivity : FlutterActivity() {
                                 "build" to PackageInfoCompat.getLongVersionCode(info)
                             )
                         )
+                    }
+                    "getStableDeviceCode" -> {
+                        val androidId = Settings.Secure.getString(
+                            contentResolver,
+                            Settings.Secure.ANDROID_ID
+                        ) ?: ""
+                        if (androidId.isBlank()) {
+                            result.success(null)
+                        } else {
+                            val digest = MessageDigest.getInstance("SHA-256")
+                                .digest("$androidId:$packageName".toByteArray(Charsets.UTF_8))
+                            val hex = digest.take(8).joinToString("") { "%02X".format(it) }
+                            val code = "NF-${hex.substring(0, 4)}-${hex.substring(4, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}"
+                            result.success(code)
+                        }
                     }
                     "getCacheDir" -> {
                         val dir = File(cacheDir, "updates")

@@ -1,12 +1,15 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { BrandLogo } from '@components/ui/BrandLogo';
 import { SuccessCelebration } from '@components/ui/SuccessCelebration';
 import { useActivateLicense, useLicenseDevice } from '@hooks/useApi';
 import {
   LICENSE_CONTACT,
   buildLicenseRequestMessage,
+  clearPersistedLicenseToken,
   daysUntilLicense,
   licenseCacheKey,
+  readPersistedLicenseToken,
+  savePersistedLicenseToken,
   type LicenseSlot,
 } from '@lib/licenses';
 import type { LicenseStatusResponse } from '@lib/types';
@@ -65,6 +68,7 @@ export function LicenseGate({ children, slot = 'web' }: LicenseGateProps) {
   const [celebration, setCelebration] = useState<string | null>(null);
   const [renewalOpen, setRenewalOpen] = useState(false);
   const [cached, setCached] = useState<CachedLicense | null>(() => readCache(slot));
+  const autoRestoreAttempted = useRef(false);
 
   const serverStatus = deviceQuery.data;
   const offlineWithCache = Boolean(deviceQuery.isError && cached?.activated);
@@ -88,21 +92,62 @@ export function LicenseGate({ children, slot = 'web' }: LicenseGateProps) {
       : null);
 
   useEffect(() => {
-    if (serverStatus) {
+    if (!serverStatus) return;
+    if (serverStatus.activated) {
       writeCache(slot, serverStatus);
       setCached(readCache(slot));
+      return;
     }
-  }, [serverStatus, slot]);
+
+    if (autoRestoreAttempted.current) {
+      writeCache(slot, serverStatus);
+      setCached(readCache(slot));
+      return;
+    }
+
+    autoRestoreAttempted.current = true;
+    let cancelled = false;
+    void (async () => {
+      const savedToken = await readPersistedLicenseToken(slot);
+      if (!savedToken || cancelled) {
+        writeCache(slot, serverStatus);
+        setCached(readCache(slot));
+        return;
+      }
+      try {
+        const restored = await activate.mutateAsync({ token: savedToken, slot });
+        if (!cancelled) {
+          writeCache(slot, restored);
+          setCached(readCache(slot));
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message.toLowerCase() : '';
+        if (msg.includes('venc') || msg.includes('revoca')) {
+          await clearPersistedLicenseToken(slot);
+        }
+        if (!cancelled) {
+          writeCache(slot, serverStatus);
+          setCached(readCache(slot));
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [serverStatus, slot, activate]);
 
   const handleActivate = async (e: FormEvent) => {
     e.preventDefault();
-    if (!token.trim()) {
+    const cleaned = token.trim();
+    if (!cleaned) {
       setError('Ingresa el token de licencia.');
       return;
     }
     setError('');
     try {
-      const result = await activate.mutateAsync({ token: token.trim(), slot });
+      const result = await activate.mutateAsync({ token: cleaned, slot });
+      await savePersistedLicenseToken(slot, cleaned);
       writeCache(slot, result);
       setCached(readCache(slot));
       setToken('');

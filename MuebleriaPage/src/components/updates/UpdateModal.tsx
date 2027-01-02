@@ -30,6 +30,8 @@ declare global {
       isElectron: boolean;
       getAppInfo: () => Promise<{ isElectron: boolean; version: string; platform: string; device_code?: string }>;
       getDeviceCode?: () => Promise<{ device_code: string; device_label?: string }>;
+      getLicenseToken?: (slot: string) => Promise<string | null>;
+      saveLicenseToken?: (slot: string, token: string | null) => Promise<{ ok: boolean }>;
       checkUpdates: () => Promise<{ delegatedToWeb?: boolean; ok?: boolean; version?: string; error?: string }>;
       downloadUpdate: () => Promise<{ ok: boolean }>;
       installUpdate: () => void;

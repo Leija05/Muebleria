@@ -61,6 +61,87 @@ export function licenseCacheKey(slot: LicenseSlot): string {
   return `nova:license:${slot}`;
 }
 
+export function licenseTokenKey(slot: LicenseSlot): string {
+  return `nova:license_token:${slot}`;
+}
+
+function licenseTokenCookieKey(slot: LicenseSlot): string {
+  return `nova_lt_${slot}`;
+}
+
+export async function savePersistedLicenseToken(slot: LicenseSlot, rawToken: string): Promise<void> {
+  const clean = rawToken.replace(/\s+/g, '');
+  if (!clean.startsWith('NF1.')) return;
+  try {
+    localStorage.setItem(licenseTokenKey(slot), clean);
+  } catch {
+    // almacenamiento local no disponible
+  }
+  try {
+    if (typeof document !== 'undefined') {
+      document.cookie = `${licenseTokenCookieKey(slot)}=${encodeURIComponent(clean)}; path=/; max-age=315360000; SameSite=Lax`;
+    }
+  } catch {
+    // cookie no disponible
+  }
+  try {
+    await window.novaDesktop?.saveLicenseToken?.(slot, clean);
+  } catch {
+    // persistencia Electron opcional
+  }
+}
+
+export async function readPersistedLicenseToken(slot: LicenseSlot): Promise<string | null> {
+  try {
+    const desktopToken = await window.novaDesktop?.getLicenseToken?.(slot);
+    if (desktopToken?.startsWith('NF1.')) {
+      return desktopToken;
+    }
+  } catch {
+    // continuar con web storage
+  }
+  try {
+    const local = localStorage.getItem(licenseTokenKey(slot))?.replace(/\s+/g, '');
+    if (local?.startsWith('NF1.')) return local;
+  } catch {
+    // continuar con cookie
+  }
+  try {
+    if (typeof document !== 'undefined' && document.cookie) {
+      const prefix = `${licenseTokenCookieKey(slot)}=`;
+      for (const part of document.cookie.split('; ')) {
+        if (part.startsWith(prefix)) {
+          const val = decodeURIComponent(part.slice(prefix.length)).replace(/\s+/g, '');
+          if (val.startsWith('NF1.')) return val;
+        }
+      }
+    }
+  } catch {
+    // sin cookie
+  }
+  return null;
+}
+
+export async function clearPersistedLicenseToken(slot: LicenseSlot): Promise<void> {
+  try {
+    localStorage.removeItem(licenseTokenKey(slot));
+  } catch {
+    // noop
+  }
+  try {
+    if (typeof document !== 'undefined') {
+      document.cookie = `${licenseTokenCookieKey(slot)}=; path=/; max-age=0; SameSite=Lax`;
+    }
+  } catch {
+    // noop
+  }
+  try {
+    await window.novaDesktop?.saveLicenseToken?.(slot, null);
+  } catch {
+    // noop
+  }
+}
+
 const DEVICE_STORAGE_KEY = 'nova:device_code';
 const DEVICE_COOKIE_KEY = 'nova_device_code';
 const DEVICE_CODE_PATTERN = /^NF-[0-9A-F]{4}(-[0-9A-F]{4}){3}$/;

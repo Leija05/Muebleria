@@ -283,6 +283,46 @@ ipcMain.handle('nova:device-code', () => ({
   device_label: os.hostname(),
 }));
 
+function licenseTokensFilePath() {
+  return path.join(app.getPath('userData'), 'nova-license.json');
+}
+
+function readLicenseTokensMap() {
+  try {
+    const filePath = licenseTokensFilePath();
+    if (!fs.existsSync(filePath)) return {};
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+ipcMain.handle('nova:get-license-token', (_event, slot = 'web') => {
+  const map = readLicenseTokensMap();
+  const entry = map[String(slot || 'web')];
+  return typeof entry === 'string' && entry.startsWith('NF1.') ? entry : null;
+});
+
+ipcMain.handle('nova:save-license-token', (_event, payload) => {
+  const slot = String((payload && payload.slot) || 'web');
+  const token = String((payload && payload.token) || '').replace(/\s+/g, '');
+  const map = readLicenseTokensMap();
+  if (token && token.startsWith('NF1.')) {
+    map[slot] = token;
+  } else {
+    delete map[slot];
+  }
+  try {
+    const filePath = licenseTokensFilePath();
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(map, null, 2), 'utf-8');
+    return { ok: true };
+  } catch {
+    return { ok: false };
+  }
+});
+
 ipcMain.handle('nova:check-updates', async () => {
   if (!app.isPackaged || !autoUpdater) {
     emitUpdate({ status: 'checking', message: 'Buscando actualizaciones disponibles...' });

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
@@ -141,7 +143,9 @@ class LicenseState {
 class LicenseService {
   static const String slot = 'mobile';
   static const String cacheKey = 'nova:license:mobile';
+  static const String savedTokenKey = 'nova:license_token:mobile';
   static const String deviceCodeKey = 'nova:device_code';
+  static const MethodChannel _deviceChannel = MethodChannel('nova_furniture/updater');
   static const int warningDays = 7;
   static const int maxUses = 2;
   static final RegExp _devicePattern = RegExp(r'^NF-[0-9A-F]{4}(-[0-9A-F]{4}){3}$');
@@ -153,12 +157,44 @@ class LicenseService {
       Session.deviceCode = existing;
       return existing;
     }
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final nativeCode = (await _deviceChannel.invokeMethod<String>('getStableDeviceCode'))
+            ?.trim()
+            .toUpperCase();
+        if (nativeCode != null && _devicePattern.hasMatch(nativeCode)) {
+          await p.setString(deviceCodeKey, nativeCode);
+          Session.deviceCode = nativeCode;
+          return nativeCode;
+        }
+      } catch (_) {
+        // Fallback determinista/aleatorio si el canal no responde en pruebas
+      }
+    }
     final rng = Random.secure();
     final hex = List.generate(16, (_) => rng.nextInt(16).toRadixString(16).toUpperCase()).join();
     final generated = 'NF-${hex.substring(0, 4)}-${hex.substring(4, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}';
     await p.setString(deviceCodeKey, generated);
     Session.deviceCode = generated;
     return generated;
+  }
+
+  static Future<String?> _readSavedToken() async {
+    final p = await SharedPreferences.getInstance();
+    final tok = p.getString(savedTokenKey)?.replaceAll(RegExp(r'\s+'), '');
+    return (tok != null && tok.startsWith('NF1.')) ? tok : null;
+  }
+
+  static Future<void> _saveToken(String token) async {
+    final cleaned = token.replaceAll(RegExp(r'\s+'), '');
+    if (!cleaned.startsWith('NF1.')) return;
+    final p = await SharedPreferences.getInstance();
+    await p.setString(savedTokenKey, cleaned);
+  }
+
+  static Future<void> _clearSavedToken() async {
+    final p = await SharedPreferences.getInstance();
+    await p.remove(savedTokenKey);
   }
 
   static Future<String?> _cachedRaw() async {
@@ -194,6 +230,19 @@ class LicenseService {
     try {
       final data = await Api.get('/license/device', {'slot': slot, 'device_code': code}) as Map<String, dynamic>;
       final state = LicenseState.fromJson(data);
+      if (state.needsActivation) {
+        final saved = await _readSavedToken();
+        if (saved != null) {
+          try {
+            return await activate(saved);
+          } on ApiException catch (e) {
+            final msg = e.message.toLowerCase();
+            if (e.statusCode >= 400 && e.statusCode < 500 && (msg.contains('venc') || msg.contains('revoca'))) {
+              await _clearSavedToken();
+            }
+          }
+        }
+      }
       await _save(state);
       return state;
     } on ApiException {
@@ -235,6 +284,9 @@ class LicenseService {
         const Duration(seconds: 20),
       ) as Map<String, dynamic>;
       state = LicenseState.fromJson(confirmData);
+    }
+    if (!state.needsActivation) {
+      await _saveToken(cleanedToken);
     }
     await _save(state);
     return state;

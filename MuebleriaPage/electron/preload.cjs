@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('novaDesktop', {
   savePdf: (suggestedName) => ipcRenderer.invoke('nova:save-pdf', suggestedName),
   getAppInfo: () => ipcRenderer.invoke('nova:app-info'),
   getDeviceCode: () => ipcRenderer.invoke('nova:device-code'),
+  getLicenseToken: (slot) => ipcRenderer.invoke('nova:get-license-token', slot),
+  saveLicenseToken: (slot, token) => ipcRenderer.invoke('nova:save-license-token', { slot, token }),
   checkUpdates: () => ipcRenderer.invoke('nova:check-updates'),
   downloadUpdate: () => ipcRenderer.invoke('nova:download-update'),
   installUpdate: () => ipcRenderer.invoke('nova:install-update'),
