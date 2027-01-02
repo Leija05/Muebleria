@@ -487,7 +487,7 @@ export function DeliveriesPage() {
             {(!liveTracking?.drivers || liveTracking.drivers.length === 0) ? (
               <div className="space-y-4">
                 <LiveDriversMap
-                  branch={liveTracking?.branch ?? { lat: 27.4858, lng: -99.5075 }}
+                  branch={liveTracking?.branch ?? { lat: 27.48149, lng: -99.5191 }}
                   drivers={[]}
                   selectedDriverId={null}
                   onSelectDriver={setSelectedDriverId}

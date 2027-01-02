@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Request
 
 from ..db import by_id, col, find, lookup, out
 from .geo import _haversine_meters, geocode_address, parse_coords, road_distance_matrix
-from .settings import branch_location
+from .settings import DEFAULT_BRANCH_COORDS, branch_location
 from ..util import fail, get_current_user, num, require_roles
 
 router = APIRouter()
@@ -135,7 +135,7 @@ def get_delivery_routes(
     customers = lookup("customers", [s.get("customer_id") for s in sales.values()])
 
     branch_raw = branch_location() or {}
-    branch = parse_coords(branch_raw) or {"lat": 27.4858, "lng": -99.5075}
+    branch = parse_coords(branch_raw) or dict(DEFAULT_BRANCH_COORDS)
     branch_city = branch_raw.get("city") or ""
 
     located: list[dict[str, Any]] = []
@@ -541,7 +541,7 @@ def list_driver_locations(user: dict[str, Any] = Depends(require_roles("bodega",
         if not cust_addr and cust:
             cust_addr = ", ".join(x for x in [cust.get("address"), cust.get("neighborhood"), cust.get("city")] if x) or None
         dist_m = row.get("distance_to_branch_m")
-        if dist_m is None and row.get("lat") is not None and row.get("lng") is not None and branch.get("lat") is not None and branch.get("lng") is not None:
+        if row.get("lat") is not None and row.get("lng") is not None and branch.get("lat") is not None and branch.get("lng") is not None:
             dist_m = round(
                 _haversine_meters(
                     {"lat": float(row["lat"]), "lng": float(row["lng"])},

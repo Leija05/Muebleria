@@ -78,7 +78,7 @@ def _query_photon(query: str, near: dict[str, float] | None = None) -> dict[str,
     base = os.getenv("GEOCODER_URL", "https://photon.komoot.io/api/").strip()
     if not base.endswith("/"):
         base += "/"
-    params: dict[str, str] = {"q": query, "limit": "1", "lang": "es"}
+    params: dict[str, str] = {"q": query, "limit": "1"}
     if near:
         params["lat"] = str(near["lat"])
         params["lon"] = str(near["lng"])
@@ -180,7 +180,7 @@ def reverse_geocode(point: dict[str, float]) -> str | None:
         base = base.replace("/api/", "/reverse").replace("/api", "/reverse")
         if not base.endswith("/reverse"):
             base = base.rstrip("/") + "/reverse"
-        params = {"lat": str(point["lat"]), "lon": str(point["lng"]), "lang": "es", "limit": "1"}
+        params = {"lat": str(point["lat"]), "lon": str(point["lng"]), "limit": "1"}
         data = _fetch_json(f"{base}?{urlencode(params)}", 5.0)
         features = data.get("features") if isinstance(data, dict) else None
         first = features[0] if isinstance(features, list) and features else None
