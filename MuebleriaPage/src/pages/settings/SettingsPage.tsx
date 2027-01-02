@@ -157,7 +157,7 @@ export function SettingsPage() {
       if (val) ai_keys_update[key] = val;
     }
 
-    const toCoord = (val: number | string | null | undefined) => {
+    const toCoord = (val: unknown) => {
       if (val === '' || val === null || val === undefined) return null;
       const parsed = Number(val);
       return Number.isFinite(parsed) ? parsed : null;
@@ -166,8 +166,8 @@ export function SettingsPage() {
     try {
       await updateSettings.mutateAsync({
         ...values,
-        branch_lat: toCoord(values.branch_lat as unknown as number | string | null),
-        branch_lng: toCoord(values.branch_lng as unknown as number | string | null),
+        branch_lat: toCoord(values.branch_lat),
+        branch_lng: toCoord(values.branch_lng),
         seller_max_discount_pct: Number(values.seller_max_discount_pct ?? 10),
         quote_valid_days: Number(values.quote_valid_days ?? 15),
         ai_keys_update,

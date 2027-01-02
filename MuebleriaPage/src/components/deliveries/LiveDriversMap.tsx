@@ -377,7 +377,7 @@ export function LiveDriversMap({
               className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 border border-[#b4532a]/40 bg-[#b4532a]/10 text-[#b4532a] dark:text-amber-300 text-xs font-semibold hover:bg-[#b4532a]/20 transition-colors"
             >
               <Store className="h-3 w-3" />
-              Sucursal
+              Ir a sucursal
             </button>
           )}
           {driversWithCoords.map((d) => (

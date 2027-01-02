@@ -17,7 +17,7 @@ interface FormFieldProps<T extends FieldValues = FieldValues> {
   className?: string;
   min?: number;
   max?: number;
-  step?: number;
+  step?: number | 'any';
 }
 
 export function FormField<T extends FieldValues = FieldValues>({
@@ -94,7 +94,7 @@ interface InputProps<T extends FieldValues = FieldValues> {
   helperText?: string;
   min?: number;
   max?: number;
-  step?: number;
+  step?: number | 'any';
 }
 
 export function Input<T extends FieldValues = FieldValues>({ control, name, type = 'text', placeholder, disabled, required, helperText, min, max, step }: InputProps<T>) {
