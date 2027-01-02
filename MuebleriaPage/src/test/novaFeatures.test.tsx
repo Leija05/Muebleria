@@ -241,6 +241,37 @@ describe('Puerta de licencias', () => {
     expect(daysUntilLicense(expires)).toBe(5);
   });
 
+  it('no entra en bucle infinito cuando useMutation devuelve una nueva referencia en cada render', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockQueryByKey(() => ({
+      activated: true,
+      expired: false,
+      warning: false,
+      warning_message: null,
+      expires_at: '2027-12-31',
+      contact: LICENSE_CONTACT,
+      device_code: 'NF-1111-2222-3333-4444',
+      slot: 'web',
+    }));
+    vi.mocked(useMutation).mockImplementation(
+      () =>
+        ({
+          mutateAsync: vi.fn(),
+          isPending: false,
+          isError: false,
+          error: null,
+          reset: vi.fn(),
+        }) as unknown as ReturnType<typeof useMutation>
+    );
+    render(
+      <LicenseGate>
+        <div>SIN BUCLE</div>
+      </LicenseGate>
+    );
+    expect(await screen.findByText('SIN BUCLE')).toBeInTheDocument();
+    expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining('Maximum update depth exceeded'), expect.anything());
+  });
+
   it('muestra precios de renovación sin implementación en el modal de renovar', () => {
     render(
       <RenewalModal

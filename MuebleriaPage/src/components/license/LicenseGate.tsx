@@ -54,6 +54,17 @@ function writeCache(slot: LicenseSlot, status: LicenseStatusResponse) {
   }
 }
 
+function sameCachedLicense(a: CachedLicense | null, b: CachedLicense | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.activated === b.activated &&
+    a.expires_at === b.expires_at &&
+    a.device_code === b.device_code &&
+    a.slot === b.slot
+  );
+}
+
 interface LicenseGateProps {
   children: ReactNode;
   slot?: LicenseSlot;
@@ -78,7 +89,15 @@ function LicenseGateInner({ children, slot = 'web' }: LicenseGateProps) {
   const [celebration, setCelebration] = useState<string | null>(null);
   const [renewalOpen, setRenewalOpen] = useState(false);
   const [cached, setCached] = useState<CachedLicense | null>(() => readCache(slot));
-  const autoRestoreAttempted = useRef(false);
+  const autoRestoreSlotRef = useRef<LicenseSlot | null>(null);
+  const activateAsyncRef = useRef(activate.mutateAsync);
+  activateAsyncRef.current = activate.mutateAsync;
+
+  const syncCachedLicense = (statusToStore: LicenseStatusResponse) => {
+    writeCache(slot, statusToStore);
+    const next = readCache(slot);
+    setCached((prev) => (sameCachedLicense(prev, next) ? prev : next));
+  };
 
   const serverStatus = deviceQuery.data;
   const offlineWithCache = Boolean(deviceQuery.isError && cached?.activated);
@@ -104,31 +123,28 @@ function LicenseGateInner({ children, slot = 'web' }: LicenseGateProps) {
   useEffect(() => {
     if (!serverStatus) return;
     if (serverStatus.activated) {
-      writeCache(slot, serverStatus);
-      setCached(readCache(slot));
+      syncCachedLicense(serverStatus);
       return;
     }
 
-    if (autoRestoreAttempted.current) {
-      writeCache(slot, serverStatus);
-      setCached(readCache(slot));
+    if (autoRestoreSlotRef.current === slot) {
+      syncCachedLicense(serverStatus);
       return;
     }
 
-    autoRestoreAttempted.current = true;
     let cancelled = false;
     void (async () => {
       const savedToken = await readPersistedLicenseToken(slot);
-      if (!savedToken || cancelled) {
-        writeCache(slot, serverStatus);
-        setCached(readCache(slot));
+      if (cancelled) return;
+      autoRestoreSlotRef.current = slot;
+      if (!savedToken) {
+        syncCachedLicense(serverStatus);
         return;
       }
       try {
-        const restored = await activate.mutateAsync({ token: savedToken, slot });
+        const restored = await activateAsyncRef.current({ token: savedToken, slot });
         if (!cancelled) {
-          writeCache(slot, restored);
-          setCached(readCache(slot));
+          syncCachedLicense(restored);
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message.toLowerCase() : '';
@@ -136,8 +152,7 @@ function LicenseGateInner({ children, slot = 'web' }: LicenseGateProps) {
           await clearPersistedLicenseToken(slot);
         }
         if (!cancelled) {
-          writeCache(slot, serverStatus);
-          setCached(readCache(slot));
+          syncCachedLicense(serverStatus);
         }
       }
     })();
@@ -145,7 +160,9 @@ function LicenseGateInner({ children, slot = 'web' }: LicenseGateProps) {
     return () => {
       cancelled = true;
     };
-  }, [serverStatus, slot, activate]);
+    // activateAsyncRef mantiene la referencia estable para evitar re-ejecución infinita con useMutation
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverStatus, slot]);
 
   const handleActivate = async (e: FormEvent) => {
     e.preventDefault();
@@ -158,8 +175,7 @@ function LicenseGateInner({ children, slot = 'web' }: LicenseGateProps) {
     try {
       const result = await activate.mutateAsync({ token: cleaned, slot });
       await savePersistedLicenseToken(slot, cleaned);
-      writeCache(slot, result);
-      setCached(readCache(slot));
+      syncCachedLicense(result);
       setToken('');
       setCelebration(result.plan ? `Plan ${result.plan} · Vence ${result.expires_at ?? ''}` : null);
     } catch (err) {
