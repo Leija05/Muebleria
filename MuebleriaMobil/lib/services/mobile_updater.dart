@@ -223,13 +223,17 @@ class MobileUpdater {
   static Future<String> downloadAndInstall({
     required ApkUpdateInfo info,
     installer.ProgressCallback? onProgress,
+    installer.CancelToken? cancelToken,
   }) =>
       installer.downloadAndInstallApk(
         downloadUrl: info.apkDownloadUrl,
         fileName: info.apkFileName,
         fallbackPageUrl: info.apkDownloadUrl,
         onProgress: onProgress,
+        cancelToken: cancelToken,
       );
+
+  static installer.CancelToken createCancelToken() => installer.CancelToken();
 
   static Future<String?> retryInstall(String fileName) =>
       installer.retryInstallApk(fileName);

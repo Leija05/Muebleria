@@ -3,21 +3,26 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/mobile_updater.dart';
+import '../services/update_installer_stub.dart'
+    if (dart.library.io) '../services/update_installer_io.dart' show CancelToken;
 import 'nova_logo.dart';
 
 Future<void> showUpdateCenterSheet(
   BuildContext context, {
   bool previewAvailable = false,
   ApkUpdateInfo? initialUpdate,
+  bool autoStartDownload = false,
 }) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    isDismissible: !autoStartDownload,
     backgroundColor: Colors.transparent,
     builder: (_) => _UpdateCenterSheet(
       previewAvailable: previewAvailable,
       initialUpdate: initialUpdate,
+      autoStartDownload: autoStartDownload,
     ),
   );
 }
@@ -25,10 +30,12 @@ Future<void> showUpdateCenterSheet(
 class _UpdateCenterSheet extends StatefulWidget {
   final bool previewAvailable;
   final ApkUpdateInfo? initialUpdate;
+  final bool autoStartDownload;
 
   const _UpdateCenterSheet({
     required this.previewAvailable,
     this.initialUpdate,
+    this.autoStartDownload = false,
   });
 
   @override
@@ -36,7 +43,7 @@ class _UpdateCenterSheet extends StatefulWidget {
 }
 
 class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _pulseCtrl;
 
   String _status = 'checking'; // checking | available | downloading | permission_required | up-to-date | error
@@ -46,15 +53,40 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
   int _receivedBytes = 0;
   int _totalBytes = 0;
   String? _errorMsg;
+  CancelToken? _cancelToken;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _pulseCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1600),
     )..repeat();
     _bootstrap();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Al volver de Ajustes tras otorgar "Instalar apps desconocidas", lanza el instalador automáticamente.
+    if (state == AppLifecycleState.resumed && _status == 'permission_required' && _info != null) {
+      _retryAfterPermission();
+    }
+  }
+
+  Future<void> _retryAfterPermission() async {
+    final info = _info;
+    if (info == null || kIsWeb) return;
+    try {
+      final res = await MobileUpdater.retryInstall(info.apkFileName);
+      if (!mounted) return;
+      if (res == 'started') {
+        setState(() {
+          _status = 'available';
+          _errorMsg = null;
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> _bootstrap() async {
@@ -63,10 +95,17 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
     setState(() => _currentVersion = ver);
 
     if (widget.initialUpdate != null) {
+      final initial = widget.initialUpdate!;
       setState(() {
-        _info = widget.initialUpdate;
-        _status = widget.initialUpdate!.hasUpdate ? 'available' : 'up-to-date';
+        _info = initial;
+        _status = initial.hasUpdate ? 'available' : 'up-to-date';
       });
+      if (widget.autoStartDownload &&
+          initial.hasUpdate &&
+          initial.apkDownloadUrl.isNotEmpty &&
+          !kIsWeb) {
+        await _startInstall();
+      }
       return;
     }
 
@@ -75,6 +114,8 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _cancelToken?.cancel();
     _pulseCtrl.dispose();
     super.dispose();
   }
@@ -117,6 +158,12 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
         _info = result;
         _status = result.hasUpdate ? 'available' : 'up-to-date';
       });
+      if (widget.autoStartDownload &&
+          result.hasUpdate &&
+          result.apkDownloadUrl.isNotEmpty &&
+          !kIsWeb) {
+        await _startInstall();
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -127,6 +174,7 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
   }
 
   Future<void> _dismissForLater() async {
+    _cancelToken?.cancel();
     final latest = _info?.latestVersion;
     if (latest != null && latest.isNotEmpty) {
       await MobileUpdater.dismissUpdateVersion(latest);
@@ -148,12 +196,12 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
         final retryRes = await MobileUpdater.retryInstall(info.apkFileName);
         if (!mounted) return;
         if (retryRes == 'started') {
-          Navigator.of(context).pop();
+          setState(() => _status = 'available');
           return;
         }
         if (retryRes == 'permission_required') {
           setState(() {
-            _errorMsg = 'Activa "Permitir desde esta fuente" en los ajustes y vuelve a pulsar Reintentar.';
+            _errorMsg = 'Activa "Permitir desde esta fuente" en los ajustes y vuelve a la app.';
           });
           return;
         }
@@ -161,6 +209,9 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
     }
 
     await MobileUpdater.clearDismissedVersion();
+    _cancelToken?.cancel();
+    final token = MobileUpdater.createCancelToken();
+    _cancelToken = token;
 
     setState(() {
       _status = 'downloading';
@@ -173,6 +224,7 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
     try {
       final outcome = await MobileUpdater.downloadAndInstall(
         info: info,
+        cancelToken: token,
         onProgress: (received, total) {
           if (!mounted) return;
           final effectiveTotal = total > 0 ? total : info.apkSizeBytes;
@@ -183,11 +235,11 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
           });
         },
       );
-      if (!mounted) return;
+      if (!mounted || outcome == 'cancelled') return;
       if (outcome == 'permission_required') {
         setState(() {
           _status = 'permission_required';
-          _errorMsg = 'Habilita el permiso "Instalar apps desconocidas" y pulsa Reintentar.';
+          _errorMsg = 'Habilita "Permitir desde esta fuente" en los ajustes que se acaban de abrir; al regresar se instalará automáticamente.';
         });
       } else if (outcome == 'started') {
         setState(() => _status = 'available');
@@ -223,7 +275,7 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
                 : isErr
                     ? 'Sin respuesta de actualizaciones'
                     : isNew
-                        ? 'Nueva versión disponible'
+                        ? 'Nueva versión lista para instalar'
                         : 'Aplicación actualizada';
 
     return Container(
@@ -259,14 +311,14 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
                       ),
                     ),
                     Text(
-                      'Centro de actualizaciones móvil',
+                      'Actualización automática en la app',
                       style: TextStyle(color: Colors.white70, fontSize: 12),
                     ),
                   ],
                 ),
               ),
               IconButton(
-                onPressed: isDownloading ? null : () => Navigator.pop(context),
+                onPressed: isDownloading ? _dismissForLater : () => Navigator.pop(context),
                 icon: const Icon(Icons.close, color: Colors.white70),
               ),
             ],
@@ -422,20 +474,18 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
             children: [
               Expanded(
                 child: OutlinedButton(
-                  onPressed: isDownloading
-                      ? null
-                      : isNew
-                          ? _dismissForLater
-                          : isErr
-                              ? () => Navigator.pop(context)
-                              : _checkUpdates,
+                  onPressed: isNew
+                      ? _dismissForLater
+                      : isErr
+                          ? () => Navigator.pop(context)
+                          : _checkUpdates,
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.white,
                     side: BorderSide(color: Colors.white.withValues(alpha: 0.25)),
                   ),
                   child: Text(
                     isNew
-                        ? 'Más tarde'
+                        ? (isDownloading ? 'Cancelar' : 'Más tarde')
                         : isErr
                             ? 'Cerrar'
                             : 'Volver a buscar',
@@ -464,7 +514,7 @@ class _UpdateCenterSheetState extends State<_UpdateCenterSheet>
                   ),
                   label: Text(
                     _status == 'permission_required'
-                        ? 'Reintentar'
+                        ? 'Instalar ahora'
                         : isDownloading
                             ? 'Descargando...'
                             : isErr

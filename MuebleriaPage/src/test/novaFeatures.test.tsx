@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form';
 import { FormField } from '@components/ui/FormField';
 import { buildMeshTriangles } from '@components/three/zbuffer3DRenderer';
 import { todayMatamorosIso } from '@lib/utils/format';
+import { buildCreditApplicationPdfBytes } from '@lib/utils/creditApplicationPdf';
 import { buildSpreadsheetWorkbook } from '@lib/utils/spreadsheetExport';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { PrintPriceList, PrintPriceTags } from '@components/print/PrintPriceList';
@@ -414,5 +415,37 @@ describe('Exportación Excel (.xlsx) con logo e identidad', () => {
     expect(text).toContain('inlineStr');
     expect(text).toContain('#,##0.00');
     expect(text).not.toContain('██');
+  });
+});
+
+describe('Solicitud de Crédito PDF 100% vectorial (1 página Carta)', () => {
+  it('genera PDF 1.4 válido de exactamente 1 página con fuentes Type1 sin imágenes rasterizadas', () => {
+    const pdfBytes = buildCreditApplicationPdfBytes(
+      {
+        id: 7,
+        name: 'Diana Elizabeth Morales',
+        phone: '8671234507',
+        address: 'Av. Luis Donaldo Colosio #215',
+        neighborhood: 'Luis Donaldo Colosio',
+        city: 'Nuevo Laredo, Tamps.',
+        housing_type: 'Propia',
+        marital_status: 'Casada',
+        occupation: 'Docente',
+        id_checked: true,
+        credit_approved: true,
+        credit_limit: 48000,
+      },
+      { name: 'Nova Furniture' },
+      false
+    );
+
+    const text = new TextDecoder('latin1').decode(pdfBytes);
+    expect(text.startsWith('%PDF-1.4\n')).toBe(true);
+    expect(text).toContain('/Type /Pages /Kids [3 0 R] /Count 1');
+    expect(text).toContain('/MediaBox [0 0 612 792]');
+    expect(text).toContain('/BaseFont /Helvetica');
+    expect(text).toContain('/Encoding /WinAnsiEncoding');
+    expect(text).not.toContain('/Subtype /Image');
+    expect(text).toContain('%%EOF');
   });
 });

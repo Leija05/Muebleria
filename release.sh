@@ -287,9 +287,7 @@ if [[ "$TARGET_MODE" == "mobile" ]]; then
     TARGET_MOBILE_VERSION="${TARGET_MOBILE_VERSION:-$SUGGESTED_MOB}"
   fi
   [[ "$TARGET_MOBILE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || err "Versión móvil inválida '$TARGET_MOBILE_VERSION'. Usa X.Y.Z"
-  if [[ "$TARGET_MOBILE_VERSION" != "$CURRENT_MOBILE_VERSION" ]]; then
-    NEXT_MOBILE_BUILD=$((CURRENT_MOBILE_BUILD + 1))
-  fi
+  NEXT_MOBILE_BUILD=$((CURRENT_MOBILE_BUILD + 1))
   TAG_NAME="mobile-v$TARGET_MOBILE_VERSION"
   RELEASE_TITLE="Nova Furniture Móvil v$TARGET_MOBILE_VERSION"
 else
@@ -314,9 +312,7 @@ else
       TARGET_MOBILE_VERSION="${TARGET_MOBILE_VERSION:-$SUGGESTED_MOB}"
     fi
     [[ "$TARGET_MOBILE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || err "Versión móvil inválida '$TARGET_MOBILE_VERSION'. Usa X.Y.Z"
-    if [[ "$TARGET_MOBILE_VERSION" != "$CURRENT_MOBILE_VERSION" ]]; then
-      NEXT_MOBILE_BUILD=$((CURRENT_MOBILE_BUILD + 1))
-    fi
+    NEXT_MOBILE_BUILD=$((CURRENT_MOBILE_BUILD + 1))
   fi
 fi
 

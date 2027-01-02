@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../api.dart';
@@ -362,7 +363,11 @@ class _HomeState extends State<Home> {
       if (!mounted || !info.hasUpdate) return;
       if (await MobileUpdater.isVersionDismissed(info.latestVersion)) return;
       if (mounted) {
-        await showUpdateCenterSheet(context, initialUpdate: info);
+        await showUpdateCenterSheet(
+          context,
+          initialUpdate: info,
+          autoStartDownload: !kIsWeb,
+        );
       }
     } catch (_) {
       // Verificación silenciosa en inicio

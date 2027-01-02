@@ -6,6 +6,15 @@ import 'package:url_launcher/url_launcher.dart';
 
 typedef ProgressCallback = void Function(int receivedBytes, int totalBytes);
 
+class CancelToken {
+  bool cancelled = false;
+  void Function()? onCancel;
+  void cancel() {
+    cancelled = true;
+    onCancel?.call();
+  }
+}
+
 const MethodChannel _updaterChannel = MethodChannel('nova_furniture/updater');
 
 String _safeFileName(String raw) {
@@ -31,6 +40,7 @@ Future<String> downloadAndInstallApk({
   required String fileName,
   required String fallbackPageUrl,
   ProgressCallback? onProgress,
+  CancelToken? cancelToken,
 }) async {
   if (!Platform.isAndroid || downloadUrl.isEmpty) {
     final target = downloadUrl.isNotEmpty ? downloadUrl : fallbackPageUrl;
@@ -49,8 +59,14 @@ Future<String> downloadAndInstallApk({
   await _cleanOldApks(Directory(cacheDir), safeName);
   final outFile = File('$cacheDir${Platform.pathSeparator}$safeName');
   final client = http.Client();
+  cancelToken?.onCancel = () {
+    try {
+      client.close();
+    } catch (_) {}
+  };
   IOSink? sink;
   try {
+    if (cancelToken?.cancelled == true) return 'cancelled';
     final req = http.Request('GET', Uri.parse(downloadUrl))
       ..headers['Accept'] = 'application/octet-stream';
     final streamed = await client.send(req).timeout(const Duration(seconds: 30));
@@ -62,6 +78,9 @@ Future<String> downloadAndInstallApk({
     var received = 0;
     sink = outFile.openWrite();
     await for (final chunk in streamed.stream) {
+      if (cancelToken?.cancelled == true) {
+        throw Exception('CANCELLED');
+      }
       sink.add(chunk);
       received += chunk.length;
       onProgress?.call(received, total);
@@ -70,6 +89,10 @@ Future<String> downloadAndInstallApk({
     await sink.close();
     sink = null;
 
+    if (cancelToken?.cancelled == true) {
+      if (await outFile.exists()) await outFile.delete();
+      return 'cancelled';
+    }
     if (await outFile.length() < 102400) {
       throw Exception('El paquete descargado está incompleto.');
     }
@@ -78,11 +101,17 @@ Future<String> downloadAndInstallApk({
     if (await outFile.exists()) {
       await outFile.delete();
     }
+    if (cancelToken?.cancelled == true || '$e'.contains('CANCELLED')) {
+      return 'cancelled';
+    }
     rethrow;
   } finally {
-    client.close();
+    try {
+      client.close();
+    } catch (_) {}
   }
 
+  if (cancelToken?.cancelled == true) return 'cancelled';
   final res = await _updaterChannel.invokeMethod<String>('installApk', {'path': outFile.path});
   return res ?? 'started';
 }

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'api.dart';
@@ -5,7 +6,9 @@ import 'design_system.dart';
 import 'screens/home.dart';
 import 'screens/license_gate.dart';
 import 'screens/login.dart';
+import 'services/mobile_updater.dart';
 import 'widgets/splash_loader.dart';
+import 'widgets/update_sheet.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,10 +42,55 @@ class MuebleriaApp extends StatelessWidget {
               themeMode: mode,
               home: SplashLoader(
                 skip: skipSplash || bypassLicense,
-                child: appBody,
+                child: _AutoUpdateWatcher(
+                  enabled: !skipSplash && !bypassLicense && !kIsWeb,
+                  child: appBody,
+                ),
               ),
             );
           },
         ),
       );
+}
+
+class _AutoUpdateWatcher extends StatefulWidget {
+  final bool enabled;
+  final Widget child;
+
+  const _AutoUpdateWatcher({required this.enabled, required this.child});
+
+  @override
+  State<_AutoUpdateWatcher> createState() => _AutoUpdateWatcherState();
+}
+
+class _AutoUpdateWatcherState extends State<_AutoUpdateWatcher> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.enabled && !MobileUpdater.startupCheckAttempted) {
+      MobileUpdater.startupCheckAttempted = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _runAutoUpdate());
+    }
+  }
+
+  Future<void> _runAutoUpdate() async {
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    if (!mounted) return;
+    try {
+      final info = await MobileUpdater.checkForApkUpdate();
+      if (!mounted || !info.hasUpdate) return;
+      if (await MobileUpdater.isVersionDismissed(info.latestVersion)) return;
+      if (!mounted) return;
+      await showUpdateCenterSheet(
+        context,
+        initialUpdate: info,
+        autoStartDownload: true,
+      );
+    } catch (_) {
+      // Verificación silenciosa en arranque
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

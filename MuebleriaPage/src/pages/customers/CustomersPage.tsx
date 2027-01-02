@@ -37,7 +37,8 @@ import type { CustomerRecord } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
 import { Plus, Edit, ShieldCheck, Phone, Eye, MessageCircle, CreditCard, Wallet, AlertTriangle, Printer, FileText } from 'lucide-react';
 import { CreditApplicationPrint } from '@components/print/CreditApplicationPrint';
-import { exportStructuredPdf, printCleanSheet } from '@lib/utils/print';
+import { downloadCreditApplicationPdf } from '@lib/utils/creditApplicationPdf';
+import { printCleanSheet } from '@lib/utils/print';
 
 interface CustomerFormValues {
   name: string;
@@ -809,13 +810,13 @@ export function CustomersPage() {
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
-                  leftIcon={<Printer className="h-4 w-4" />}
-                  onClick={() => void exportStructuredPdf(printBlankCredit ? 'solicitud-credito-en-blanco.pdf' : `solicitud-credito-${printCreditCustomer?.id ?? 'cliente'}.pdf`)}
+                  leftIcon={<FileText className="h-4 w-4" />}
+                  onClick={() => downloadCreditApplicationPdf(printCreditCustomer, settings, printBlankCredit)}
                 >
-                  Guardar PDF
+                  Descargar PDF vectorial
                 </Button>
-                <Button type="button" variant="outline" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()}>
-                  Imprimir
+                <Button type="button" variant="outline" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet('.nova-credit-print-sheet')}>
+                  Imprimir 1 hoja
                 </Button>
               </div>
             </div>
@@ -826,7 +827,7 @@ export function CustomersPage() {
     </div>
     {(printCreditCustomer != null || printBlankCredit) && (
       <div className="hidden print:block">
-        <CreditApplicationPrint customer={printCreditCustomer} blank={printBlankCredit} />
+        <CreditApplicationPrint customer={printCreditCustomer} blank={printBlankCredit} className="nova-print-root nova-credit-print-sheet !p-[8mm_10mm]" />
       </div>
     )}
     </>
