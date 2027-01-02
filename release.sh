@@ -18,7 +18,7 @@ set -euo pipefail
 # ==============================================================================
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WEB_DIR="$ROOT_DIR/MuebleriaPage"
+WEB_DIR="$ROOT_DIR/MuebleriaEscritorio"
 BACKEND_DIR="$ROOT_DIR/muebleria-backend"
 MOBILE_DIR="$ROOT_DIR/MuebleriaMobil"
 
@@ -366,7 +366,7 @@ fi
 
 # 1. Actualizar archivos de versión que apliquen
 if [[ "$WITH_DESKTOP" == true && "$TARGET_DESKTOP_VERSION" != "$CURRENT_DESKTOP_VERSION" ]]; then
-  log "Actualizando versión de escritorio en MuebleriaPage/package.json a $TARGET_DESKTOP_VERSION..."
+  log "Actualizando versión de escritorio en MuebleriaEscritorio/package.json a $TARGET_DESKTOP_VERSION..."
   cd "$WEB_DIR"
   npm version "$TARGET_DESKTOP_VERSION" --no-git-tag-version >/dev/null
   ok "Versión escritorio actualizada a $TARGET_DESKTOP_VERSION"
@@ -495,8 +495,8 @@ if [[ "$COMMIT_ALL" == true ]]; then
 else
   VERSION_FILES=()
   if [[ "$WITH_DESKTOP" == true && "$TARGET_DESKTOP_VERSION" != "$CURRENT_DESKTOP_VERSION" ]]; then
-    VERSION_FILES+=(MuebleriaPage/package.json)
-    [[ -f MuebleriaPage/package-lock.json ]] && VERSION_FILES+=(MuebleriaPage/package-lock.json)
+    VERSION_FILES+=(MuebleriaEscritorio/package.json)
+    [[ -f MuebleriaEscritorio/package-lock.json ]] && VERSION_FILES+=(MuebleriaEscritorio/package-lock.json)
   fi
   if [[ "$WITH_APK" == true ]] && ! git diff --quiet -- MuebleriaMobil/pubspec.yaml 2>/dev/null; then
     VERSION_FILES+=(MuebleriaMobil/pubspec.yaml)

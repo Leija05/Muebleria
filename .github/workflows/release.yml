@@ -25,7 +25,7 @@ jobs:
           node-version: '20'
       - name: Probar Web App y Landing
         run: |
-          cd MuebleriaPage && npm ci && npm run typecheck && npm run lint && npm test && npm run build
+          cd MuebleriaEscritorio && npm ci && npm run typecheck && npm run lint && npm test && npm run build
           cd ../landing && npm ci && npx tsc --noEmit && npm run build
       - uses: subosito/flutter-action@v2
         with:
@@ -51,11 +51,11 @@ jobs:
           node-version: '20'
       - name: Compilar bundle Web para Release
         run: |
-          cd MuebleriaPage && npm ci && npm run build
+          cd MuebleriaEscritorio && npm ci && npm run build
           cd dist && sha256sum index.html > ../SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
-          files: MuebleriaPage/SHA256SUMS.txt
+          files: MuebleriaEscritorio/SHA256SUMS.txt
           generate_release_notes: true
 
   build-windows-desktop:
@@ -71,16 +71,16 @@ jobs:
           node-version: '20'
       - name: Compilar instalador Windows (.exe + latest.yml)
         run: |
-          cd MuebleriaPage
+          cd MuebleriaEscritorio
           npm ci
           npm run build
           npx electron-builder --win nsis --publish never
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            MuebleriaPage/dist-electron/*.exe
-            MuebleriaPage/dist-electron/*.blockmap
-            MuebleriaPage/dist-electron/latest.yml
+            MuebleriaEscritorio/dist-electron/*.exe
+            MuebleriaEscritorio/dist-electron/*.blockmap
+            MuebleriaEscritorio/dist-electron/latest.yml
 
   build-android-apk:
     needs: test-ecosystem
