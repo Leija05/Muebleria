@@ -1893,6 +1893,12 @@ def test_ola2b_public_catalog_no_pii_or_cost(monkeypatch):
     assert "cost" not in det_res.json()["product"]
 
     # Ola 2C IMP-12: Resumen ejecutivo diario (solo admin, fallback local si no hay key IA)
+    import app.routes.ai as ai_mod
+
+    async def _no_ai(*_args, **_kwargs):
+        raise RuntimeError("offline test")
+
+    monkeypatch.setattr(ai_mod, "call_ai", _no_ai)
     assert client.post("/api/users", headers=h, json={"username": "vend2c", "name": "Vendedor", "password": "Password1!", "role": "vendedor"}).status_code == 200
     vend_tok = client.post("/api/login", json={"username": "vend2c", "password": "Password1!"}).json()["token"]
     assert client.post("/api/ai/daily-brief", headers={"Authorization": f"Bearer {vend_tok}"}).status_code == 403
