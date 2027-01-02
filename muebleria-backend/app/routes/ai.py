@@ -493,18 +493,12 @@ def build_accurate_parts_from_features(spec: dict[str, Any]) -> list[dict[str, A
         side_ns = vf.get("side_nightstands") if isinstance(vf.get("side_nightstands"), dict) else {}
         has_towers = bool(
             side_ns.get("present")
-            or "buró" in txt
-            or "buros" in txt
-            or "mesa de noche" in txt
-            or "mesas de noche" in txt
+            or any(k in txt for k in ("buró", "buro", "buros", "burós", "mesa de noche", "mesas de noche"))
         )
         foot_bench = vf.get("foot_bench") if isinstance(vf.get("foot_bench"), dict) else {}
         has_bench = bool(
             foot_bench.get("present")
-            or "baúl" in txt
-            or "baul" in txt
-            or "banca piecera" in txt
-            or "banqueta" in txt
+            or any(k in txt for k in ("baúl", "baul", "banca", "banqueta", "piecero"))
         )
 
         # Allocate width proportionally if towers exist inside total width
@@ -951,16 +945,7 @@ def _normalize_single_spec(raw: Any) -> dict[str, Any]:
     }
 
     canonical = build_accurate_parts_from_features(normalized)
-    w_m = width_cm / 100.0
-    h_m = height_cm / 100.0
-    d_m = depth_cm / 100.0
-
-    # Keep AI parts when detailed & properly aligned, UNLESS structured bedroom towers/bench require canonical assembly
-    has_composite_bed = shape.startswith("cama") and (
-        isinstance(vf.get("side_nightstands"), dict) and vf["side_nightstands"].get("present")
-        or isinstance(vf.get("foot_bench"), dict) and vf["foot_bench"].get("present")
-    )
-    if canonical and (has_composite_bed or not _parts_are_aligned(ai_parts, w_m, h_m, d_m, 14)):
+    if canonical:
         normalized["parts"] = canonical
 
     return normalized
