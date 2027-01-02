@@ -28,6 +28,14 @@ const PublicCustomerPortalPage = lazy(() => import('@pages/public/PublicCustomer
 
 export const routes = [
   {
+    path: '/tienda',
+    element: (
+      <PageWrapper>
+        <PublicCatalogPage />
+      </PageWrapper>
+    ),
+  },
+  {
     path: '/catalogo',
     element: (
       <PageWrapper>
