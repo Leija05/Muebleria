@@ -102,7 +102,7 @@ export function PriceListPage() {
               Imprimir
             </Button>
             <Button type="button" size="sm" variant="outline" leftIcon={<Download className="h-4 w-4" />} onClick={handleCsv} disabled={products.length === 0}>
-              CSV
+              Excel (.xlsx)
             </Button>
           </div>
         }

@@ -285,7 +285,7 @@ export function CashPage() {
             description="Pagos recibidos de contado, enganches y abonos"
             action={
               <Button type="button" size="sm" variant="outline" leftIcon={<Download className="h-4 w-4" />} onClick={handleExportIncome} disabled={!cash?.income?.length}>
-                Exportar
+                Exportar Excel
               </Button>
             }
           />

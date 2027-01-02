@@ -55,7 +55,7 @@ export function BitacoraPage() {
               Imprimir
             </Button>
             <Button type="button" size="sm" variant="outline" leftIcon={<Download className="h-4 w-4" />} onClick={handleDownloadCSV} disabled={rows.length === 0}>
-              Descargar CSV
+              Descargar Excel
             </Button>
           </div>
         }
