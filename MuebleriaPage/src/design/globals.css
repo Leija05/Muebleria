@@ -672,18 +672,23 @@
 
 .nova-draw-strokes path,
 .nova-draw-strokes rect {
-  stroke-dasharray: 1200;
-  stroke-dashoffset: 1200;
-  animation: novaStrokeDraw 1.9s cubic-bezier(0.35, 0.05, 0.25, 1) forwards;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: novaStrokeDraw var(--draw-dur, 0.72s) cubic-bezier(0.28, 0.08, 0.22, 1) var(--draw-delay, 0s) forwards;
 }
-.nova-draw-sofa path { animation-delay: 0.05s; }
-.nova-draw-nova path, .nova-draw-nova rect { animation-delay: 0.35s; }
-.nova-draw-furniture path { animation-delay: 0.65s; }
-.nova-draw-sparkles path { animation-delay: 1.05s; }
+
+.nova-sparkle-item {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.nova-logo-glow .nova-sparkle-item {
+  animation: novaSparkleTwinkle 2.6s ease-in-out var(--twinkle-delay, 0s) infinite;
+}
 
 .nova-logo-glow svg {
-  filter: drop-shadow(0 0 18px rgba(246, 173, 85, 0.72)) drop-shadow(0 0 42px rgba(180, 83, 42, 0.5));
-  animation: novaGlowPulse 2.2s ease-in-out infinite;
+  filter: drop-shadow(0 0 18px rgba(246, 173, 85, 0.68)) drop-shadow(0 0 42px rgba(180, 83, 42, 0.44));
+  animation: novaGlowPulse 2.6s ease-in-out infinite;
 }
 
 @keyframes novaStrokeDraw {
@@ -692,12 +697,35 @@
   }
 }
 
-@keyframes novaGlowPulse {
+@keyframes novaSparkleTwinkle {
   0%, 100% {
-    filter: drop-shadow(0 0 14px rgba(246, 173, 85, 0.58)) drop-shadow(0 0 32px rgba(180, 83, 42, 0.42));
+    transform: scale(0.95);
+    opacity: 0.78;
   }
   50% {
-    filter: drop-shadow(0 0 26px rgba(255, 206, 130, 0.92)) drop-shadow(0 0 56px rgba(233, 96, 52, 0.68));
+    transform: scale(1.16);
+    opacity: 1;
+  }
+}
+
+@keyframes novaGlowPulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 14px rgba(246, 173, 85, 0.52)) drop-shadow(0 0 32px rgba(180, 83, 42, 0.36));
+  }
+  50% {
+    filter: drop-shadow(0 0 26px rgba(255, 214, 145, 0.88)) drop-shadow(0 0 54px rgba(217, 119, 54, 0.62));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nova-draw-strokes path,
+  .nova-draw-strokes rect {
+    animation: none !important;
+    stroke-dashoffset: 0;
+  }
+  .nova-logo-glow svg,
+  .nova-logo-glow .nova-sparkle-item {
+    animation: none !important;
   }
 }
 
