@@ -1,4 +1,3 @@
-import { getApiBaseUrl } from '@lib/api';
 import type { ProductRecord } from '@lib/types';
 
 export const PRICE_CATEGORY_ORDER = [
@@ -143,10 +142,6 @@ export function resolvePublicCatalogOrigin(publicCatalogUrl?: string): string {
     }
   }
 
-  const apiOrigin = getApiBaseUrl().replace(/\/api\/?$/, '').replace(/\/$/, '');
-  if (apiOrigin && !/localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(apiOrigin)) {
-    return apiOrigin;
-  }
   return '';
 }
 

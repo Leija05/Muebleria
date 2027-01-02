@@ -193,7 +193,7 @@ export function PriceListPage() {
                     ? `Editando: ${activeProduct.name}`
                     : qrOrigin
                       ? `QR abre: ${qrOrigin}/catalogo/…`
-                      : 'Haz clic en una etiqueta para ajustar su tamaño'}
+                      : 'Configura URL catálogo público en Ajustes para enlazar el QR a tu web'}
                 </span>
               </div>
 
