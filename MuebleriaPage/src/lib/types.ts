@@ -180,6 +180,7 @@ export interface PurchaseItem {
   product_id: number;
   name: string;
   qty: number;
+  received_qty?: number;
   cost: number;
 }
 
@@ -525,8 +526,22 @@ export interface CashDayResponse {
     tarjeta: CashMethodBucket;
     transferencia: CashMethodBucket;
   };
+  opening_float?: number;
   expected: number;
   closing: CashClosingRecord | null;
+}
+
+export interface AuditLogRecord {
+  id: number;
+  action: string;
+  entity: string;
+  entity_id: string | number;
+  user_id?: number | null;
+  user_name?: string;
+  role?: string;
+  details?: Record<string, unknown>;
+  day: string;
+  created_at: string;
 }
 
 export interface WarrantyRecord {

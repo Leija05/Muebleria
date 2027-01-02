@@ -1892,6 +1892,61 @@ def test_ola2b_public_catalog_no_pii_or_cost(monkeypatch):
     assert "Corte ejecutivo" in brief_res.json()["summary"] and "metrics" in brief_res.json()
 
 
+def test_ola3a_auditoria_fondo_caja_respaldo_proveedores_y_leads(monkeypatch):
+    _install_fake_db(monkeypatch)
+    client = _make_client()
+    token = client.post("/api/login", json={"username": "admin", "password": "secreto123"}).json()["token"]
+    h = {"Authorization": f"Bearer {token}"}
+
+    # 1. Fondo inicial de caja + cierre con arqueo tarjeta/transferencia
+    op = client.post("/api/cash/opening", headers=h, json={"amount": 1500})
+    assert op.status_code == 200 and op.json()["opening_float"] == 1500
+    cash_before = client.get("/api/cash", headers=h).json()
+    assert cash_before["opening_float"] == 1500 and cash_before["expected"] == 1500
+
+    close_res = client.post(
+        "/api/cash/close",
+        headers=h,
+        json={"counted": 1500, "confirm_counted": 1500, "expected_confirm": 1500, "card_counted": 0, "transfer_counted": 0},
+    )
+    assert close_res.status_code == 200
+
+    # 2. Proveedor editable + recepcion parcial de compra
+    sup = client.post("/api/suppliers", headers=h, json={"name": "Maderas Norte", "credit_days": 15}).json()
+    upd_sup = client.put(f"/api/suppliers/{sup['id']}", headers=h, json={"name": "Maderas del Norte SA", "credit_days": 30})
+    assert upd_sup.status_code == 200 and upd_sup.json()["credit_days"] == 30
+
+    prod = client.post(
+        "/api/products",
+        headers=h,
+        json={"sku": "OLA3-SILL", "name": "Silla OLA3", "price_cash": 1200, "price_credit": 1400, "cost": 600},
+    ).json()
+    po = client.post(
+        "/api/purchases",
+        headers=h,
+        json={"supplier_id": sup["id"], "items": [{"product_id": prod["id"], "qty": 5, "cost": 600}]},
+    ).json()
+    rec1 = client.post(f"/api/purchases/{po['id']}/receive", headers=h, json={"items": [{"product_id": prod["id"], "qty": 2}]})
+    assert rec1.status_code == 200 and rec1.json()["status"] == "parcial"
+    rec2 = client.post(f"/api/purchases/{po['id']}/receive", headers=h, json={})
+    assert rec2.status_code == 200 and rec2.json()["status"] == "recibida"
+
+    # 3. Lead público de landing + respaldo JSON + audit_logs
+    lead_res = client.post(
+        "/api/public/leads",
+        json={"name": "Prospecto Laredo", "business": "Mueblería Laredo", "contact": "8675551234", "plan_id": "anual", "computers_count": 2},
+    )
+    assert lead_res.status_code == 200
+    assert len(client.get("/api/leads", headers=h).json()) >= 1
+
+    backup = client.get("/api/settings/backup", headers=h)
+    assert backup.status_code == 200 and "products" in backup.json()["collections"]
+    logs = client.get("/api/audit-logs", headers=h).json()
+    actions = {l["action"] for l in logs}
+    assert {"cash_opening_set", "cash_closed", "supplier_updated", "backup_exported"}.issubset(actions)
+
+
+
 
 
 

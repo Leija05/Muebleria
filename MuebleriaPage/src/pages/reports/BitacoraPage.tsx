@@ -1,19 +1,21 @@
 import { useState } from 'react';
-import { Button, Card, CardContent, QueryErrorState } from '@components/ui';
+import { Badge, Button, Card, CardContent, QueryErrorState } from '@components/ui';
 import { BrandLogo } from '@components/ui/BrandLogo';
 import { PageHeader } from '@components/layout';
-import { useBitacora, useSettings } from '@hooks/useApi';
+import { useAuditLogs, useBitacora, useSettings } from '@hooks/useApi';
 import { BUSINESS } from '../../business';
-import { downloadCsv, mxn, todayMatamorosIso } from '@lib/utils/format';
-import { Download, FileDown, Printer } from 'lucide-react';
+import { dayTime, downloadCsv, mxn, todayMatamorosIso } from '@lib/utils/format';
+import { Download, FileDown, Printer, ShieldCheck } from 'lucide-react';
 import { exportStructuredPdf, printCleanSheet } from '@lib/utils/print';
 
 export function BitacoraPage() {
+  const [viewMode, setViewMode] = useState<'ledger' | 'audit'>('ledger');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [initialBalance, setInitialBalance] = useState(0);
   const { data: settings } = useSettings();
   const { data, isLoading, isError, error, refetch } = useBitacora(startDate || null, endDate || null, initialBalance);
+  const { data: auditLogs = [], isLoading: loadingAudit } = useAuditLogs(viewMode === 'audit');
   const rows = data?.rows ?? [];
 
   const handleDownloadCSV = () => {
@@ -50,6 +52,12 @@ export function BitacoraPage() {
         className="print-hidden"
         actions={
           <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant={viewMode === 'ledger' ? 'primary' : 'outline'} onClick={() => setViewMode('ledger')}>
+              Flujo diario
+            </Button>
+            <Button type="button" size="sm" variant={viewMode === 'audit' ? 'primary' : 'outline'} leftIcon={<ShieldCheck className="h-4 w-4" />} onClick={() => setViewMode('audit')}>
+              Auditoría de cambios
+            </Button>
             <Button type="button" size="sm" leftIcon={<FileDown className="h-4 w-4" />} onClick={() => void exportStructuredPdf(`bitacora-CONTNOVA-01-${todayMatamorosIso()}.pdf`)}>
               Guardar PDF
             </Button>
@@ -67,6 +75,43 @@ export function BitacoraPage() {
         <QueryErrorState title="No se pudo cargar la bitácora" error={error} onRetry={() => void refetch()} />
       )}
 
+      {viewMode === 'audit' ? (
+        <Card className="print-hidden">
+          <CardContent className="space-y-3">
+            <p className="text-xs text-neutral-500">
+              Registro inmutable de modificaciones críticas (precios, anulaciones, cancelaciones, créditos, cierres y ajustes).
+            </p>
+            {loadingAudit ? (
+              <p className="text-sm text-neutral-500 py-8 text-center">Cargando bitácora de auditoría...</p>
+            ) : auditLogs.length === 0 ? (
+              <p className="text-sm text-neutral-500 py-8 text-center">Sin eventos registrados todavía.</p>
+            ) : (
+              <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
+                {auditLogs.map((log) => (
+                  <div key={log.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <Badge variant="info" size="sm">{log.action}</Badge>
+                        <span className="font-semibold text-neutral-900 dark:text-neutral-100">
+                          {log.entity} #{log.entity_id}
+                        </span>
+                      </div>
+                      <p className="text-neutral-500 font-mono">
+                        {JSON.stringify(log.details ?? {})}
+                      </p>
+                    </div>
+                    <div className="text-right text-neutral-500">
+                      <p className="font-semibold text-neutral-700 dark:text-neutral-300">{log.user_name ?? 'Sistema'}</p>
+                      <p>{dayTime(log.created_at)}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      ) : (
+      <>
       <Card className="print-hidden">
         <CardContent>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -173,6 +218,8 @@ export function BitacoraPage() {
           </table>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }

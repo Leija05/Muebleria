@@ -549,34 +549,96 @@ class _InventoryPageState extends State<InventoryPage>
                                             .onSurfaceVariant)),
                               ],
                             ),
-                            if (c.status == 'pedida') ...[
+                            if (c.status == 'pedida' || c.status == 'parcial' || (Session.role == 'admin' && c.paid < c.total)) ...[
                               const SizedBox(height: 10),
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: FilledButton.tonalIcon(
-                                  onPressed: () async {
-                                    final ok = await confirmDialog(
-                                      context,
-                                      title: 'Recibir compra #${c.id}',
-                                      message: 'El stock de los productos aumentará.',
-                                      confirmLabel: 'Recibir',
-                                    );
-                                     if (!ok || !mounted || !context.mounted) return;
-                                     try {
-                                       await Api.post('/purchases/${c.id}/receive');
-                                       if (mounted && context.mounted) {
-                                         toast(context, 'Compra recibida');
-                                         _reload();
-                                       }
-                                     } catch (e) {
-                                       if (mounted && context.mounted) {
-                                         toast(context, e, error: true);
-                                       }
-                                     }
-                                  },
-                                  icon: const Icon(Icons.inventory_outlined, size: 18),
-                                  label: const Text('Recibir'),
-                                ),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                alignment: WrapAlignment.end,
+                                children: [
+                                  if (Session.role == 'admin' && c.paid < c.total)
+                                    OutlinedButton.icon(
+                                      onPressed: () async {
+                                        final owed = (c.total - c.paid).clamp(0.0, c.total);
+                                        final amtCtrl = TextEditingController(text: owed.toStringAsFixed(2));
+                                        String method = 'transferencia';
+                                        try {
+                                          final ok = await showDialog<bool>(
+                                            context: context,
+                                            builder: (ctx) => StatefulBuilder(
+                                              builder: (ctx, setS) => AlertDialog(
+                                                title: Text('Abonar CPP · Compra #${c.id}'),
+                                                content: Column(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    TextField(
+                                                      controller: amtCtrl,
+                                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                                      decoration: fieldDecoration('Monto a pagar'),
+                                                    ),
+                                                    const SizedBox(height: 10),
+                                                    DropdownButtonFormField<String>(
+                                                      initialValue: method,
+                                                      decoration: fieldDecoration('Método'),
+                                                      items: const [
+                                                        DropdownMenuItem(value: 'efectivo', child: Text('Efectivo')),
+                                                        DropdownMenuItem(value: 'transferencia', child: Text('Transferencia')),
+                                                        DropdownMenuItem(value: 'tarjeta', child: Text('Tarjeta')),
+                                                      ],
+                                                      onChanged: (v) => setS(() => method = v ?? 'transferencia'),
+                                                    ),
+                                                  ],
+                                                ),
+                                                actions: [
+                                                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+                                                  FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Pagar')),
+                                                ],
+                                              ),
+                                            ),
+                                          );
+                                          if (ok != true) return;
+                                          final val = double.tryParse(amtCtrl.text.trim());
+                                          if (val == null || val <= 0) return;
+                                          await Api.post('/purchases/${c.id}/pay', {'amount': val, 'method': method});
+                                          if (mounted && context.mounted) {
+                                            toast(context, 'Pago a proveedor registrado');
+                                            _reload();
+                                          }
+                                        } catch (e) {
+                                          if (mounted && context.mounted) toast(context, e, error: true);
+                                        } finally {
+                                          amtCtrl.dispose();
+                                        }
+                                      },
+                                      icon: const Icon(Icons.payments_outlined, size: 18),
+                                      label: const Text('Abonar CPP'),
+                                    ),
+                                  if (c.status == 'pedida' || c.status == 'parcial')
+                                    FilledButton.tonalIcon(
+                                      onPressed: () async {
+                                        final ok = await confirmDialog(
+                                          context,
+                                          title: 'Recibir compra #${c.id}',
+                                          message: 'El stock de los productos pendientes aumentará.',
+                                          confirmLabel: 'Recibir',
+                                        );
+                                        if (!ok || !mounted || !context.mounted) return;
+                                        try {
+                                          await Api.post('/purchases/${c.id}/receive');
+                                          if (mounted && context.mounted) {
+                                            toast(context, 'Compra recibida');
+                                            _reload();
+                                          }
+                                        } catch (e) {
+                                          if (mounted && context.mounted) {
+                                            toast(context, e, error: true);
+                                          }
+                                        }
+                                      },
+                                      icon: const Icon(Icons.inventory_outlined, size: 18),
+                                      label: const Text('Recibir'),
+                                    ),
+                                ],
                               ),
                             ],
                           ],

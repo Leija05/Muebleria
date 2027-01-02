@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Request
 from pymongo import ReturnDocument
 from pymongo.client_session import ClientSession
 
+from ..audit import log_audit
 from ..db import assert_day_open, by_id, col, find, insert, lookup, out, tx
 from ..tutorial_sessions import assert_active_tutorial_session
 from ..util import (
@@ -329,6 +330,7 @@ async def update_customer_credit(
             else None
         )
     _update("customers", customer_id, update_fields)
+    log_audit("credit_updated", "customers", customer_id, user, {"credit_approved": update_fields.get("credit_approved"), "credit_limit": update_fields.get("credit_limit")})
     return {"ok": True}
 
 
@@ -651,7 +653,9 @@ async def update_product(
         update_fields["parts"] = _parts(b.get("parts"))
     if not update_fields:
         return existing
-    return _update("products", product_id, update_fields)
+    updated = _update("products", product_id, update_fields)
+    log_audit("product_updated", "products", product_id, user, {"fields": list(update_fields.keys())})
+    return updated
 
 
 def _price_patch(b: dict[str, Any]) -> dict[str, int]:
@@ -843,6 +847,38 @@ async def create_supplier(request: Request, user: dict[str, Any] = Depends(requi
     return insert("suppliers", doc)
 
 
+@router.put("/suppliers/{supplier_id}")
+async def update_supplier(
+    supplier_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles()),
+):
+    b = await read_json_dict(request)
+    existing = by_id("suppliers", supplier_id)
+    if not existing:
+        fail("Proveedor no encontrado", 404)
+    fields: dict[str, Any] = {}
+    if "name" in b:
+        fields["name"] = text(b.get("name"), "nombre")
+    for key in ("phone", "contact", "category", "bank_info"):
+        if key in b:
+            fields[key] = opt(b.get(key))
+    if "rfc" in b:
+        rfc_val = opt(b.get("rfc"))
+        fields["rfc"] = rfc_val.upper() if rfc_val else None
+    if "credit_days" in b:
+        fields["credit_days"] = (
+            int(num(b.get("credit_days"), "días de crédito", min_val=0, integer=True))
+            if b.get("credit_days") not in (None, "")
+            else 0
+        )
+    if not fields:
+        return existing
+    updated = _update("suppliers", supplier_id, fields)
+    log_audit("supplier_updated", "suppliers", supplier_id, user, {"fields": list(fields.keys())})
+    return updated
+
+
 @router.get("/purchases")
 def list_purchases(user: dict[str, Any] = Depends(require_roles("bodega"))):
     rows = find("purchases", {}, sort=[("_id", -1)], limit=200)
@@ -918,28 +954,61 @@ async def create_purchase(request: Request, user: dict[str, Any] = Depends(requi
 
 
 @router.post("/purchases/{purchase_id}/receive")
-def receive_purchase(purchase_id: int, user: dict[str, Any] = Depends(require_roles("bodega"))):
+async def receive_purchase(
+    purchase_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("bodega")),
+):
+    raw_body = await request.body()
+    b = await request.json() if raw_body else {}
+    partial_map: dict[int, int] = {}
+    if isinstance(b, dict) and isinstance(b.get("items"), list):
+        for entry in b["items"]:
+            if not isinstance(entry, dict):
+                continue
+            pid = int(num(entry.get("product_id"), "producto", min_val=1, integer=True))
+            q_val = int(num(entry.get("qty"), "cantidad recibida", min_val=0, integer=True))
+            if q_val > 0:
+                partial_map[pid] = partial_map.get(pid, 0) + q_val
+
     def _run(session: ClientSession | None):
-        c = col("purchases").find_one_and_update(
-            {"_id": int(purchase_id), "status": "pedida"},
-            {"$set": {"status": "recibida"}},
-            session=session,
-        )
-        if not c:
+        c = by_id("purchases", purchase_id, session=session)
+        if not c or c.get("status") not in ("pedida", "parcial"):
             fail("La compra no está pendiente de recibir")
         meta = {"tutorial_session_id": c["tutorial_session_id"]} if c.get("tutorial_session_id") else {}
+        updated_items = []
+        any_received = False
+        all_received = True
         for i in c.get("items", []):
-            move_stock(
-                i["product_id"],
-                int(i["qty"]),
-                "compra",
-                f"Compra {c['_id']}",
-                user["id"],
-                session,
-                {"cost": i["cost"]},
-                meta,
-            )
-        return {"ok": True}
+            ordered = int(i["qty"])
+            already = int(i.get("received_qty") or 0)
+            pending = max(0, ordered - already)
+            to_rec = min(pending, partial_map[int(i["product_id"])]) if partial_map else pending
+            if to_rec > 0:
+                any_received = True
+                move_stock(
+                    i["product_id"],
+                    to_rec,
+                    "compra",
+                    f"Compra {c['id']}",
+                    user["id"],
+                    session,
+                    {"cost": i["cost"]},
+                    meta,
+                )
+            next_rec = already + to_rec
+            if next_rec < ordered:
+                all_received = False
+            updated_items.append({**i, "received_qty": next_rec})
+        if not any_received:
+            fail("Indica al menos una unidad válida por recibir")
+        next_status = "recibida" if all_received else "parcial"
+        col("purchases").update_one(
+            {"_id": c["id"]},
+            {"$set": {"items": updated_items, "status": next_status}},
+            session=session,
+        )
+        return {"ok": True, "status": next_status}
 
     return tx(_run)
 

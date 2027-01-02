@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 
+from ..audit import log_audit
 from ..db import col, find, insert, next_id, out, reload_env
 from ..demo_data import DEMO_CUSTOMERS, DEMO_PRODUCTS
 from ..notifications import notify_admins
@@ -360,6 +361,7 @@ async def update_settings(request: Request, user: dict[str, Any] = Depends(requi
     )
     status_map = build_ai_providers_status(nxt)
     resolved_branch = branch_location()
+    log_audit("settings_updated", "settings", 1, user, {"keys_updated": list(keys_update.keys()) if isinstance(keys_update, dict) else []})
     return {
         "id": 1,
         **nxt,
@@ -370,6 +372,26 @@ async def update_settings(request: Request, user: dict[str, Any] = Depends(requi
         "has_ai_api_key": any(v["has_db_key"] for v in status_map.values()),
         "ai_providers_available": [k for k, v in status_map.items() if v["configured"]],
         "ai_providers_status": status_map,
+    }
+
+
+@router.get("/settings/backup")
+def export_settings_backup(user: dict[str, Any] = Depends(require_roles())):
+    backup_cols = (
+        "products", "customers", "sales", "payments", "expenses",
+        "closings", "deliveries", "warranties", "suppliers", "purchases", "quotes",
+    )
+    collections_data: dict[str, list[dict[str, Any]]] = {
+        name: find(name, {}, limit=5000) for name in backup_cols
+    }
+    stored = out(col("settings").find_one({"_id": 1})) or {}
+    safe_settings = {k: v for k, v in stored.items() if k not in ("ai_keys", "ai_api_key")}
+    log_audit("backup_exported", "settings", 1, user, {"collections": list(backup_cols)})
+    return {
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "business": safe_settings.get("name") or "Nova Furniture",
+        "settings": safe_settings,
+        "collections": collections_data,
     }
 
 

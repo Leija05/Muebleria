@@ -7,6 +7,7 @@ import type {
   AlertsSummary,
   NotificationsFeed,
   AIPart3D,
+  AuditLogRecord,
   BusinessSettings,
   FurnitureSpec3D,
   CashDayResponse,
@@ -499,6 +500,14 @@ export function useCreateExpense() {
   });
 }
 
+export function useSetCashOpening() {
+  const invalidate = useInvalidateAll();
+  return useMutation<{ ok: boolean; day: string; opening_float: number }, ApiError, { amount: number }>({
+    mutationFn: (payload) => api.post('/cash/opening', payload),
+    onSuccess: invalidate,
+  });
+}
+
 export function useCloseCash() {
   const invalidate = useInvalidateAll();
   return useMutation<
@@ -508,6 +517,8 @@ export function useCloseCash() {
       counted: number;
       confirm_counted: number;
       expected_confirm: number;
+      card_counted?: number;
+      transfer_counted?: number;
       difference_ack?: boolean;
       notes?: string;
     }
@@ -515,6 +526,10 @@ export function useCloseCash() {
     mutationFn: (payload) => api.post('/cash/close', payload),
     onSuccess: invalidate,
   });
+}
+
+export function useAuditLogs(enabled = true) {
+  return useApiQuery<AuditLogRecord[]>(['audit-logs'], '/audit-logs', undefined, { enabled });
 }
 
 // ---------- Warranties ----------
@@ -578,10 +593,29 @@ export function useCreatePurchase() {
   });
 }
 
+export function useUpdateSupplier() {
+  const invalidate = useInvalidateAll();
+  return useMutation<
+    SupplierRecord,
+    ApiError,
+    { id: number; name?: string; phone?: string; contact?: string; rfc?: string; credit_days?: number; category?: string; bank_info?: string }
+  >({
+    mutationFn: ({ id, ...payload }) => api.put(`/suppliers/${id}`, payload),
+    onSuccess: invalidate,
+  });
+}
+
 export function useReceivePurchase() {
   const invalidate = useInvalidateAll();
-  return useMutation<unknown, ApiError, number>({
-    mutationFn: (id) => api.post(`/purchases/${id}/receive`, {}),
+  return useMutation<
+    { ok: boolean; status?: string },
+    ApiError,
+    number | { id: number; items?: { product_id: number; qty: number }[] }
+  >({
+    mutationFn: (arg) => {
+      if (typeof arg === 'number') return api.post(`/purchases/${arg}/receive`, {});
+      return api.post(`/purchases/${arg.id}/receive`, arg.items ? { items: arg.items } : {});
+    },
     onSuccess: invalidate,
   });
 }

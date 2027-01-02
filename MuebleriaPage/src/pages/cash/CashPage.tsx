@@ -15,7 +15,7 @@ import {
   type Column,
 } from '@components/ui';
 import { PageHeader } from '@components/layout';
-import { useCashToday, useCloseCash, useCreateExpense } from '@hooks/useApi';
+import { useCashToday, useCloseCash, useCreateExpense, useSetCashOpening } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
 import { day, downloadCsv, formatFolio, mxn, todayMatamorosIso } from '@lib/utils/format';
 import { PAYMENT_METHODS } from '@lib/utils/constants';
@@ -50,6 +50,8 @@ const DENOMINATIONS = [1000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
 interface CloseFormValues {
   counted: number;
   confirm_counted: number;
+  card_counted?: number;
+  transfer_counted?: number;
   notes: string;
 }
 
@@ -62,8 +64,11 @@ export function CashPage() {
   const { data: cash, isLoading, isError, error, refetch } = useCashToday(selectedDate || undefined);
   const createExpense = useCreateExpense();
   const closeCash = useCloseCash();
+  const setCashOpening = useSetCashOpening();
 
   const [showExpenseModal, setShowExpenseModal] = useState(false);
+  const [showOpeningModal, setShowOpeningModal] = useState(false);
+  const [openingInput, setOpeningInput] = useState('');
   const [showCloseModal, setShowCloseModal] = useState(false);
   const [closeStep, setCloseStep] = useState<1 | 2>(1);
   const [denomCounts, setDenomCounts] = useState<Record<number, number>>({});
@@ -103,7 +108,13 @@ export function CashPage() {
     setDenomCounts({});
     setExpectedAck(false);
     setDiffAck(false);
-    closeForm.reset({ counted: expected, confirm_counted: 0, notes: '' });
+    closeForm.reset({
+      counted: expected,
+      confirm_counted: 0,
+      card_counted: (cash?.totals_by_method?.tarjeta.net ?? 0) > 0 ? cash?.totals_by_method?.tarjeta.net : undefined,
+      transfer_counted: (cash?.totals_by_method?.transferencia.net ?? 0) > 0 ? cash?.totals_by_method?.transferencia.net : undefined,
+      notes: '',
+    });
     setShowCloseModal(true);
   };
 
@@ -129,13 +140,28 @@ export function CashPage() {
       return;
     }
     try {
-      const res = await closeCash.mutateAsync({
+      const payload: {
+        counted: number;
+        confirm_counted: number;
+        expected_confirm: number;
+        card_counted?: number;
+        transfer_counted?: number;
+        difference_ack?: boolean;
+        notes?: string;
+      } = {
         counted: Number(values.counted),
         confirm_counted: Number(values.confirm_counted),
         expected_confirm: expected,
         difference_ack: difference !== 0 ? diffAck : undefined,
         notes: values.notes.trim() || undefined,
-      });
+      };
+      if (values.card_counted !== undefined && String(values.card_counted) !== '') {
+        payload.card_counted = Number(values.card_counted);
+      }
+      if (values.transfer_counted !== undefined && String(values.transfer_counted) !== '') {
+        payload.transfer_counted = Number(values.transfer_counted);
+      }
+      const res = await closeCash.mutateAsync(payload);
       setShowCloseModal(false);
       setAnimation({ amount: res.counted, difference: res.difference, closedBy: res.closed_by_name });
     } catch (err) {
@@ -203,9 +229,21 @@ export function CashPage() {
               className="px-3 py-1.5 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
             />
             {!isClosed && canClose && (!selectedDate || selectedDate === cash?.day) && (
-              <Button type="button" leftIcon={<Lock className="h-4 w-4" />} onClick={openCloseModal}>
-                Cerrar el día
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setOpeningInput(String(cash?.opening_float ?? 0));
+                    setShowOpeningModal(true);
+                  }}
+                >
+                  Fondo inicial: {mxn(cash?.opening_float ?? 0)}
+                </Button>
+                <Button type="button" leftIcon={<Lock className="h-4 w-4" />} onClick={openCloseModal}>
+                  Cerrar el día
+                </Button>
+              </>
             )}
           </div>
         }
@@ -512,6 +550,24 @@ export function CashPage() {
                 required
                 helperText="Doble captura para evitar errores de digitación en el cierre."
               />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FormField
+                  control={closeForm.control}
+                  name="card_counted"
+                  label="Arqueo vouchers tarjeta ($)"
+                  type="number"
+                  step={0.01}
+                  min={0}
+                />
+                <FormField
+                  control={closeForm.control}
+                  name="transfer_counted"
+                  label="Arqueo banco / transferencias ($)"
+                  type="number"
+                  step={0.01}
+                  min={0}
+                />
+              </div>
               {Number(confirmCountedValue ?? 0) > 0 && !countedMatches && (
                 <p className="text-xs font-semibold text-error-DEFAULT">La confirmación debe coincidir exactamente con {mxn(counted)}</p>
               )}
@@ -541,6 +597,45 @@ export function CashPage() {
               </div>
             </>
           )}
+        </form>
+      </Modal>
+
+      <Modal isOpen={showOpeningModal} onClose={() => setShowOpeningModal(false)} title="Fondo inicial de caja" size="sm">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const val = Number(openingInput || 0);
+            if (!Number.isFinite(val) || val < 0) return;
+            void setCashOpening
+              .mutateAsync({ amount: val })
+              .then(() => {
+                toastHelpers.success('Fondo inicial de caja actualizado');
+                setShowOpeningModal(false);
+              })
+              .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'Error'));
+          }}
+          className="space-y-4"
+        >
+          <p className="text-xs text-neutral-500">
+            Monto en billetes y monedas con el que abre la caja hoy (se suma automáticamente al efectivo esperado).
+          </p>
+          <div>
+            <label htmlFor="opening-amount" className="block text-sm font-medium mb-1">Fondo inicial ($ MXN)</label>
+            <input
+              id="opening-amount"
+              type="number"
+              min={0}
+              step={0.01}
+              required
+              value={openingInput}
+              onChange={(e) => setOpeningInput(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+            <Button type="button" variant="secondary" onClick={() => setShowOpeningModal(false)}>Cancelar</Button>
+            <Button type="submit" loading={setCashOpening.isPending}>Guardar fondo</Button>
+          </div>
         </form>
       </Modal>
 

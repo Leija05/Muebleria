@@ -7,7 +7,6 @@ import {
   Button,
   Badge,
   Modal,
-  ConfirmDialog,
   FormField,
   KpiCard,
   QueryErrorState,
@@ -24,13 +23,14 @@ import {
   usePurchases,
   useReceivePurchase,
   useSuppliers,
+  useUpdateSupplier,
 } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
 import { useTutorialSession } from '@lib/tutorialSession';
 import { day, mxn } from '@lib/utils/format';
 import { PAYMENT_METHODS, type Role } from '@lib/utils/constants';
-import type { PurchaseRecord } from '@lib/types';
-import { Truck, DollarSign, Plus, Building2, Trash2, ClipboardList, CheckCircle2, Wallet } from 'lucide-react';
+import type { PurchaseRecord, SupplierRecord } from '@lib/types';
+import { Truck, DollarSign, Plus, Building2, Trash2, ClipboardList, CheckCircle2, Wallet, Pencil } from 'lucide-react';
 
 const STATUS_BADGE: Record<string, { label: string; variant: 'success' | 'warning' | 'info' | 'error' }> = {
   recibida: { label: 'Recibida', variant: 'success' },
@@ -59,13 +59,16 @@ export function PurchasesPage() {
   const { data: dashStats } = useDashboardStats(isAdmin);
 
   const createSupplier = useCreateSupplier();
+  const updateSupplier = useUpdateSupplier();
   const createPurchase = useCreatePurchase();
   const receivePurchase = useReceivePurchase();
   const paySupplier = usePaySupplier();
 
   const [showSupplierModal, setShowSupplierModal] = useState(false);
+  const [editingSupplier, setEditingSupplier] = useState<SupplierRecord | null>(null);
   const [showOrderModal, setShowOrderModal] = useState(false);
   const [receiveTarget, setReceiveTarget] = useState<PurchaseRecord | null>(null);
+  const [receiveQuantities, setReceiveQuantities] = useState<Record<number, number>>({});
   const [payTarget, setPayTarget] = useState<PurchaseRecord | null>(null);
 
   const [orderItems, setOrderItems] = useState<DraftOrderItem[]>([]);
@@ -141,18 +144,27 @@ export function PurchasesPage() {
 
   const handleCreateSupplier = supplierForm.handleSubmit(async (values) => {
     try {
-      const created = await createSupplier.mutateAsync({
+      const payload = {
         ...values,
         credit_days: values.credit_days ? Number(values.credit_days) : 0,
-        ...(tutorialSession ? { tutorial_session_id: tutorialSession.id } : {}),
-      });
-      toastHelpers.success(tutorialSession ? 'Proveedor temporal guardado (se limpiará al salir)' : 'Proveedor registrado');
+      };
+      if (editingSupplier) {
+        await updateSupplier.mutateAsync({ id: editingSupplier.id, ...payload });
+        toastHelpers.success('Proveedor actualizado');
+        setEditingSupplier(null);
+      } else {
+        const created = await createSupplier.mutateAsync({
+          ...payload,
+          ...(tutorialSession ? { tutorial_session_id: tutorialSession.id } : {}),
+        });
+        toastHelpers.success(tutorialSession ? 'Proveedor temporal guardado (se limpiará al salir)' : 'Proveedor registrado');
+        setSupplierId(String(created.id));
+        window.dispatchEvent(new CustomEvent('nova:tour-advance'));
+      }
       supplierForm.reset();
-      setSupplierId(String(created.id));
       setShowSupplierModal(false);
-      window.dispatchEvent(new CustomEvent('nova:tour-advance'));
     } catch (err) {
-      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo registrar el proveedor');
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo guardar el proveedor');
     }
   });
 
@@ -182,11 +194,31 @@ export function PurchasesPage() {
     }
   };
 
-  const handleReceive = async () => {
+  const openReceiveModal = (row: PurchaseRecord) => {
+    const initial: Record<number, number> = {};
+    for (const item of row.items) {
+      initial[item.product_id] = Math.max(0, item.qty - (item.received_qty ?? 0));
+    }
+    setReceiveQuantities(initial);
+    setReceiveTarget(row);
+  };
+
+  const handleReceive = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!receiveTarget) return;
+    const itemsPayload = receiveTarget.items
+      .map((it) => ({
+        product_id: it.product_id,
+        qty: Math.max(0, receiveQuantities[it.product_id] ?? 0),
+      }))
+      .filter((x) => x.qty > 0);
+    if (itemsPayload.length === 0) {
+      toastHelpers.warning('Indica al menos 1 unidad recibida');
+      return;
+    }
     try {
-      await receivePurchase.mutateAsync(receiveTarget.id);
-      toastHelpers.success('Mercancía recibida e ingresada al inventario');
+      const res = await receivePurchase.mutateAsync({ id: receiveTarget.id, items: itemsPayload });
+      toastHelpers.success(res.status === 'parcial' ? 'Recepción parcial ingresada al inventario' : 'Mercancía recibida e ingresada al inventario');
       setReceiveTarget(null);
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo recibir la compra');
@@ -262,8 +294,8 @@ export function PurchasesPage() {
       align: 'right',
       cell: (r) => (
         <div className="flex justify-end gap-1.5">
-          {r.status === 'pedida' && (
-            <Button type="button" size="xs" leftIcon={<Truck className="h-3.5 w-3.5" />} onClick={() => setReceiveTarget(r)}>
+          {(r.status === 'pedida' || r.status === 'parcial') && (
+            <Button type="button" size="xs" leftIcon={<Truck className="h-3.5 w-3.5" />} onClick={() => openReceiveModal(r)}>
               Recibir
             </Button>
           )}
@@ -344,11 +376,53 @@ export function PurchasesPage() {
             sortable
             emptyMessage="Sin compras registradas"
           />
+
+          {isAdmin && suppliers.length > 0 && (
+            <div className="mt-5 pt-4 border-t border-neutral-200 dark:border-neutral-800">
+              <p className="text-xs font-bold uppercase tracking-wider text-neutral-500 mb-2">
+                Directorio de proveedores ({suppliers.length})
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {suppliers.map((sup) => (
+                  <button
+                    key={sup.id}
+                    type="button"
+                    onClick={() => {
+                      setEditingSupplier(sup);
+                      supplierForm.reset({
+                        name: sup.name,
+                        phone: sup.phone ?? '',
+                        contact: sup.contact ?? '',
+                        rfc: sup.rfc ?? '',
+                        credit_days: sup.credit_days ?? 0,
+                        category: sup.category ?? '',
+                        bank_info: sup.bank_info ?? '',
+                      });
+                      setShowSupplierModal(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/50 text-xs hover:border-primary-500 transition-colors"
+                  >
+                    <Pencil className="h-3 w-3 text-primary-700" />
+                    <span className="font-semibold">{sup.name}</span>
+                    {sup.credit_days ? <span className="text-neutral-500">({sup.credit_days}d)</span> : null}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
-      {/* Modal nuevo proveedor */}
-      <Modal isOpen={showSupplierModal} onClose={() => setShowSupplierModal(false)} title="Nuevo proveedor" size="md">
+      {/* Modal nuevo / editar proveedor */}
+      <Modal
+        isOpen={showSupplierModal}
+        onClose={() => {
+          setShowSupplierModal(false);
+          setEditingSupplier(null);
+        }}
+        title={editingSupplier ? `Editar proveedor · ${editingSupplier.name}` : 'Nuevo proveedor'}
+        size="md"
+      >
         <form onSubmit={(e) => void handleCreateSupplier(e)} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField control={supplierForm.control} name="name" label="Nombre / Razón social" required />
@@ -490,15 +564,43 @@ export function PurchasesPage() {
         </form>
       </Modal>
 
-      <ConfirmDialog
-        isOpen={Boolean(receiveTarget)}
-        onClose={() => setReceiveTarget(null)}
-        onConfirm={() => void handleReceive()}
-        title={`Recibir compra #${receiveTarget?.id ?? ''}`}
-        message={`¿Confirmas la recepción de "${receiveTarget?.detail ?? ''}"? Las piezas se sumarán automáticamente al inventario.`}
-        confirmText="Sí, ingresar a bodega"
-        loading={receivePurchase.isPending}
-      />
+      <Modal isOpen={Boolean(receiveTarget)} onClose={() => setReceiveTarget(null)} title={`Recibir mercancía · Compra #${receiveTarget?.id ?? ''}`} size="sm">
+        <form onSubmit={(e) => void handleReceive(e)} className="space-y-4">
+          <p className="text-xs text-neutral-500">
+            Ajusta las piezas que realmente llegaron en esta entrega (recepción total o parcial).
+          </p>
+          <div className="space-y-2">
+            {(receiveTarget?.items ?? []).map((item) => {
+              const pending = Math.max(0, item.qty - (item.received_qty ?? 0));
+              return (
+                <div key={item.product_id} className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200 dark:border-neutral-700 text-xs">
+                  <div>
+                    <p className="font-semibold">{item.name}</p>
+                    <p className="text-neutral-500">Pendiente: {pending} de {item.qty}</p>
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={pending}
+                    value={receiveQuantities[item.product_id] ?? 0}
+                    onChange={(e) =>
+                      setReceiveQuantities((prev) => ({
+                        ...prev,
+                        [item.product_id]: Math.max(0, Math.min(pending, Number(e.target.value) || 0)),
+                      }))
+                    }
+                    className="w-20 px-2.5 py-1.5 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums"
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+            <Button type="button" variant="secondary" onClick={() => setReceiveTarget(null)}>Cancelar</Button>
+            <Button type="submit" loading={receivePurchase.isPending}>Ingresar a bodega</Button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal isOpen={Boolean(payTarget)} onClose={() => setPayTarget(null)} title={`Pagar compra #${payTarget?.id ?? ''}`} size="sm">
         <form onSubmit={(e) => void handlePaySubmit(e)} className="space-y-4">

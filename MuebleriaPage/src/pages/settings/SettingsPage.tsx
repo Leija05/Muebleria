@@ -18,11 +18,13 @@ import {
 import { UpdateModal } from '@components/updates/UpdateModal';
 import { CURRENT_APP_VERSION } from '@lib/utils/version';
 import { useSettings, useTestAI, useUpdateSettings } from '@hooks/useApi';
+import { api } from '@lib/api';
 import type { AIProviderStatus, BusinessSettings } from '@lib/types';
 import {
   BrainCircuit,
   Building2,
   CheckCircle2,
+  Download,
   Eye,
   EyeOff,
   FileText,
@@ -640,6 +642,30 @@ export function SettingsPage() {
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        leftIcon={<Download className="h-4 w-4 text-primary-700" />}
+                        onClick={() =>
+                          void api
+                            .get<Record<string, unknown>>('/settings/backup')
+                            .then((data) => {
+                              const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement('a');
+                              a.href = url;
+                              a.download = `respaldo-novafurniture-${new Date().toISOString().slice(0, 10)}.json`;
+                              document.body.appendChild(a);
+                              a.click();
+                              document.body.removeChild(a);
+                              window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+                              toastHelpers.success('Respaldo JSON descargado');
+                            })
+                            .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'No se pudo exportar'))
+                        }
+                      >
+                        Respaldo JSON
+                      </Button>
                       <Button
                         type="button"
                         variant="secondary"

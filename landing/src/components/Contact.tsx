@@ -44,6 +44,25 @@ export function Contact({ computers, onChangeComputers, selectedPlanId, onChange
     return `NF-${groups.join('-')}`;
   }
 
+  function sendLeadToBackend() {
+    const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+    const base = metaEnv?.VITE_API_URL ?? '';
+    if (!base) return;
+    void fetch(`${base.replace(/\/$/, '')}/api/public/leads`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: name.trim(),
+        business: business.trim() || undefined,
+        contact: contact.trim(),
+        plan_id: selectedPlan.id,
+        computers_count: computers,
+        device_code: deviceCode.trim() || undefined,
+        estimated_total: totalWithComputers,
+      }),
+    }).catch(() => undefined);
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!name.trim() || !contact.trim()) {
@@ -57,6 +76,7 @@ export function Contact({ computers, onChangeComputers, selectedPlanId, onChange
     }
     setError('');
     setReady(true);
+    sendLeadToBackend();
     const subject = encodeURIComponent(`Licencia ${selectedPlan.name} (${computers} PC) · ${brand.name}`);
     const body = encodeURIComponent(buildMessage());
     window.location.href = `mailto:${contactEmail}?subject=${subject}&body=${body}`;
@@ -75,6 +95,7 @@ export function Contact({ computers, onChangeComputers, selectedPlanId, onChange
     }
     setError('');
     setReady(true);
+    sendLeadToBackend();
     window.open(`https://wa.me/${contactWhatsApp}?text=${encodeURIComponent(buildMessage())}`, '_blank', 'noopener,noreferrer');
   }
 

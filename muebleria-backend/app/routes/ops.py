@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from pymongo.client_session import ClientSession
 
+from ..audit import log_audit
 from ..db import assert_day_open, by_id, col, find, insert, lookup, out, tx
 from ..notifications import notify_admins
 from ..util import (
@@ -674,6 +675,9 @@ def _cash_day(day_str: str | None = None, session: ClientSession | None = None) 
             "net": money(inc_c - exp_c),
         }
 
+    opening = out(col("cash_openings").find_one({"day": target_day}, session=session))
+    opening_float = float(opening.get("amount") or 0) if opening else 0.0
+    opening_c = cents(opening_float)
     closings = find("closings", {"day": target_day}, session=session)
     closing = closings[0] if closings else None
     return {
@@ -681,7 +685,8 @@ def _cash_day(day_str: str | None = None, session: ClientSession | None = None) 
         "income": income,
         "expenses": expenses,
         "totals_by_method": totals_by_method,
-        "expected": money(sum_m(income, "efectivo") - sum_m(expenses, "efectivo")),
+        "opening_float": opening_float,
+        "expected": money(opening_c + sum_m(income, "efectivo") - sum_m(expenses, "efectivo")),
         "closing": closing,
     }
 
@@ -689,6 +694,34 @@ def _cash_day(day_str: str | None = None, session: ClientSession | None = None) 
 @router.get("/cash")
 def get_cash(date: str | None = None, user: dict[str, Any] = Depends(require_roles())):
     return _cash_day(date if date else None)
+
+
+@router.post("/cash/opening")
+async def set_cash_opening(request: Request, user: dict[str, Any] = Depends(require_roles("admin", "cobrador"))):
+    b = await request.json()
+    amount = money(cents(num(b.get("amount"), "fondo inicial de caja", min_val=0)))
+    day_str = today()
+
+    def _run(session: ClientSession | None):
+        assert_day_open(day_str, session)
+        col("cash_openings").update_one(
+            {"day": day_str},
+            {
+                "$set": {
+                    "day": day_str,
+                    "amount": amount,
+                    "user_id": user["id"],
+                    "user_name": user["name"],
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            },
+            upsert=True,
+            session=session,
+        )
+        log_audit("cash_opening_set", "cash", day_str, user, {"amount": amount}, session=session)
+        return {"ok": True, "day": day_str, "opening_float": amount}
+
+    return tx(_run)
 
 
 @router.get("/bitacora")
@@ -817,6 +850,17 @@ async def close_cash(request: Request, user: dict[str, Any] = Depends(require_ro
     if cents(confirm_counted) != cents(counted):
         fail("La confirmación del efectivo contado no coincide")
 
+    card_counted = (
+        money(cents(num(b.get("card_counted"), "arqueo tarjeta", min_val=0)))
+        if b.get("card_counted") not in (None, "")
+        else None
+    )
+    transfer_counted = (
+        money(cents(num(b.get("transfer_counted"), "arqueo transferencia", min_val=0)))
+        if b.get("transfer_counted") not in (None, "")
+        else None
+    )
+
     def _run(session: ClientSession | None):
         current = _cash_day(session=session)
         if current.get("closing"):
@@ -831,9 +875,12 @@ async def close_cash(request: Request, user: dict[str, Any] = Depends(require_ro
             "closings",
             {
                 "day": current["day"],
+                "opening_float": current.get("opening_float", 0),
                 "expected": expected,
                 "counted": counted,
                 "difference": difference,
+                "card_counted": card_counted,
+                "transfer_counted": transfer_counted,
                 "notes": opt(b.get("notes")),
                 "user_id": user["id"],
                 "user_name": user["name"],
@@ -841,6 +888,7 @@ async def close_cash(request: Request, user: dict[str, Any] = Depends(require_ro
             },
             session=session,
         )
+        log_audit("cash_closed", "closings", current["day"], user, {"expected": expected, "counted": counted, "difference": difference}, session=session)
         return {
             "expected": expected,
             "counted": counted,
@@ -1133,3 +1181,36 @@ def get_reports(user: dict[str, Any] = Depends(require_roles())):
             "out_of_stock_count": len([p for p in products if int(p.get("stock") or 0) <= 0]),
         },
     }
+
+
+@router.get("/audit-logs")
+def list_audit_logs(limit: int = 200, user: dict[str, Any] = Depends(require_roles())):
+    safe_limit = max(1, min(500, int(limit or 200)))
+    return find("audit_logs", {}, sort=[("_id", -1)], limit=safe_limit)
+
+
+@router.post("/public/leads")
+async def create_public_lead(request: Request):
+    b = await read_json_dict(request)
+    name = text(b.get("name"), "nombre")
+    contact = text(b.get("contact"), "contacto")
+    doc = insert(
+        "leads",
+        {
+            "name": name,
+            "business": opt(b.get("business")),
+            "contact": contact,
+            "plan_id": opt(b.get("plan_id")) or "anual",
+            "computers_count": int(num(b.get("computers_count") or 1, "computadoras", min_val=1, integer=True)),
+            "device_code": opt(b.get("device_code")),
+            "estimated_total": float(b.get("estimated_total") or 0),
+            "day": today(),
+            "created_at": datetime.now(timezone.utc),
+        },
+    )
+    return {"ok": True, "id": doc["id"]}
+
+
+@router.get("/leads")
+def list_leads(user: dict[str, Any] = Depends(require_roles())):
+    return find("leads", {}, sort=[("_id", -1)], limit=200)

@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from pymongo.client_session import ClientSession
 
+from ..audit import log_audit
 from ..db import assert_day_open, by_id, col, find, insert, lookup, next_id, out, tx
 from ..notifications import notify_admins
 from ..tutorial_sessions import assert_active_tutorial_session
@@ -676,6 +677,7 @@ async def void_payment(
             {"$set": {"status": "activa"}},
             session=session,
         )
+        log_audit("payment_voided", "payments", payment_id, user, {"sale_id": p["sale_id"], "amount": p.get("amount"), "reason": reason}, session=session)
         return {"ok": True}
 
     return tx(_run)
@@ -739,6 +741,7 @@ async def cancel_sale(
             if sale.get("tutorial_session_id"):
                 exp_doc["tutorial_session_id"] = sale["tutorial_session_id"]
             insert("expenses", exp_doc, session=session)
+        log_audit("sale_cancelled", "sales", sale["id"], user, {"reason": reason, "refund": money(refund_c)}, session=session)
         return {"ok": True}
 
     return tx(_run)
@@ -792,6 +795,7 @@ async def condone_late_fee(
             }
         },
     )
+    log_audit("late_fee_condoned", "sales", sale["id"], user, {"reason": reason})
     return {"ok": True}
 
 
@@ -964,6 +968,7 @@ async def restructure_credit(
             },
             session=session,
         )
+        log_audit("credit_restructured", "sales", sale["id"], user, {"num_payments": num_payments, "frequency": frequency, "balance": money(balance_c)}, session=session)
         return {"ok": True, "balance": money(balance_c), "installments": new_installments}
 
     return tx(_run)
