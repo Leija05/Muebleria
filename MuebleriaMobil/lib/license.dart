@@ -152,11 +152,6 @@ class LicenseService {
 
   static Future<String> getStableDeviceCode() async {
     final p = await SharedPreferences.getInstance();
-    final existing = p.getString(deviceCodeKey)?.trim().toUpperCase();
-    if (existing != null && _devicePattern.hasMatch(existing)) {
-      Session.deviceCode = existing;
-      return existing;
-    }
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       try {
         final nativeCode = (await _deviceChannel.invokeMethod<String>('getStableDeviceCode'))
@@ -168,8 +163,13 @@ class LicenseService {
           return nativeCode;
         }
       } catch (_) {
-        // Fallback determinista/aleatorio si el canal no responde en pruebas
+        // Fallback a SharedPreferences si el canal no responde en pruebas
       }
+    }
+    final existing = p.getString(deviceCodeKey)?.trim().toUpperCase();
+    if (existing != null && _devicePattern.hasMatch(existing)) {
+      Session.deviceCode = existing;
+      return existing;
     }
     final rng = Random.secure();
     final hex = List.generate(16, (_) => rng.nextInt(16).toRadixString(16).toUpperCase()).join();

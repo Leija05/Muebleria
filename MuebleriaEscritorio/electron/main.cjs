@@ -145,14 +145,46 @@ function readWindowsMachineGuid() {
       { encoding: 'utf-8', windowsHide: true, timeout: 2500 }
     );
     const match = /MachineGuid\s+REG_SZ\s+([^\r\n]+)/i.exec(out);
-    return match ? match[1].trim() : '';
+    if (match && match[1].trim()) return match[1].trim().toUpperCase();
   } catch {
-    return '';
+    // fallback below
   }
+  try {
+    const uuidOut = execFileSync(
+      'powershell',
+      ['-NoProfile', '-Command', '(Get-CimInstance -ClassName Win32_ComputerSystemProduct).UUID'],
+      { encoding: 'utf-8', windowsHide: true, timeout: 3000 }
+    ).trim();
+    if (uuidOut && !/^0+$|^F+$/i.test(uuidOut.replace(/-/g, ''))) {
+      return uuidOut.toUpperCase();
+    }
+  } catch {
+    // ignore
+  }
+  return '';
 }
 
 function getPersistentDeviceCode() {
   const filePath = path.join(app.getPath('userData'), 'nova-device.json');
+  const machineGuid = readWindowsMachineGuid();
+
+  if (machineGuid) {
+    const hex = crypto
+      .createHash('sha256')
+      .update(`NOVA-HW|${machineGuid}`)
+      .digest('hex')
+      .slice(0, 16)
+      .toUpperCase();
+    const hwCode = `NF-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}`;
+    try {
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, JSON.stringify({ device_code: hwCode, machine: os.hostname(), hw: true }), 'utf-8');
+    } catch {
+      // almacenamiento opcional
+    }
+    return hwCode;
+  }
+
   try {
     if (fs.existsSync(filePath)) {
       const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
@@ -161,25 +193,10 @@ function getPersistentDeviceCode() {
       }
     }
   } catch {
-    // regenera de forma determinista con hardware
+    // regenera de forma determinista
   }
 
-  const machineGuid = readWindowsMachineGuid();
-  const netIfaces = os.networkInterfaces();
-  const macs = Object.values(netIfaces)
-    .flat()
-    .filter((n) => n && !n.internal && n.mac && n.mac !== '00:00:00:00:00:00')
-    .map((n) => n.mac)
-    .sort()
-    .join(',');
-  const seed = [
-    machineGuid,
-    os.hostname(),
-    os.platform(),
-    os.arch(),
-    os.cpus()?.[0]?.model || '',
-    macs,
-  ].join('|');
+  const seed = [os.hostname(), os.platform(), os.arch(), os.cpus()?.[0]?.model || ''].join('|');
   const hex = crypto.createHash('sha256').update(seed).digest('hex').slice(0, 16).toUpperCase();
   const code = `NF-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}`;
   try {

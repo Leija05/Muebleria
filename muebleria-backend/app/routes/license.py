@@ -188,6 +188,8 @@ async def activate_license(request: Request):
         else:
             if eff_mob_max <= 0:
                 fail("Este token no permite activaciones en app móvil")
+            if eff_mob_max == 1 and eff_web_max == 0 and payload["device_code"] != device_code:
+                fail("Este token fue generado para otro dispositivo móvil")
 
         used_slots = [s for s in lic_doc.get("used_slots", []) if s in allowed]
         used_web_devices = [str(x) for x in (lic_doc.get("used_web_devices") or []) if x]
