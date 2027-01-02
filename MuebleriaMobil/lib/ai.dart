@@ -48,6 +48,7 @@ class FurnitureSpec3D {
   final String shape3d;
   final String category;
   final String name;
+  final String model;
   final int widthCm;
   final int heightCm;
   final int depthCm;
@@ -65,6 +66,9 @@ class FurnitureSpec3D {
       : shape3d = '${j['shape_3d'] ?? 'sofa'}',
         category = '${j['category'] ?? 'sala'}',
         name = '${j['name'] ?? 'Mueble analizado'}',
+        model = ('${j['model'] ?? ''}'.trim().isNotEmpty)
+            ? '${j['model']}'.trim()
+            : '${j['shape_3d'] ?? 'Modelo'} Studio',
         widthCm = (j['width_cm'] as num?)?.toInt() ?? 200,
         heightCm = (j['height_cm'] as num?)?.toInt() ?? 85,
         depthCm = (j['depth_cm'] as num?)?.toInt() ?? 90,
@@ -90,6 +94,7 @@ class FurnitureSpec3D {
         'shape_3d': shape3d,
         'category': category,
         'name': name,
+        'model': model,
         'width_cm': widthCm,
         'height_cm': heightCm,
         'depth_cm': depthCm,
@@ -203,6 +208,7 @@ class AIService {
       'shape_3d': shape,
       'category': shape == 'cama' ? 'recamara' : shape == 'mesa' ? 'comedor' : 'sala',
       'name': hint?.trim().isNotEmpty == true ? hint!.trim() : 'Mueble analizado por foto',
+      'model': shape == 'cama' ? 'Suite Estudio' : shape == 'mesa' ? 'Comedor Estudio' : 'Sala Estudio',
       'width_cm': shape == 'mesa' ? 160 : 200,
       'height_cm': shape == 'cama' ? 120 : 85,
       'depth_cm': shape == 'cama' ? 200 : 90,

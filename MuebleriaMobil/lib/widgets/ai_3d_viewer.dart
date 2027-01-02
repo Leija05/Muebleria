@@ -111,7 +111,9 @@ class _AI3DViewerState extends State<AI3DViewer> {
                         border: Border.all(color: scheme.outlineVariant.withValues(alpha: .6)),
                       ),
                       child: Text(
-                        '${widget.spec!.widthCm} × ${widget.spec!.heightCm} × ${widget.spec!.depthCm} cm',
+                        widget.spec!.model.isNotEmpty
+                            ? '${widget.spec!.model} · ${widget.spec!.widthCm} × ${widget.spec!.heightCm} × ${widget.spec!.depthCm} cm'
+                            : '${widget.spec!.widthCm} × ${widget.spec!.heightCm} × ${widget.spec!.depthCm} cm',
                         style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                       ),
                     ),
@@ -340,6 +342,17 @@ class _AI3DPainter extends CustomPainter {
       canvas.drawLine(c, d, gridPaint);
     }
 
+    // Soft contact shadow under the piece so it settles realistically on the studio floor
+    final shadowCenter = _project(_rotateCamera(_Vec3(0, -midY + 0.005, 0)), size, scale);
+    final shadowW = (spec.widthCm / 100.0) * scale * 0.56;
+    final shadowD = (spec.depthCm / 100.0) * scale * 0.42;
+    canvas.drawOval(
+      Rect.fromCenter(center: shadowCenter, width: shadowW * 2, height: math.max(18.0, shadowD)),
+      Paint()
+        ..color = Colors.black.withValues(alpha: dark ? 0.34 : 0.14)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
+    );
+
     final faces = <_Face>[];
     for (final part in spec.parts) {
       final w = part.size[0] / 2;
@@ -354,7 +367,7 @@ class _AI3DPainter extends CustomPainter {
       List<_Vec3> rotated;
       List<List<int>> quads;
       if (isRound) {
-        const sides = 8;
+        const sides = 14;
         final rx = w;
         final rz = d;
         final local = <_Vec3>[];
@@ -423,8 +436,11 @@ class _AI3DPainter extends CustomPainter {
         nx /= len;
         ny /= len;
         nz /= len;
+        final isGloss = part.material == 'metal' || part.material == 'glass' || part.material == 'wood';
         final dot = (nx * light.x + ny * light.y + nz * light.z).clamp(0.0, 1.0);
-        final shade = 0.62 + 0.44 * dot;
+        final rim = math.max(0.0, nz).clamp(0.0, 1.0);
+        final specBoost = isGloss ? math.pow(dot, 6) * 0.22 : dot * 0.04;
+        final shade = (0.64 + 0.36 * dot + 0.08 * rim + specBoost).clamp(0.5, 1.25);
         final avgD = (rotated[q[0]].z + rotated[q[1]].z + rotated[q[2]].z + rotated[q[3]].z) / 4;
         final maxD = math.max(
           math.max(rotated[q[0]].z, rotated[q[1]].z),
@@ -441,9 +457,10 @@ class _AI3DPainter extends CustomPainter {
 
     faces.sort((a, b) => b.depth.compareTo(a.depth));
     final stroke = Paint()
-      ..color = dark ? Colors.black.withValues(alpha: .3) : Colors.black.withValues(alpha: .1)
+      ..color = dark ? Colors.black.withValues(alpha: .16) : Colors.black.withValues(alpha: .06)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = .7;
+      ..strokeWidth = .55
+      ..strokeJoin = StrokeJoin.round;
 
     for (final face in faces) {
       final fill = Paint()

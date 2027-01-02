@@ -664,6 +664,7 @@ export interface FurnitureSpec3D {
   shape_3d: string;
   category: string;
   name: string;
+  model?: string;
   width_cm: number;
   height_cm: number;
   depth_cm: number;

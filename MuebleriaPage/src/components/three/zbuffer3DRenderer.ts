@@ -944,10 +944,18 @@ export function aiPartsToZMeshes(
       lbl.includes('bastidor') ||
       lbl.includes('colch');
 
+    const isWoodSlab =
+      matFinish === 'wood' &&
+      (lbl.includes('cubierta') || lbl.includes('repisa') || lbl.includes('cornisa') || lbl.includes('cajón') || lbl.includes('cuerpo') || lbl.includes('puerta'));
+    const useBevel =
+      p.kind === 'box' &&
+      (isSoftPillow || isHeadOrBack || isWoodSlab) &&
+      Math.min(w, h, d) >= 0.025;
+
     meshes.push({
-      // AI furniture parts often arrive as plain boxes. Treat upholstered parts as
-      // rounded volumes so sofa seats, backs and arms read as cushions in the viewer.
-      kind: p.kind === 'cylinder' ? 'cylinder' : isSoftPillow || isHeadOrBack ? 'bevel' : p.kind === 'sphere' ? 'sphere' : 'box',
+      // Smooth chamfered bevels for cushions, upholstered volumes, and thick wood slabs
+      // so silhouettes catch natural studio specular highlights instead of sharp edges.
+      kind: p.kind === 'cylinder' ? 'cylinder' : useBevel ? 'bevel' : p.kind === 'sphere' ? 'sphere' : 'box',
       w,
       h,
       d,
@@ -961,7 +969,7 @@ export function aiPartsToZMeshes(
       rotZ: p.rotation?.[2] ?? 0,
       color,
       finish: matFinish,
-      curvature: isSoftPillow || isHeadOrBack ? 'flat' : meshCurvature,
+      curvature: isSoftPillow ? 'pillow' : isHeadOrBack ? 'flat' : meshCurvature,
       tuftCols: styleHints.tuftCols,
       tuftRows: styleHints.tuftRows,
       alpha: matFinish === 'glass' ? 0.65 : 1,

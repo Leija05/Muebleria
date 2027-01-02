@@ -30,6 +30,7 @@ class _AIStudioPageState extends State<AIStudioPage>
   bool _savingAll = false;
   bool _generatingDesc = false;
   final _sku = TextEditingController();
+  final _model = TextEditingController();
   final _priceCash = TextEditingController();
   final _priceCredit = TextEditingController();
 
@@ -55,6 +56,7 @@ class _AIStudioPageState extends State<AIStudioPage>
   void dispose() {
     _tabs.dispose();
     _sku.dispose();
+    _model.dispose();
     _priceCash.dispose();
     _priceCredit.dispose();
     _question.dispose();
@@ -70,6 +72,7 @@ class _AIStudioPageState extends State<AIStudioPage>
     setState(() {
       _spec = target;
       _sku.text = 'MOD-$shortPrefix-${100 + DateTime.now().millisecond % 900}';
+      _model.text = target.model;
       _priceCash.text = '$cashFinal';
       _priceCredit.text = '${((cashFinal * 1.16) / 100).round() * 100}';
     });
@@ -146,6 +149,7 @@ class _AIStudioPageState extends State<AIStudioPage>
       await Api.post('/products', {
         'sku': _sku.text.trim().toUpperCase(),
         'name': spec.name,
+        if (_model.text.trim().isNotEmpty) 'model': _model.text.trim(),
         'category': spec.category,
         'shape_3d': spec.shape3d,
         'width_cm': spec.widthCm,
@@ -179,6 +183,7 @@ class _AIStudioPageState extends State<AIStudioPage>
         await Api.post('/products', {
           'sku': 'IA-$sp-${DateTime.now().microsecondsSinceEpoch % 100000}-${i + 1}',
           'name': item.name,
+          if (item.model.trim().isNotEmpty) 'model': item.model.trim(),
           'category': item.category,
           'shape_3d': item.shape3d,
           'width_cm': item.widthCm,
@@ -570,28 +575,74 @@ class _AIStudioPageState extends State<AIStudioPage>
           ),
           const SizedBox(height: 16),
           if (_detectedItems.length > 1) ...[
-            SectionHeader(title: 'Muebles detectados (${_detectedItems.length})'),
+            SectionHeader(title: 'Muebles detectados (${_detectedItems.length}) · Nombre, modelo y medidas'),
             const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (var i = 0; i < _detectedItems.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(
-                          i == 0 ? 'Conjunto: ${_detectedItems[i].name}' : _detectedItems[i].name,
-                          style: const TextStyle(fontSize: 12),
+            SizedBox(
+              height: 92,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: _detectedItems.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (_, i) {
+                  final item = _detectedItems[i];
+                  final selected = _selectedIdx == i;
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () {
+                      _selectedIdx = i;
+                      _applySpec(item);
+                    },
+                    child: Container(
+                      width: 215,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        color: selected
+                            ? Theme.of(context).colorScheme.primaryContainer.withValues(alpha: .55)
+                            : Theme.of(context).colorScheme.surface,
+                        border: Border.all(
+                          color: selected
+                              ? Theme.of(context).colorScheme.primary
+                              : Theme.of(context).colorScheme.outlineVariant,
+                          width: selected ? 1.6 : 1,
                         ),
-                        selected: _selectedIdx == i,
-                        onSelected: (_) {
-                          _selectedIdx = i;
-                          _applySpec(_detectedItems[i]);
-                        },
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            i == 0 ? 'Conjunto: ${item.name}' : item.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Modelo: ${item.model}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${item.widthCm} × ${item.heightCm} × ${item.depthCm} cm · ${item.parts.length} pzas',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                ],
+                  );
+                },
               ),
             ),
             const SizedBox(height: 12),
@@ -644,9 +695,22 @@ class _AIStudioPageState extends State<AIStudioPage>
                   const SizedBox(height: 14),
                   const Divider(height: 1),
                   const SizedBox(height: 12),
-                  TextField(
-                    controller: _sku,
-                    decoration: fieldDecoration('Clave SKU'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _sku,
+                          decoration: fieldDecoration('Clave SKU'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _model,
+                          decoration: fieldDecoration('Modelo'),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 10),
                   Row(

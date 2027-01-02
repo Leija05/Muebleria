@@ -649,42 +649,60 @@ def build_accurate_parts_from_features(spec: dict[str, Any]) -> list[dict[str, A
 
         is_single = shape in ("butaca", "reclinable") or w < 1.1
         armless = vf.get("has_armrests") is False and bool(re.search(r"sin brazos|sin apoyabrazos|armless", txt))
-        arm_w = 0.0 if armless else min(0.24, w * (0.16 if is_single else 0.11))
+        is_curved = bool(vf.get("is_curved")) or any(k in txt for k in ("curvo", "curva", "bouclé", "boucle", "orgánico"))
+        arm_w = 0.0 if armless else min(0.24, w * (0.16 if is_single else 0.115))
         seat_h = _clamp(_fnum(vf, "seat_height_cm", 32, 55, 43) / 100.0, 0.3, 0.55, 0.43) - leg_h
         back_h = max(0.32, h - leg_h - seat_h * 0.5)
         back_d = min(0.24, d * 0.25)
-        add_legs(w / 2 - 0.09, d / 2 - 0.09, 0.055)
-        push("box", "Bastidor base", [0, leg_h + 0.045, 0], [w - 0.02, 0.09, d - 0.02], leg_hex, leg_style)
+        plinth_color = wood_hex if vf.get("leg_shape") == "plinth" else leg_hex
+        add_legs(w / 2 - 0.09, d / 2 - 0.09, 0.052)
+        if has_legs and leg_h > 0.05:
+            for fx, fz in [(-w / 2 + 0.09, -d / 2 + 0.09), (w / 2 - 0.09, -d / 2 + 0.09), (-w / 2 + 0.09, d / 2 - 0.09), (w / 2 - 0.09, d / 2 - 0.09)]:
+                push("cylinder", "Casquillo pata", [fx, 0.02, fz], [0.044, 0.04, 0.044], handle_hex, "metal")
+        push("box", "Bastidor base", [0, leg_h + 0.048, 0], [w - 0.02, 0.096, d - 0.02], plinth_color, "wood" if vf.get("leg_shape") == "plinth" else leg_style)
         inner_w = w - arm_w * 2
         count = 1 if is_single else _fint(vf, "cushion_count", 1, 5, 3 if w > 1.9 else 2)
-        cw = inner_w / count - 0.032
+        cw = inner_w / count - 0.028
         for i in range(count):
             cx = -inner_w / 2 + (inner_w / count) * (i + 0.5)
-            push("box", f"Cojín asiento {i + 1}", [cx, leg_h + 0.09 + seat_h / 2, back_d / 2 + 0.01], [cw, seat_h, d - back_d - 0.04], sec_hex, body_mat)
-            push("box", f"Cojín respaldo {i + 1}", [cx, leg_h + 0.12 + seat_h + back_h * 0.26, -d / 2 + back_d + 0.03], [cw, back_h * 0.7, back_d * 0.68], frame_hex, body_mat, [-0.09, 0, 0])
-        push("box", "Respaldo", [0, leg_h + 0.09 + back_h / 2, -d / 2 + back_d / 2], [inner_w + 0.02, back_h, back_d], frame_hex, body_mat)
-        add_tuft_panels(0, leg_h + 0.09 + seat_h + 0.05, h - 0.04, -d / 2 + back_d + 0.04, inner_w, body_mat, frame_hex)
+            arc_z = -0.05 * math.sin(math.pi * (i + 0.5) / max(1, count)) if (is_curved and count >= 2) else 0.0
+            push("box", f"Cojín asiento {i + 1}", [cx, leg_h + 0.095 + seat_h * 0.45, back_d / 2 + 0.015 + arc_z], [cw, seat_h * 0.9, d - back_d - 0.04], sec_hex, body_mat)
+            push("box", f"Corona cojín asiento {i + 1}", [cx, leg_h + 0.095 + seat_h * 0.92, back_d / 2 + 0.015 + arc_z], [cw * 0.92, seat_h * 0.2, (d - back_d - 0.06) * 0.92], sec_hex, body_mat)
+            push("box", f"Cojín respaldo {i + 1}", [cx, leg_h + 0.12 + seat_h + back_h * 0.28, -d / 2 + back_d + 0.03 + arc_z * 1.4], [cw, back_h * 0.72, back_d * 0.72], frame_hex, body_mat, [-0.11, 0, 0])
+        push("box", "Respaldo", [0, leg_h + 0.095 + back_h / 2, -d / 2 + back_d / 2], [inner_w + 0.03, back_h, back_d], frame_hex, body_mat)
+        add_tuft_panels(0, leg_h + 0.095 + seat_h + 0.05, h - 0.04, -d / 2 + back_d + 0.04, inner_w, body_mat, frame_hex)
         if arm_w > 0:
-            arm_h = min(h * 0.72, leg_h + seat_h + 0.26)
-            push("box", "Brazo izq", [-w / 2 + arm_w / 2, leg_h + (arm_h - leg_h) / 2, 0], [arm_w, arm_h - leg_h, d], frame_hex, body_mat)
-            push("box", "Brazo der", [w / 2 - arm_w / 2, leg_h + (arm_h - leg_h) / 2, 0], [arm_w, arm_h - leg_h, d], frame_hex, body_mat)
+            arm_h = min(h * 0.74, leg_h + seat_h + 0.27)
+            for side, slabel in ((-1, "izq"), (1, "der")):
+                ax = side * (w / 2 - arm_w / 2)
+                push("box", f"Brazo {slabel}", [ax, leg_h + (arm_h - leg_h) / 2, 0], [arm_w, arm_h - leg_h - 0.02, d], frame_hex, body_mat)
+                # Rounded top armrest bolster for natural silhouette
+                push("cylinder", f"Rodillo brazo {slabel}", [ax, arm_h - 0.01, 0], [arm_w * 0.94, d * 0.94, arm_w * 0.94], frame_hex, body_mat, [math.pi / 2, 0, 0])
         if shape in ("sectional", "chaise"):
             side = -1 if vf.get("chaise_side") == "left" else 1
-            push("box", "Chaise extensible", [side * (w / 2 - 0.38), leg_h + 0.09 + seat_h / 2, d * 0.7], [0.76, seat_h, d * 0.6], sec_hex, body_mat)
+            push("box", "Chaise extensible", [side * (w / 2 - 0.38), leg_h + 0.095 + seat_h / 2, d * 0.7], [0.76, seat_h, d * 0.6], sec_hex, body_mat)
         if shape == "reclinable":
-            push("box", "Reposapiés abatible", [0, leg_h + 0.09 + seat_h / 2, d / 2 + 0.14], [w * 0.68, seat_h * 0.8, 0.34], sec_hex, body_mat, [0.18, 0, 0])
+            push("box", "Reposapiés abatible", [0, leg_h + 0.095 + seat_h / 2, d / 2 + 0.14], [w * 0.68, seat_h * 0.8, 0.34], sec_hex, body_mat, [0.18, 0, 0])
         pillow_cnt = _fint(vf, "pillow_count", 0, 4, 0 if is_single else 2)
         for i in range(pillow_cnt):
             side = -1 if i % 2 == 0 else 1
             pcol = pillow_hexes[i] if i < len(pillow_hexes) else (accent_hex if i % 2 == 0 else "#ede4d5")
-            push("box", f"Cojín decorativo {i + 1}", [side * (inner_w / 2 - 0.2), leg_h + seat_h + 0.22, -d / 2 + back_d + 0.18], [0.28, 0.26, 0.1], pcol, "fabric", [-0.15, side * 0.25, 0])
+            push("box", f"Cojín decorativo {i + 1}", [side * (inner_w / 2 - 0.2), leg_h + seat_h + 0.22, -d / 2 + back_d + 0.18], [0.28, 0.26, 0.11], pcol, "fabric", [-0.18, side * 0.26, 0])
         return parts
 
     if shape in ("mesa", "mesa-comedor", "banco", "consola", "escritorio", "escritorio-esquina", "escritorio-altura"):
-        top_t = 0.06 if shape == "mesa-comedor" else 0.05
-        push("box", "Cubierta", [0, h - top_t / 2, 0], [w, top_t, d], frame_hex, "wood")
-        push("box", "Faldón", [0, h - top_t - 0.028, 0], [w - 0.14, 0.055, d - 0.14], leg_hex, leg_style)
-        add_legs(w / 2 - 0.1, d / 2 - 0.1, 0.068)
+        top_t = 0.058 if shape == "mesa-comedor" else 0.048
+        table_shape = str(vf.get("table_shape") or ("round" if any(k in txt for k in ("redonda", "circular", "ovalada")) else "rect")).lower()
+        if table_shape in ("round", "oval") and shape in ("mesa", "mesa-comedor"):
+            push("cylinder", "Cubierta circular", [0, h - top_t / 2, 0], [w, top_t, d], frame_hex, body_mat)
+            push("cylinder", "Faldón circular", [0, h - top_t - 0.024, 0], [w * 0.86, 0.046, d * 0.86], leg_hex, leg_style)
+            push("cylinder", "Pedestal central", [0, (h - top_t) * 0.48, 0], [min(0.28, w * 0.22), h - top_t - 0.04, min(0.28, d * 0.22)], leg_hex, leg_style)
+            push("cylinder", "Base pedestal", [0, 0.035, 0], [min(0.68, w * 0.56), 0.07, min(0.68, d * 0.56)], leg_hex, leg_style)
+        else:
+            push("box", "Cubierta", [0, h - top_t / 2, 0], [w, top_t, d], frame_hex, body_mat)
+            push("box", "Bisel cubierta", [0, h - top_t - 0.014, 0], [w - 0.03, 0.028, d - 0.03], wood_hex, body_mat)
+            push("box", "Faldón", [0, h - top_t - 0.036, 0], [w - 0.14, 0.05, d - 0.14], leg_hex, leg_style)
+            add_legs(w / 2 - 0.1, d / 2 - 0.1, 0.068)
         drawers = _fint(vf, "drawer_count", 0, 4, 3 if shape.startswith("escritorio") else 0)
         if drawers > 0:
             ped_w = min(0.42, w * 0.3)
@@ -816,6 +834,40 @@ def _parts_are_aligned(parts: list[dict[str, Any]], w: float, h: float, d: float
     )
 
 
+def _infer_model_name(raw_model: Any, shape: str, material: str, style: dict[str, Any], name: str) -> str:
+    clean = str(raw_model or "").strip()[:70]
+    if clean and clean.lower() not in ("none", "null", "n/a", "-"):
+        return clean
+    uphol = str(style.get("upholsteryStyle") or "plain")
+    shape_map = {
+        "sofa": "Línea Sala",
+        "sectional": "Modular",
+        "loveseat": "Loveseat",
+        "butaca": "Butaca",
+        "reclinable": "Confort",
+        "ottomano": "Piecero",
+        "cama": "Suite",
+        "cama-matrimonial": "Suite Matrimonial",
+        "cama-individual": "Juvenil",
+        "comoda": "Cajonera",
+        "tocador": "Tocador",
+        "ropero": "Clóset",
+        "mesa-comedor": "Comedor",
+        "mesa-centro": "Centro",
+        "escritorio": "Ejecutivo",
+        "estante": "Loft",
+        "librero": "Loft",
+    }
+    prefix = shape_map.get(shape, shape.replace("-", " ").title())
+    finish_tag = (
+        "Capitoneado"
+        if uphol == "tufted"
+        else ("Acanalado" if uphol == "channel" else ("Geométrico" if uphol == "geometric" else material.title()))
+    )
+    first_word = (name.split() or ["Nova"])[0][:16]
+    return f"{prefix} {finish_tag} · {first_word}"[:70]
+
+
 def _normalize_single_spec(raw: Any) -> dict[str, Any]:
     d = raw if isinstance(raw, dict) else {}
     shape = d.get("shape_3d") if d.get("shape_3d") in SHAPES else "sofa"
@@ -876,15 +928,20 @@ def _normalize_single_spec(raw: Any) -> dict[str, Any]:
     if st.get("tuftRows"):
         style_obj["tuftRows"] = int(round(_clamp(st["tuftRows"], 1, 6, 4)))
 
+    norm_name = str(d.get("name") or "").strip()[:90] or "Mueble analizado"
+    norm_material = d.get("material") if d.get("material") in MATERIALS else "tela"
+    norm_model = _infer_model_name(d.get("model"), shape, norm_material, style_obj, norm_name)
+
     normalized: dict[str, Any] = {
         "shape_3d": shape,
         "category": category,
-        "name": str(d.get("name") or "").strip()[:90] or "Mueble analizado",
+        "name": norm_name,
+        "model": norm_model,
         "width_cm": width_cm,
         "height_cm": height_cm,
         "depth_cm": depth_cm,
         "color_hex": main_hex,
-        "material": d.get("material") if d.get("material") in MATERIALS else "tela",
+        "material": norm_material,
         "style": style_obj,
         "visual_features": _sanitize_features(vf),
         "confidence": _clamp(d.get("confidence"), 0, 1, 0.85),
@@ -903,7 +960,7 @@ def _normalize_single_spec(raw: Any) -> dict[str, Any]:
         isinstance(vf.get("side_nightstands"), dict) and vf["side_nightstands"].get("present")
         or isinstance(vf.get("foot_bench"), dict) and vf["foot_bench"].get("present")
     )
-    if canonical and (has_composite_bed or not _parts_are_aligned(ai_parts, w_m, h_m, d_m, 12)):
+    if canonical and (has_composite_bed or not _parts_are_aligned(ai_parts, w_m, h_m, d_m, 14)):
         normalized["parts"] = canonical
 
     return normalized
@@ -931,6 +988,7 @@ Devuelve ÚNICAMENTE un objeto JSON válido con esta estructura:
   "shape_3d": "uno de: {', '.join(SHAPES)}",
   "category": "uno de: {', '.join(CATEGORIES)}",
   "name": "nombre comercial completo en español del mueble principal o conjunto",
+  "model": "nombre/línea del modelo sugerido según el diseño visual (ej. Toscana Curvo, Nórdico Roble, Capitoneado Milán)",
   "width_cm": número entero 25-450 (ancho total incluyendo burós integrados si forman parte del conjunto),
   "height_cm": número entero 20-280 (alto total desde el suelo hasta el punto más alto),
   "depth_cm": número entero 20-320 (largo/fondo total desde cabecera/respaldo hasta frente incluyendo banca piecero si acompaña la cama),
@@ -981,6 +1039,9 @@ Devuelve ÚNICAMENTE un objeto JSON válido con esta estructura:
     }},
     "chair_count": número entero 0-8,
     "chair_color_hex": "#RRGGBB",
+    "table_shape": "rect|round|oval",
+    "is_curved": boolean (true si sofá, sillón o cabecera tiene silueta curva/orgánica),
+    "leg_shape": "tapered|sled|hairpin|turned|plinth|pedestal",
     "door_count": número entero 0-6,
     "drawer_count": número entero 0-8,
     "shelf_count": número entero 0-8,
@@ -996,7 +1057,8 @@ Devuelve ÚNICAMENTE un objeto JSON válido con esta estructura:
   ],
   "detected_items": [
     {{
-      "name": "nombre de cada mueble distinto visible en la foto (ej: Cama con Cabecera y Burós, Banca Baúl Piecero, Cómoda Lateral 5 Cajones)",
+      "name": "nombre de cada mueble distinto visible en la foto (ej: Sofá 3 Plazas, Mesa de Centro, Sillón Individual, Cómoda Lateral)",
+      "model": "modelo específico sugerido para esta pieza individual",
       "shape_3d": "...",
       "category": "...",
       "width_cm": 200, "height_cm": 140, "depth_cm": 210,
@@ -1012,7 +1074,7 @@ Devuelve ÚNICAMENTE un objeto JSON válido con esta estructura:
 REGLAS CRÍTICAS:
 - Coordenadas en METROS: Eje X = ancho (-w/2..+w/2), Eje Y = altura desde piso (y=0 abajo), Eje Z = fondo (-Z cabecera/respaldo, +Z frente abierto).
 - Usa colores hex REALES muestreados de la imagen para cada elemento (ej. colcha verde oscuro, cabecera beige arena, madera nogal, banca beige, cojines verde claro). No inventes colores blancos si la colcha es verde o gris.
-- Si se ven varios muebles en la foto (cama + banca piecero + cómoda + burós, o sala + mesa), inclúyelos TODOS en "detected_items" como muebles completos listos para modelar y guardar individualmente, además del conjunto principal en la raíz.
+- Si se ven varios muebles en la foto (cama + banca piecero + cómoda + burós, o sala + mesa de centro + sillón + mueble TV), inclúyelos TODOS por separado en "detected_items" con su nombre, modelo, medidas exactas (width_cm, height_cm, depth_cm), color y piezas 3D propias para poder modelar y guardar cada uno individualmente.
 Responde solo el JSON."""
 
 

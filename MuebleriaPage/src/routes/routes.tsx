@@ -9,7 +9,6 @@ const SalesListPage = lazy(() => import('@pages/sales/SalesListPage').then((m) =
 const SaleDetailPage = lazy(() => import('@pages/sales/SaleDetailPage').then((m) => ({ default: m.SaleDetailPage })));
 const QuotesPage = lazy(() => import('@pages/sales/QuotesPage').then((m) => ({ default: m.QuotesPage })));
 const CustomersPage = lazy(() => import('@pages/customers/CustomersPage').then((m) => ({ default: m.CustomersPage })));
-const LeadsPage = lazy(() => import('@pages/leads/LeadsPage').then((m) => ({ default: m.LeadsPage })));
 const ProductsPage = lazy(() => import('@pages/products/ProductsPage').then((m) => ({ default: m.ProductsPage })));
 const Showroom3DPage = lazy(() => import('@pages/showroom3d/Showroom3DPage').then((m) => ({ default: m.Showroom3DPage })));
 const DeliveriesPage = lazy(() => import('@pages/deliveries/DeliveriesPage').then((m) => ({ default: m.DeliveriesPage })));
@@ -220,16 +219,6 @@ export const routes = [
           <ProtectedRoute allowedRoles={['admin']}>
             <PageWrapper>
               <UsersPage />
-            </PageWrapper>
-          </ProtectedRoute>
-        ),
-      },
-      {
-        path: 'prospectos',
-        element: (
-          <ProtectedRoute allowedRoles={['admin', 'vendedor']}>
-            <PageWrapper>
-              <LeadsPage />
             </PageWrapper>
           </ProtectedRoute>
         ),

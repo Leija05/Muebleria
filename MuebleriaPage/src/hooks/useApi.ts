@@ -21,7 +21,6 @@ import type {
   DeliveryRecord,
   DeliveryRoutesResponse,
   DriverLocationsResponse,
-  LeadRecord,
   PendingPaymentRecord,
   PriceChangeRecord,
   ProductRecord,
@@ -705,18 +704,6 @@ export function useUpdateUser() {
     { id: number; name?: string; role?: string; commission_pct?: number; password?: string }
   >({
     mutationFn: ({ id, ...payload }) => api.put(`/users/${id}`, payload),
-    onSuccess: invalidate,
-  });
-}
-
-export function useLeads(enabled = true) {
-  return useApiQuery<LeadRecord[]>(['leads'], '/leads', undefined, { enabled });
-}
-
-export function useUpdateLead() {
-  const invalidate = useInvalidateAll();
-  return useMutation<LeadRecord, ApiError, { id: number; status?: string; notes?: string }>({
-    mutationFn: ({ id, ...payload }) => api.patch(`/leads/${id}`, payload),
     onSuccess: invalidate,
   });
 }

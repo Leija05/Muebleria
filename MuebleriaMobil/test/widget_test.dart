@@ -1,12 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:muebleria_mobil/ai.dart';
 import 'package:muebleria_mobil/api.dart';
 import 'package:muebleria_mobil/geo.dart';
 import 'package:muebleria_mobil/license.dart';
 import 'package:muebleria_mobil/main.dart';
 import 'package:muebleria_mobil/models.dart';
 import 'package:muebleria_mobil/offline_queue.dart';
+import 'package:muebleria_mobil/screens/deliveries.dart';
 import 'package:muebleria_mobil/services/mobile_updater.dart';
 
 void main() {
@@ -254,5 +256,63 @@ void main() {
     expect(pending.length, 1);
     expect(pending.first.path, '/deliveries/15/status');
     expect(pending.first.body['idempotency_key'], key);
+  });
+
+  test('DeliveriesPage.sortDeliveries ordena por ruta optimizada y cercanía al origen', () {
+    final origin = const RoutePoint(27.4815, -99.5191);
+    final far = Delivery.fromJson({
+      'id': 1,
+      'sale_id': 10,
+      'status': 'programada',
+      'lat': 27.55,
+      'lng': -99.58,
+      'stop_order': 0,
+    });
+    final near = Delivery.fromJson({
+      'id': 2,
+      'sale_id': 11,
+      'status': 'programada',
+      'lat': 27.485,
+      'lng': -99.520,
+      'stop_order': 0,
+    });
+    final firstStop = Delivery.fromJson({
+      'id': 3,
+      'sale_id': 12,
+      'status': 'en_ruta',
+      'lat': 27.52,
+      'lng': -99.54,
+      'stop_order': 1,
+    });
+
+    final nearestOrder = DeliveriesPage.sortDeliveries([far, near, firstStop], mode: 'nearest', origin: origin);
+    expect(nearestOrder.first.id, 2);
+    expect(nearestOrder.last.id, 1);
+
+    final optimizedOrder = DeliveriesPage.sortDeliveries([far, near, firstStop], mode: 'optimized', origin: origin);
+    expect(optimizedOrder.first.id, 3);
+    expect(optimizedOrder[1].id, 2);
+  });
+
+  test('FurnitureSpec3D preserva modelo, medidas y múltiples muebles detectados', () {
+    final spec = FurnitureSpec3D.fromJson({
+      'name': 'Sala Toscana 3P',
+      'model': 'Toscana Curvo',
+      'shape_3d': 'sofa',
+      'category': 'sala',
+      'width_cm': 225,
+      'height_cm': 84,
+      'depth_cm': 95,
+      'color_hex': '#c8b8a2',
+      'material': 'tela',
+      'detected_items': [
+        {'name': 'Sofá Curvo 3P', 'model': 'Toscana Curvo', 'shape_3d': 'sofa', 'width_cm': 225, 'height_cm': 84, 'depth_cm': 95},
+        {'name': 'Mesa Centro Roble', 'model': 'Toscana Roble', 'shape_3d': 'mesa-centro', 'width_cm': 110, 'height_cm': 42, 'depth_cm': 65},
+      ],
+    });
+    expect(spec.model, 'Toscana Curvo');
+    expect(spec.detectedItems.length, 2);
+    expect(spec.detectedItems[1].model, 'Toscana Roble');
+    expect(spec.detectedItems[1].widthCm, 110);
   });
 }

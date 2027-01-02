@@ -45,6 +45,7 @@ export function AIStudioPage() {
   const [selectedItemIdx, setSelectedItemIdx] = useState<number>(0);
   const [savingAll, setSavingAll] = useState(false);
   const [sku, setSku] = useState('');
+  const [modelName, setModelName] = useState('');
   const [priceCash, setPriceCash] = useState('');
   const [priceCredit, setPriceCredit] = useState('');
   const [dragOver, setDragOver] = useState(false);
@@ -88,6 +89,7 @@ export function AIStudioPage() {
 
   const applySelectedSpec = useCallback((target: FurnitureSpec3D) => {
     setSpec(target);
+    setModelName(target.model ?? '');
     const estCash = Math.max(1200, Math.round((target.width_cm * target.depth_cm * 0.48) / 100) * 100);
     const skuPrefix = target.shape_3d.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 5) || 'MUEBL';
     setSku(`MOD-${skuPrefix}-${Math.floor(100 + Math.random() * 900)}`);
@@ -124,6 +126,7 @@ export function AIStudioPage() {
     if (!spec) return {};
     return {
       name: spec.name,
+      model: modelName || spec.model,
       category: spec.category,
       shape_3d: spec.shape_3d,
       width_cm: spec.width_cm,
@@ -134,7 +137,7 @@ export function AIStudioPage() {
       image_url: photoUrl || undefined,
       spec_3d: spec,
     };
-  }, [spec, photoUrl]);
+  }, [spec, modelName, photoUrl]);
 
   const handleSaveProduct = async () => {
     if (!spec) return;
@@ -146,6 +149,7 @@ export function AIStudioPage() {
       await createProduct.mutateAsync({
         sku: sku.trim().toUpperCase(),
         name: spec.name,
+        model: modelName.trim() ? modelName.trim() : spec.model,
         category: spec.category,
         shape_3d: spec.shape_3d,
         width_cm: spec.width_cm,
@@ -171,7 +175,6 @@ export function AIStudioPage() {
     setSavingAll(true);
     let saved = 0;
     try {
-      // Save individual pieces (skip duplicate ensemble if already first or save all uniquely)
       for (let i = 0; i < detectedItems.length; i++) {
         const item = detectedItems[i]!;
         const prefix = item.shape_3d.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 5) || 'MUEBL';
@@ -180,6 +183,7 @@ export function AIStudioPage() {
         await createProduct.mutateAsync({
           sku: itemSku,
           name: item.name,
+          model: item.model ?? undefined,
           category: item.category,
           shape_3d: item.shape_3d,
           width_cm: item.width_cm,
@@ -417,6 +421,11 @@ export function AIStudioPage() {
                   </div>
                   <p className="text-xs text-neutral-600 dark:text-neutral-300">{spec.description}</p>
                   <div className="flex flex-wrap gap-2 text-xs">
+                    {Boolean(modelName || spec.model) && (
+                      <span className="rounded-lg bg-white px-2.5 py-1 font-semibold text-primary-800 dark:bg-neutral-900 dark:text-primary-200">
+                        Modelo: {modelName || spec.model}
+                      </span>
+                    )}
                     <span className="rounded-lg bg-white px-2.5 py-1 font-medium dark:bg-neutral-900"><Ruler className="mr-1 inline h-3 w-3" />{spec.width_cm} × {spec.height_cm} × {spec.depth_cm} cm</span>
                     <span className="rounded-lg bg-white px-2.5 py-1 font-medium dark:bg-neutral-900"><Box className="mr-1 inline h-3 w-3" />{spec.shape_3d} · {spec.parts.length} piezas</span>
                     <span className="rounded-lg bg-white px-2.5 py-1 font-medium dark:bg-neutral-900"><Palette className="mr-1 inline h-3 w-3" />{spec.material} · {spec.color_hex}</span>
@@ -426,8 +435,9 @@ export function AIStudioPage() {
                       {spec.notes.map((n, i) => <li key={i}>{n}</li>)}
                     </ul>
                   )}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1">
                     <input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="SKU" className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900" />
+                    <input value={modelName} onChange={(e) => setModelName(e.target.value)} placeholder="Modelo" className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900" />
                     <input type="number" value={priceCash} onChange={(e) => setPriceCash(e.target.value)} placeholder="Precio contado" className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900" />
                     <input type="number" value={priceCredit} onChange={(e) => setPriceCredit(e.target.value)} placeholder="Precio crédito" className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900" />
                   </div>
@@ -460,9 +470,9 @@ export function AIStudioPage() {
               {detectedItems.length > 1 && (
                 <div className="space-y-2 rounded-xl border border-neutral-200 bg-neutral-50/80 p-3 dark:border-neutral-800 dark:bg-neutral-900/50">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
-                    Muebles detectados en la escena ({detectedItems.length})
+                    Muebles detectados en la escena ({detectedItems.length}) · Nombre, Modelo y Medidas
                   </p>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {detectedItems.map((item, idx) => (
                       <button
                         key={`${item.name}-${idx}`}
@@ -471,13 +481,27 @@ export function AIStudioPage() {
                           setSelectedItemIdx(idx);
                           applySelectedSpec(item);
                         }}
-                        className={`rounded-full px-3 py-1 text-xs font-semibold transition-all ${
+                        className={`text-left rounded-xl p-2.5 border transition-all ${
                           selectedItemIdx === idx
-                            ? 'bg-primary-700 text-white shadow-sm'
-                            : 'bg-white text-neutral-700 border border-neutral-300 hover:border-primary-400 dark:bg-neutral-800 dark:text-neutral-200 dark:border-neutral-700'
+                            ? 'bg-primary-50 border-primary-600 shadow-xs dark:bg-primary-950/50 dark:border-primary-500'
+                            : 'bg-white border-neutral-200 hover:border-primary-400 dark:bg-neutral-800 dark:border-neutral-700'
                         }`}
                       >
-                        {idx === 0 && detectedItems.length > 1 ? `Conjunto: ${item.name}` : item.name}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-neutral-900 dark:text-neutral-100 truncate">
+                            {idx === 0 && detectedItems.length > 1 ? `Conjunto: ${item.name}` : item.name}
+                          </span>
+                          <span
+                            className="h-3 w-3 shrink-0 rounded-full border border-black/15"
+                            style={{ backgroundColor: item.color_hex }}
+                          />
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-primary-700 dark:text-primary-300 font-medium truncate">
+                          Modelo: {item.model ?? item.shape_3d}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-neutral-500 tabular-nums">
+                          {item.width_cm} × {item.height_cm} × {item.depth_cm} cm · {item.parts.length} piezas
+                        </p>
                       </button>
                     ))}
                   </div>

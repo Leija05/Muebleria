@@ -625,11 +625,12 @@ export function analyzePhotoLocally(
 
       const specBase = baseDims[shape];
       const parts = buildDetailedParts(shape, specBase.w, specBase.h, specBase.d, zones, material);
-
-      resolve({
+      const primaryModel = `${specBase.label.split(' ')[0]} ${upholsteryStyle === 'tufted' ? 'Capitoneado' : upholsteryStyle === 'channel' ? 'Acanalado' : 'Estudio'}`;
+      const mainSpec: FurnitureSpec3D = {
         shape_3d: shape,
         category: (options.hintCategory ?? '') || specBase.cat,
         name: options.hintName?.trim() ? options.hintName.trim() : specBase.label,
+        model: primaryModel,
         width_cm: specBase.w,
         height_cm: specBase.h,
         depth_cm: specBase.d,
@@ -651,7 +652,9 @@ export function analyzePhotoLocally(
           upholsteryStyle === 'tufted' ? 'Capitoneado detectado' : 'Tapizado liso/modular',
         ],
         parts,
-      });
+      };
+      mainSpec.detected_items = [{ ...mainSpec }];
+      resolve(mainSpec);
     };
     img.onerror = () => reject(new Error('No se pudo cargar la imagen para modelado 3D'));
     img.src = imageDataUrl;

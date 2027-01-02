@@ -19,6 +19,113 @@ import '../widgets/signature_pad.dart';
 class DeliveriesPage extends StatefulWidget {
   const DeliveriesPage({super.key});
 
+  /// Ordena entregas por ruta optimizada (paradas / vecino más cercano) o distancia directa al origen.
+  static List<Delivery> sortDeliveries(
+    List<Delivery> rows, {
+    String mode = 'optimized',
+    RoutePoint? origin,
+  }) {
+    final list = List<Delivery>.from(rows);
+    if (mode == 'date') {
+      list.sort((a, b) {
+        final d = a.scheduledDate.compareTo(b.scheduledDate);
+        return d != 0 ? d : a.id.compareTo(b.id);
+      });
+      return list;
+    }
+
+    RoutePoint? effectiveOrigin = origin;
+    if (effectiveOrigin == null) {
+      for (final d in list) {
+        final bp = GeoService.parse(d.branchLat, d.branchLng);
+        if (bp != null) {
+          effectiveOrigin = bp;
+          break;
+        }
+      }
+    }
+
+    double? directMeters(Delivery d) {
+      if (effectiveOrigin == null) return null;
+      final pt = GeoService.parse(d.lat, d.lng);
+      if (pt == null) return null;
+      return GeoService.distanceMeters(effectiveOrigin, pt);
+    }
+
+    if (mode == 'nearest') {
+      list.sort((a, b) {
+        final da = directMeters(a);
+        final db = directMeters(b);
+        if (da != null && db != null) {
+          final cmp = da.compareTo(db);
+          if (cmp != 0) return cmp;
+        } else if (da != null) {
+          return -1;
+        } else if (db != null) {
+          return 1;
+        }
+        final sa = a.stopOrder > 0 ? a.stopOrder : 9999;
+        final sb = b.stopOrder > 0 ? b.stopOrder : 9999;
+        return sa != sb ? sa.compareTo(sb) : a.id.compareTo(b.id);
+      });
+      return list;
+    }
+
+    // Modo 'optimized': primero entregas ya asignadas con stopOrder > 0 en orden,
+    // luego secuencia vecino más cercano (greedy TSP) desde origen / última parada con GPS,
+    // y al final entregadas/canceladas.
+    final active = list.where((d) => d.status != 'entregada' && d.status != 'cancelada').toList();
+    final done = list.where((d) => d.status == 'entregada' || d.status == 'cancelada').toList();
+
+    final withStop = active.where((d) => d.stopOrder > 0).toList()
+      ..sort((a, b) {
+        final r = a.route.compareTo(b.route);
+        if (r != 0) return r;
+        final s = a.stopOrder.compareTo(b.stopOrder);
+        return s != 0 ? s : a.id.compareTo(b.id);
+      });
+
+    final pool = active.where((d) => d.stopOrder <= 0).toList();
+    final greedy = <Delivery>[];
+    var cursor = effectiveOrigin;
+    if (withStop.isNotEmpty) {
+      for (final d in withStop.reversed) {
+        final pt = GeoService.parse(d.lat, d.lng);
+        if (pt != null) {
+          cursor = pt;
+          break;
+        }
+      }
+    }
+    while (pool.isNotEmpty) {
+      if (cursor == null) {
+        pool.sort((a, b) => a.id.compareTo(b.id));
+        greedy.addAll(pool);
+        break;
+      }
+      var bestIdx = 0;
+      var bestDist = double.infinity;
+      for (var i = 0; i < pool.length; i++) {
+        final pt = GeoService.parse(pool[i].lat, pool[i].lng);
+        if (pt == null) continue;
+        final dist = GeoService.distanceMeters(cursor, pt);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = i;
+        }
+      }
+      if (bestDist == double.infinity) {
+        greedy.addAll(pool);
+        break;
+      }
+      final chosen = pool.removeAt(bestIdx);
+      greedy.add(chosen);
+      cursor = GeoService.parse(chosen.lat, chosen.lng) ?? cursor;
+    }
+
+    return [...withStop, ...greedy, ...done];
+  }
+
   @override
   State<DeliveriesPage> createState() => _DeliveriesPageState();
 }
@@ -26,6 +133,9 @@ class DeliveriesPage extends StatefulWidget {
 class _DeliveriesPageState extends State<DeliveriesPage> {
   String? _date;
   String _status = 'abiertas';
+  String _sortMode = 'optimized';
+  RoutePoint? _driverOrigin;
+  bool _locatingSort = false;
   Future<List<Delivery>>? _future;
   Timer? _refreshTimer;
   Timer? _heartbeatTimer;
@@ -43,6 +153,11 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
       OfflineQueue.init()
           .then((_) => OfflineQueue.flushAll())
           .catchError((_) => 0),
+    );
+    unawaited(
+      GeoService.currentPosition().then((pt) {
+        if (mounted && pt != null) setState(() => _driverOrigin = pt);
+      }).catchError((_) => null),
     );
     _reload();
     _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
@@ -223,20 +338,62 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
   }
 
   List<Delivery> _filter(List<Delivery> rows) {
-    switch (_status) {
-      case 'abiertas':
-        return rows
-            .where((d) =>
-                d.status == 'programada' ||
-                d.status == 'en_ruta' ||
-                d.status == 'fallida')
-            .toList();
-      case 'fallidas':
-        return rows.where((d) => d.status == 'fallida').toList();
-      case 'entregadas':
-        return rows.where((d) => d.status == 'entregada').toList();
-      default:
-        return rows;
+    final filtered = switch (_status) {
+      'abiertas' => rows
+          .where((d) =>
+              d.status == 'programada' ||
+              d.status == 'en_ruta' ||
+              d.status == 'fallida')
+          .toList(),
+      'fallidas' => rows.where((d) => d.status == 'fallida').toList(),
+      'entregadas' => rows.where((d) => d.status == 'entregada').toList(),
+      _ => rows,
+    };
+    return DeliveriesPage.sortDeliveries(
+      filtered,
+      mode: _sortMode,
+      origin: _driverOrigin,
+    );
+  }
+
+  int? _distanceMetersTo(Delivery d) {
+    final dest = GeoService.parse(d.lat, d.lng);
+    if (dest == null) return null;
+    final ref = _driverOrigin ?? GeoService.parse(d.branchLat, d.branchLng);
+    if (ref == null) return null;
+    return GeoService.distanceMeters(ref, dest).round();
+  }
+
+  Future<void> _refreshGpsAndOptimize() async {
+    if (_locatingSort) return;
+    setState(() => _locatingSort = true);
+    try {
+      final pos = await GeoService.currentPosition();
+      if (mounted && pos != null) {
+        setState(() {
+          _driverOrigin = pos;
+          _sortMode = 'optimized';
+        });
+      }
+      if (Session.can(['bodega', 'vendedor'])) {
+        await Api.post('/deliveries/optimize', {
+          if (_date != null) 'date': _date,
+          if (pos != null) 'origin': {'lat': pos.lat, 'lng': pos.lng},
+        });
+        if (mounted) await _reload();
+      }
+      if (mounted) {
+        toast(
+          context,
+          pos != null
+              ? 'Entregas ordenadas desde tu ubicación actual'
+              : 'Entregas ordenadas por ruta optimizada',
+        );
+      }
+    } catch (_) {
+      if (mounted) toast(context, 'Orden local por cercanía actualizado');
+    } finally {
+      if (mounted) setState(() => _locatingSort = false);
     }
   }
 
@@ -535,15 +692,15 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
     late final List<Delivery> remaining;
     try {
       final rows = await Api.getList('/deliveries');
-      remaining = rows.map(Delivery.fromJson)
-          .where((x) => x.status == 'programada' || x.status == 'en_ruta')
-          .toList()
-        ..sort((a, b) {
-          final route = a.route.compareTo(b.route);
-          if (route != 0) return route;
-          final stop = a.stopOrder.compareTo(b.stopOrder);
-          return stop != 0 ? stop : a.id.compareTo(b.id);
-        });
+      final donePoint = GeoService.parse(d.lat, d.lng) ?? _driverOrigin;
+      remaining = DeliveriesPage.sortDeliveries(
+        rows
+            .map(Delivery.fromJson)
+            .where((x) => x.status == 'programada' || x.status == 'en_ruta')
+            .toList(),
+        mode: 'nearest',
+        origin: donePoint,
+      );
     } catch (e) {
       if (mounted) toast(context, 'No se pudo consultar las siguientes entregas: $e', error: true);
       return;
@@ -1269,6 +1426,38 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                   ],
                 ),
               ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final s in [
+                      ['optimized', 'Ruta optimizada'],
+                      ['nearest', 'Más cercana'],
+                      ['date', 'Por fecha'],
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: FilterChip(
+                          label: Text(s[1], style: const TextStyle(fontSize: 12)),
+                          selected: _sortMode == s[0],
+                          onSelected: (_) => setState(() => _sortMode = s[0]),
+                        ),
+                      ),
+                    ActionChip(
+                      avatar: _locatingSort
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.route_outlined, size: 16),
+                      label: const Text('Optimizar GPS', style: TextStyle(fontSize: 12)),
+                      onPressed: _locatingSort ? null : _refreshGpsAndOptimize,
+                    ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 12),
               if (_trackingActive) ...[
                 AppCard(
@@ -1343,8 +1532,11 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                   message: 'No hay entregas para este filtro.',
                 )
               else
-                ...rows.map(
-                  (d) => Padding(
+                ...rows.asMap().entries.map((entry) {
+                  final idx = entry.key;
+                  final d = entry.value;
+                  final distM = _distanceMetersTo(d);
+                  return Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: AppCard(
                       child: Column(
@@ -1353,11 +1545,28 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                           Row(
                             children: [
                               Expanded(
-                                child: Text(
-                                  'Entrega #${d.id}',
-                                  style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w800),
+                                child: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      'Entrega #${d.id}',
+                                      style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800),
+                                    ),
+                                    if (d.status != 'entregada' && d.status != 'cancelada')
+                                      StatusChip(
+                                        label: d.stopOrder > 0
+                                            ? 'Parada #${d.stopOrder}${distM != null ? ' · ${GeoService.formatDistance(distM)}' : ''}'
+                                            : distM != null
+                                                ? '#${idx + 1} · a ${GeoService.formatDistance(distM)}'
+                                                : 'Orden #${idx + 1}',
+                                        color: idx == 0 ? AppColors.brand : AppColors.info,
+                                        compact: true,
+                                      ),
+                                  ],
                                 ),
                               ),
                               StatusChip(
@@ -1537,8 +1746,8 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                         ],
                       ),
                     ),
-                  ),
-                ),
+                  );
+                }),
             ],
           );
         },

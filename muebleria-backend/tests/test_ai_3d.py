@@ -91,6 +91,56 @@ def test_bedroom_suite_with_towers_and_foot_bench():
     assert any("Colcha superior" in lbl for lbl in labels)
     assert any(p["color_hex"] == "#2d4d34" for p in spec["parts"])
     assert len(spec["detected_items"]) == 3
+    assert spec["model"]
     assert spec["detected_items"][1]["shape_3d"] == "ottomano"
     assert spec["detected_items"][2]["shape_3d"] == "comoda"
     assert len(spec["detected_items"][2]["parts"]) >= 6
+
+
+def test_multi_item_living_room_scene_has_models_dimensions_and_curved_round_parts():
+    raw = {
+        "shape_3d": "sofa",
+        "category": "sala",
+        "name": "Sofá Curvo Bouclé 3 Plazas",
+        "model": "Venecia Curvo",
+        "width_cm": 230,
+        "height_cm": 82,
+        "depth_cm": 96,
+        "color_hex": "#dfd8ce",
+        "material": "tela",
+        "visual_features": {"is_curved": True, "cushion_count": 3, "pillow_count": 2},
+        "detected_items": [
+            {
+                "name": "Sofá Curvo Bouclé 3 Plazas",
+                "model": "Venecia Curvo",
+                "shape_3d": "sofa",
+                "category": "sala",
+                "width_cm": 230,
+                "height_cm": 82,
+                "depth_cm": 96,
+                "color_hex": "#dfd8ce",
+                "material": "tela",
+                "visual_features": {"is_curved": True, "cushion_count": 3},
+            },
+            {
+                "name": "Mesa de Centro Redonda Roble",
+                "shape_3d": "mesa-centro",
+                "category": "sala",
+                "width_cm": 95,
+                "height_cm": 40,
+                "depth_cm": 95,
+                "color_hex": "#7b5336",
+                "material": "madera",
+                "visual_features": {"table_shape": "round"},
+            },
+        ],
+    }
+
+    spec = normalize_spec(raw)
+    assert spec["model"] == "Venecia Curvo"
+    assert any("Corona cojín" in p["label"] or "Rodillo brazo" in p["label"] for p in spec["parts"])
+    assert len(spec["detected_items"]) == 2
+    mesa = spec["detected_items"][1]
+    assert mesa["model"]
+    assert mesa["width_cm"] == 95 and mesa["height_cm"] == 40
+    assert len(mesa["parts"]) >= 4
