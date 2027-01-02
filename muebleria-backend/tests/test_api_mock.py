@@ -1858,6 +1858,33 @@ def test_ola2a_moratorio_promesas_apartado_y_reestructuracion(monkeypatch):
     assert all(inst["paid"] == 0 for inst in d_after["installments"])
 
 
+def test_ola2b_public_catalog_no_pii_or_cost(monkeypatch):
+    _install_fake_db(monkeypatch)
+    client = _make_client()
+    token = client.post("/api/login", json={"username": "admin", "password": "secreto123"}).json()["token"]
+    h = {"Authorization": f"Bearer {token}"}
+
+    prod = client.post(
+        "/api/products",
+        headers=h,
+        json={"sku": "PUB-1", "name": "Comedor Público", "price_cash": 9000, "price_credit": 10800, "cost": 4500},
+    ).json()
+    assert client.post(f"/api/products/{prod['id']}/adjust", headers=h, json={"qty": 4, "reason": "Inicial"}).status_code == 200
+
+    # Sin token: /api/public/catalog y /api/public/products/{id} funcionan y nunca exponen cost
+    cat_res = client.get("/api/public/catalog")
+    assert cat_res.status_code == 200
+    body = cat_res.json()
+    assert "business" in body
+    pub_prod = next(p for p in body["products"] if p["id"] == prod["id"])
+    assert "cost" not in pub_prod and pub_prod["available"] == 4
+
+    det_res = client.get(f"/api/public/products/{prod['id']}")
+    assert det_res.status_code == 200
+    assert "cost" not in det_res.json()["product"]
+
+
+
 
 
 

@@ -64,7 +64,8 @@ import {
   FileDown,
   MessageCircle,
 } from 'lucide-react';
-import { exportStructuredPdf, printCleanSheet } from '@lib/utils/print';
+import { downloadSaleDocumentPdf } from '@lib/utils/docPdf';
+import { printCleanSheet } from '@lib/utils/print';
 
 export function SaleDetailPage() {
   const { id } = useParams();
@@ -780,9 +781,12 @@ export function SaleDetailPage() {
                     <Button
                       type="button"
                       leftIcon={<FileDown className="h-4 w-4" />}
-                      onClick={() => void exportStructuredPdf(`venta-${formatFolio(sale.id)}-${selectedDoc}.pdf`)}
+                      onClick={() => {
+                        downloadSaleDocumentPdf(sale, selectedDoc, settings);
+                        toastHelpers.success('PDF vectorial descargado');
+                      }}
                     >
-                      Guardar PDF
+                      Guardar PDF vectorial
                     </Button>
                     <Button type="button" variant="outline" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()}>
                       Imprimir

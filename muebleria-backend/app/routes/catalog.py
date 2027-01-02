@@ -365,6 +365,70 @@ def is_low_stock(product: dict[str, Any], reserved_qty: int = 0) -> bool:
     return available <= min_s
 
 
+def _public_business_info() -> dict[str, Any]:
+    stored = out(col("settings").find_one({"_id": 1})) or {}
+    return {
+        "name": stored.get("name") or "Nova Furniture",
+        "address": stored.get("address") or "Av. Niños Héroes #2021",
+        "city": stored.get("city") or "Nuevo Laredo, Tamps.",
+        "phone": stored.get("phone") or "867-104-81-42",
+        "whatsapp_prefix": stored.get("whatsapp_prefix") or "52",
+    }
+
+
+def _public_product_shape(p: dict[str, Any], reserved_qty: int) -> dict[str, Any]:
+    stock = int(p.get("stock") or 0)
+    return {
+        "id": p["id"],
+        "sku": p.get("sku") or "",
+        "name": p.get("name") or "",
+        "model": p.get("model"),
+        "color": p.get("color"),
+        "size": p.get("size"),
+        "category": p.get("category"),
+        "shape_3d": p.get("shape_3d"),
+        "width_cm": p.get("width_cm"),
+        "height_cm": p.get("height_cm"),
+        "depth_cm": p.get("depth_cm"),
+        "material": p.get("material"),
+        "color_hex": p.get("color_hex"),
+        "image_url": p.get("image_url"),
+        "spec_3d": p.get("spec_3d"),
+        "price_cash": p.get("price_cash", 0),
+        "price_credit": p.get("price_credit", 0),
+        "available": max(0, stock - int(reserved_qty or 0)),
+        "stock": stock,
+        "reserved": int(reserved_qty or 0),
+        "min_stock": 0,
+        "active": True,
+    }
+
+
+@router.get("/public/catalog")
+def get_public_catalog(q: str = ""):
+    flt: dict[str, Any] = {"active": True, "tutorial_session_id": {"$exists": False}}
+    if q:
+        flt["$or"] = [{"name": like(q)}, {"sku": like(q)}]
+    rows = find("products", flt, sort=[("name", 1)], limit=200)
+    reserved = reserved_by_product()
+    return {
+        "business": _public_business_info(),
+        "products": [_public_product_shape(p, int(reserved.get(p["id"], 0) or 0)) for p in rows],
+    }
+
+
+@router.get("/public/products/{product_id}")
+def get_public_product(product_id: int):
+    p = by_id("products", product_id)
+    if not p or not p.get("active") or p.get("tutorial_session_id"):
+        fail("Producto no disponible", 404)
+    reserved = reserved_by_product()
+    return {
+        "business": _public_business_info(),
+        "product": _public_product_shape(p, int(reserved.get(p["id"], 0) or 0)),
+    }
+
+
 @router.get("/products")
 def list_products(q: str = "", user: dict[str, Any] = Depends(require_roles("vendedor", "bodega", "cobrador", "repartidor"))):
     rows = find(

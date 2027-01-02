@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { BrandLogo } from '@components/ui/BrandLogo';
+import { QrBadge } from '@components/ui/QrBadge';
 import type { ProductRecord } from '@lib/types';
 import {
   TAG_PAGE_HEIGHT,
@@ -75,6 +76,13 @@ interface PrintPriceTagProps {
   product: ProductRecord;
 }
 
+function productQrUrl(productId: number): string {
+  if (typeof window === 'undefined' || window.location.protocol === 'file:') {
+    return `NF-SKU-${productId}`;
+  }
+  return `${window.location.origin}/catalogo/${productId}`;
+}
+
 export function PrintPriceTag({ product }: PrintPriceTagProps) {
   return (
     <div className="nova-print-root nova-print-sheet nova-price-tag bg-white text-neutral-900 flex flex-col items-center justify-center text-center p-8">
@@ -83,7 +91,8 @@ export function PrintPriceTag({ product }: PrintPriceTagProps) {
       </div>
       <p className="text-[44pt] leading-none font-black tabular-nums">{formatPriceShort(product.price_cash)}</p>
       <p className="text-[14pt] font-bold uppercase tracking-[0.06em] mt-4">{product.name}</p>
-      <p className="text-[10pt] text-neutral-500 mt-2">Nova Furniture · MXN</p>
+      <p className="text-[10pt] text-neutral-500 mt-2 mb-3">Nova Furniture · MXN</p>
+      <QrBadge value={productQrUrl(product.id)} size={54} label={product.sku} />
     </div>
   );
 }
@@ -242,6 +251,15 @@ export function PrintPriceTags({
               >
                 {product.name}
               </p>
+              {lay.width >= 150 && lay.height >= 125 && (
+                <div className="pointer-events-none absolute bottom-1.5 left-1.5">
+                  <QrBadge
+                    value={productQrUrl(product.id)}
+                    size={26}
+                    className="inline-flex rounded border border-neutral-300 bg-white p-0.5"
+                  />
+                </div>
+              )}
               <button
                 type="button"
                 aria-label={`Cambiar tamaño de etiqueta ${product.name}`}

@@ -1,4 +1,5 @@
 import { BrandLogo } from '@components/ui/BrandLogo';
+import { QrBadge } from '@components/ui/QrBadge';
 import type { SaleDetail, SalePaymentRecord } from '@lib/types';
 import { BUSINESS } from '../../business';
 import { useSettings } from '@hooks/useApi';
@@ -9,22 +10,8 @@ interface PrintDocsProps {
   doc: string;
 }
 
-function VerificationMark({ folio, docType }: { folio: string; docType: string }) {
-  const seed = (folio + docType).split('').reduce((a, c) => a + c.charCodeAt(0), 0);
-  const cells = Array.from({ length: 25 }, (_, i) => ((seed * (i + 7)) % 11) > 4);
-  return (
-    <div className="inline-flex flex-col items-center gap-1 p-2 rounded-lg border border-neutral-200 bg-neutral-50">
-      <svg width="46" height="46" viewBox="0 0 25 25" aria-hidden="true">
-        <rect width="25" height="25" fill="#ffffff" />
-        {cells.map((filled, idx) => {
-          const x = (idx % 5) * 5;
-          const y = Math.floor(idx / 5) * 5;
-          return filled ? <rect key={idx} x={x} y={y} width="4.2" height="4.2" fill="#231f1d" rx="0.6" /> : null;
-        })}
-      </svg>
-      <span className="text-[9px] font-mono tracking-wider text-neutral-500 uppercase">{folio}</span>
-    </div>
-  );
+function VerificationMark({ folio, docType, total, dayIso }: { folio: string; docType: string; total: number; dayIso: string }) {
+  return <QrBadge value={`NF|V:${folio}|D:${docType}|T:${total.toFixed(2)}|F:${dayIso}`} size={52} label={folio} />;
 }
 
 export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
@@ -78,7 +65,7 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
             </p>
             {s.seller && <p className="text-[11px] text-neutral-500">Vendedor: {s.seller}</p>}
           </div>
-          <VerificationMark folio={folioStr} docType={doc} />
+          <VerificationMark folio={folioStr} docType={doc} total={s.total} dayIso={s.day} />
         </div>
       </div>
 

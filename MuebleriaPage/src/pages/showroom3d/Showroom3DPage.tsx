@@ -7,6 +7,8 @@ import {
   CardHeader,
   Button,
   Badge,
+  Modal,
+  QrBadge,
   Tabs,
   TabsList,
   TabsTrigger,
@@ -44,6 +46,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   CreditCard,
+  QrCode,
+  Download,
 } from 'lucide-react';
 import { cn } from '@lib/utils/cn';
 
@@ -124,6 +128,7 @@ export function Showroom3DPage() {
   const [localColorOverride, setLocalColorOverride] = useState<Record<number, string>>({});
   const [localSpecOverride, setLocalSpecOverride] = useState<Record<number, ProductRecord['spec_3d']>>({});
   const [quoteQuincenas, setQuoteQuincenas] = useState(12);
+  const [shareQrProduct, setShareQrProduct] = useState<ProductRecord | null>(null);
 
   // Room planner state
   const [roomWidth, setRoomWidth] = useState(4.5);
@@ -131,6 +136,22 @@ export function Showroom3DPage() {
   const [finishKey, setFinishKey] = useState('roble');
   const [roomItems, setRoomItems] = useState<PlacedRoomItem[]>([]);
   const [selectedRoomUid, setSelectedRoomUid] = useState<string | null>(null);
+
+  const exportRoomPng = () => {
+    const canvas = document.querySelector<HTMLCanvasElement>('#room-planner-canvas-wrap canvas');
+    if (!canvas) {
+      toastHelpers.warning('No se encontró el lienzo del simulador');
+      return;
+    }
+    const url = canvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `diseno-cuarto-${roomWidth}x${roomDepth}m.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    toastHelpers.success('Imagen PNG del simulador descargada');
+  };
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -568,6 +589,9 @@ export function Showroom3DPage() {
                           >
                             Probar en habitación
                           </Button>
+                          <Button type="button" variant="outline" size="sm" leftIcon={<QrCode className="h-4 w-4" />} onClick={() => setShareQrProduct(activeProduct)}>
+                            Compartir ficha + QR
+                          </Button>
                           <Button type="button" variant="outline" size="sm" leftIcon={<Share2 className="h-4 w-4" />} onClick={handleShareWhatsApp}>
                             WhatsApp
                           </Button>
@@ -611,7 +635,7 @@ export function Showroom3DPage() {
           {/* TAB 3: Simulador de Espacio (Room Planner 3D) */}
           <TabsContent value="simulador">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              <div className="lg:col-span-8 space-y-4">
+              <div id="room-planner-canvas-wrap" className="lg:col-span-8 space-y-4">
                 <RoomPlanner3D
                   roomWidthM={roomWidth}
                   roomDepthM={roomDepth}
@@ -803,15 +827,26 @@ export function Showroom3DPage() {
                       </div>
                     </div>
 
-                    <Button
-                      type="button"
-                      fullWidth
-                      disabled={roomItems.length === 0}
-                      leftIcon={<ShoppingCart className="h-4 w-4" />}
-                      onClick={handleSellRoom}
-                    >
-                      Vender o cotizar este espacio
-                    </Button>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        fullWidth
+                        leftIcon={<Download className="h-4 w-4" />}
+                        onClick={exportRoomPng}
+                      >
+                        Exportar PNG
+                      </Button>
+                      <Button
+                        type="button"
+                        fullWidth
+                        disabled={roomItems.length === 0}
+                        leftIcon={<ShoppingCart className="h-4 w-4" />}
+                        onClick={handleSellRoom}
+                      >
+                        Cotizar / vender
+                      </Button>
+                    </div>
                   </CardContent>
                 </Card>
               </div>
@@ -839,6 +874,51 @@ export function Showroom3DPage() {
           </TabsContent>
         </Tabs>
       )}
+
+      {shareQrProduct && (() => {
+        const catalogUrl =
+          typeof window !== 'undefined' && window.location.protocol !== 'file:'
+            ? `${window.location.origin}/catalogo/${shareQrProduct.id}`
+            : `https://novafurniture.app/catalogo/${shareQrProduct.id}`;
+        return (
+          <Modal isOpen onClose={() => setShareQrProduct(null)} title={`Compartir ficha 3D · ${shareQrProduct.name}`} size="sm">
+            <div className="flex flex-col items-center text-center space-y-4">
+              <QrBadge value={catalogUrl} size={156} label={shareQrProduct.sku} />
+              <p className="text-xs text-neutral-500">
+                Tu cliente puede escanear este QR para rotar el mueble en 3D, ver sus medidas reales y pedirlo por WhatsApp sin iniciar sesión.
+              </p>
+              <div className="w-full p-2.5 rounded-lg bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 text-[11px] font-mono break-all">
+                {catalogUrl}
+              </div>
+              <div className="flex w-full gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  fullWidth
+                  leftIcon={<Copy className="h-4 w-4" />}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(catalogUrl);
+                    toastHelpers.success('Enlace público copiado');
+                  }}
+                >
+                  Copiar enlace
+                </Button>
+                <Button
+                  type="button"
+                  fullWidth
+                  leftIcon={<Share2 className="h-4 w-4" />}
+                  onClick={() => {
+                    const msg = `${formatProductWhatsApp(shareQrProduct, settings?.name ?? 'Nova Furniture')}\n\n🔗 Ver modelo 3D y medidas: ${catalogUrl}`;
+                    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+                  }}
+                >
+                  WhatsApp
+                </Button>
+              </div>
+            </div>
+          </Modal>
+        );
+      })()}
     </div>
   );
 }

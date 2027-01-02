@@ -60,6 +60,16 @@ interface LicenseGateProps {
 }
 
 export function LicenseGate({ children, slot = 'web' }: LicenseGateProps) {
+  const isPublicRoute =
+    typeof window !== 'undefined' &&
+    (window.location.pathname.startsWith('/catalogo') || window.location.hash.startsWith('#/catalogo'));
+  if (isPublicRoute) {
+    return <>{children}</>;
+  }
+  return <LicenseGateInner slot={slot}>{children}</LicenseGateInner>;
+}
+
+function LicenseGateInner({ children, slot = 'web' }: LicenseGateProps) {
   const deviceQuery = useLicenseDevice(slot);
   const activate = useActivateLicense();
   const [token, setToken] = useState('');

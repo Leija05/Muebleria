@@ -16,6 +16,7 @@ export { Spinner, Skeleton, SkeletonText, SkeletonCard, SkeletonTable, OverlayLo
 export { KpiCard, type KpiTone } from './KpiCard';
 export { EmptyState } from './EmptyState';
 export { QueryErrorState } from './QueryErrorState';
+export { QrBadge } from './QrBadge';
 export { SearchFilterBar } from './SearchFilterBar';
 export {
   FormField,

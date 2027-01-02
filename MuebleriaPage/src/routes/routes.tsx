@@ -23,8 +23,25 @@ const AIStudioPage = lazy(() => import('@pages/ai/AIStudioPage').then((m) => ({ 
 const PriceListPage = lazy(() => import('@pages/reports/PriceListPage').then((m) => ({ default: m.PriceListPage })));
 const BitacoraPage = lazy(() => import('@pages/reports/BitacoraPage').then((m) => ({ default: m.BitacoraPage })));
 const PriceUpdatePage = lazy(() => import('@pages/admin/PriceUpdatePage').then((m) => ({ default: m.PriceUpdatePage })));
+const PublicCatalogPage = lazy(() => import('@pages/public/PublicCatalogPage').then((m) => ({ default: m.PublicCatalogPage })));
 
 export const routes = [
+  {
+    path: '/catalogo',
+    element: (
+      <PageWrapper>
+        <PublicCatalogPage />
+      </PageWrapper>
+    ),
+  },
+  {
+    path: '/catalogo/:productId',
+    element: (
+      <PageWrapper>
+        <PublicCatalogPage />
+      </PageWrapper>
+    ),
+  },
   {
     path: '/login',
     element: (

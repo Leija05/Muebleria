@@ -7,7 +7,8 @@ import { useQuotes, useSettings } from '@hooks/useApi';
 import { day, mxn, todayMatamorosIso } from '@lib/utils/format';
 import { formatQuoteWhatsApp } from '@lib/utils/whatsapp';
 import type { QuoteRecord } from '@lib/types';
-import { Plus, Printer, ArrowRight, Share2 } from 'lucide-react';
+import { Plus, Printer, ArrowRight, Share2, FileDown } from 'lucide-react';
+import { downloadQuotePdf } from '@lib/utils/docPdf';
 import { printCleanSheet } from '@lib/utils/print';
 
 export function QuotesPage() {
@@ -71,6 +72,15 @@ export function QuotesPage() {
         const disabled = r.status === 'convertida' || r.valid_until < todayIso;
         return (
           <div className="flex justify-end gap-1.5">
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              leftIcon={<FileDown className="h-3.5 w-3.5" />}
+              onClick={() => downloadQuotePdf(r, settings)}
+            >
+              PDF
+            </Button>
             <Button
               type="button"
               size="xs"

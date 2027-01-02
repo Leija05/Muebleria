@@ -5,6 +5,8 @@ import { FormField } from '@components/ui/FormField';
 import { buildMeshTriangles } from '@components/three/zbuffer3DRenderer';
 import { todayMatamorosIso } from '@lib/utils/format';
 import { buildCreditApplicationPdfBytes } from '@lib/utils/creditApplicationPdf';
+import { buildQuotePdfBytes, buildSaleDocumentPdfBytes } from '@lib/utils/docPdf';
+import { encodeQrMatrix } from '@lib/utils/qrMatrix';
 import { buildSpreadsheetWorkbook } from '@lib/utils/spreadsheetExport';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { PrintPriceList, PrintPriceTags } from '@components/print/PrintPriceList';
@@ -447,5 +449,75 @@ describe('Solicitud de Crédito PDF 100% vectorial (1 página Carta)', () => {
     expect(text).toContain('/Encoding /WinAnsiEncoding');
     expect(text).not.toContain('/Subtype /Image');
     expect(text).toContain('%%EOF');
+  });
+});
+
+describe('Ola 2B · QR real y PDFs vectoriales de venta y cotización', () => {
+  it('genera matriz QR ISO válida con patrones buscadores en las 3 esquinas', () => {
+    const matrix = encodeQrMatrix('https://novafurniture.app/catalogo/15');
+    const n = matrix.length;
+    expect(n).toBeGreaterThanOrEqual(21);
+    expect(n).toBe((matrix[0] ?? []).length);
+    // Centro de los 3 finder patterns (arriba-izq, arriba-der, abajo-izq)
+    expect(matrix[3]?.[3]).toBe(true);
+    expect(matrix[3]?.[n - 4]).toBe(true);
+    expect(matrix[n - 4]?.[3]).toBe(true);
+    // Borde blanco del finder pattern arriba-izq en (7,7)
+    expect(matrix[7]?.[7]).toBe(false);
+  });
+
+  it('genera PDF vectorial válido para Nota de Venta y Cotización', () => {
+    const salePdf = buildSaleDocumentPdfBytes(
+      {
+        id: 42,
+        customer_id: 1,
+        customer: 'Laura Garza',
+        phone: '8670001122',
+        seller_id: 1,
+        seller: 'Vendedor',
+        type: 'credito',
+        status: 'activa',
+        subtotal: 12000,
+        discount: 0,
+        total: 12000,
+        down_payment: 2000,
+        paid: 2000,
+        balance: 10000,
+        overdue: 0,
+        frequency: 'quincenal',
+        num_payments: 4,
+        items: [{ id: 1, product_id: 1, sku: 'SALA-1', name: 'Sala Verona', qty: 1, unit_price: 12000, delivered_qty: 0 }],
+        installments: [{ number: 1, due_date: '2027-02-01', amount: 2500 }],
+        day: '2027-01-02',
+        created_at: '2027-01-02T12:00:00Z',
+        deliveries: [],
+        payments: [],
+      },
+      'pagare',
+      { name: 'Nova Furniture' }
+    );
+    const saleText = new TextDecoder('latin1').decode(salePdf);
+    expect(saleText.startsWith('%PDF-1.4\n')).toBe(true);
+    expect(saleText).toContain('/BaseFont /Helvetica');
+    expect(saleText).toContain('%%EOF');
+
+    const quotePdf = buildQuotePdfBytes(
+      {
+        id: 9,
+        customer_id: 1,
+        customer: 'Carlos Ruiz',
+        seller_id: 1,
+        seller: 'Vendedor',
+        items: [{ product_id: 1, sku: 'SOF-9', name: 'Sofá Milán', qty: 1, price_cash: 8500, price_credit: 9900 }],
+        total_cash: 8500,
+        total_credit: 9900,
+        valid_until: '2027-01-20',
+        created_at: '2027-01-02T12:00:00Z',
+      },
+      { name: 'Nova Furniture' }
+    );
+    const quoteText = new TextDecoder('latin1').decode(quotePdf);
+    expect(quoteText.startsWith('%PDF-1.4\n')).toBe(true);
+    expect(quoteText).toContain('%%EOF');
   });
 });
