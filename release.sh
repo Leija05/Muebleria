@@ -178,25 +178,30 @@ bump_semver() {
 }
 
 read_mobile_pubspec_version() {
-  node -e "
-    const fs = require('fs');
-    const txt = fs.readFileSync(process.argv[1], 'utf8');
-    const m = /^version:\s*([0-9]+\.[0-9]+\.[0-9]+)(?:\+([0-9]+))?/m.exec(txt);
-    if (!m) process.exit(1);
-    console.log(m[1] + ' ' + (m[2] || '1'));
-  " "$MOBILE_DIR/pubspec.yaml"
+  (
+    cd "$MOBILE_DIR"
+    node -e "
+      const fs = require('fs');
+      const txt = fs.readFileSync('pubspec.yaml', 'utf8');
+      const m = /^version:\s*([0-9]+\.[0-9]+\.[0-9]+)(?:\+([0-9]+))?/m.exec(txt);
+      if (!m) process.exit(1);
+      console.log(m[1] + ' ' + (m[2] || '1'));
+    "
+  )
 }
 
 write_mobile_pubspec_version() {
-  node -e "
-    const fs = require('fs');
-    const path = process.argv[1];
-    const ver = process.argv[2];
-    const build = process.argv[3];
-    const txt = fs.readFileSync(path, 'utf8');
-    const next = txt.replace(/^version:\s*[^\r\n]+/m, 'version: ' + ver + '+' + build);
-    fs.writeFileSync(path, next, 'utf8');
-  " "$MOBILE_DIR/pubspec.yaml" "$1" "$2"
+  (
+    cd "$MOBILE_DIR"
+    node -e "
+      const fs = require('fs');
+      const ver = process.argv[1];
+      const build = process.argv[2];
+      const txt = fs.readFileSync('pubspec.yaml', 'utf8');
+      const next = txt.replace(/^version:\s*[^\r\n]+/m, 'version: ' + ver + '+' + build);
+      fs.writeFileSync('pubspec.yaml', next, 'utf8');
+    " "$1" "$2"
+  )
 }
 
 # Pregunta interactiva si no se especificó modalidad por flag y no hay -y
