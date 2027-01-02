@@ -52,6 +52,21 @@ ok()   { printf "${C_GREEN}[OK]${C_RESET} %s\n" "$*"; }
 warn() { printf "${C_YELLOW}[AVISO]${C_RESET} %s\n" "$*"; }
 err()  { printf "${C_RED}[ERROR]${C_RESET} %s\n" "$*" >&2; exit 1; }
 
+CURRENT_STEP="Inicialización"
+on_exit() {
+  local rc=$?
+  trap - EXIT
+  if [[ $rc -ne 0 ]]; then
+    printf "\n${C_RED}[FALLO]${C_RESET} El release se detuvo en: ${C_BOLD}%s${C_RESET} (código %d)\n" "$CURRENT_STEP" "$rc" >&2
+  fi
+  if [[ -t 0 && "$AUTO_YES" == false ]]; then
+    printf "\n"
+    read -r -p "Presiona Enter para cerrar esta ventana..." _ || true
+  fi
+  exit "$rc"
+}
+trap on_exit EXIT
+
 usage() {
   cat <<'EOF'
 Nova Furniture - Compilador y Publicador de Releases (GitHub)
@@ -365,12 +380,14 @@ fi
 
 # 2. Pruebas y validación de calidad
 if [[ "$SKIP_TESTS" == false ]]; then
+  CURRENT_STEP="Pruebas backend (pytest)"
   log "Ejecutando pruebas de backend (pytest)..."
   cd "$BACKEND_DIR"
   "$PY_BIN" -m pytest -v
   ok "Backend pytest aprobado"
 
   if [[ "$WITH_DESKTOP" == true ]]; then
+    CURRENT_STEP="Validación frontend (typecheck / lint / vitest)"
     log "Validando frontend Web/Escritorio (typecheck, lint, vitest)..."
     cd "$WEB_DIR"
     npm run typecheck
@@ -380,6 +397,7 @@ if [[ "$SKIP_TESTS" == false ]]; then
   fi
 
   if [[ "$WITH_APK" == true ]]; then
+    CURRENT_STEP="Validación Flutter (analyze / test)"
     log "Validando app móvil Flutter (analyze + test)..."
     cd "$MOBILE_DIR"
     flutter analyze
@@ -406,6 +424,7 @@ PORTABLE_NAME=""
 APK_NAME=""
 
 if [[ "$WITH_DESKTOP" == true ]]; then
+  CURRENT_STEP="Compilación bundle web (Vite)"
   log "Compilando bundle web (Vite)..."
   cd "$WEB_DIR"
   npm run build
@@ -416,6 +435,7 @@ if [[ "$WITH_DESKTOP" == true ]]; then
     TARGETS+=("portable")
   fi
 
+  CURRENT_STEP="Empaquetado Electron Builder (Windows)"
   log "Empaquetando aplicación de escritorio Windows con Electron Builder (${TARGETS[*]})..."
   npx electron-builder --win "${TARGETS[@]}" --publish never
   ok "Instalador Windows generado"
@@ -439,6 +459,7 @@ fi
 
 # 4. Compilar APK móvil Flutter si corresponde
 if [[ "$WITH_APK" == true ]]; then
+  CURRENT_STEP="Compilación APK Flutter"
   log "Compilando APK release de Flutter (v$TARGET_MOBILE_VERSION) en MuebleriaMobil..."
   cd "$MOBILE_DIR"
   DART_ENV_ARGS=("--dart-define=APP_VERSION=$TARGET_MOBILE_VERSION")
@@ -493,6 +514,7 @@ if [[ -n "$(git status --porcelain)" ]]; then
   warn "Hay cambios locales sin commit en el repositorio; el tag $TAG_NAME apuntará al último commit ($BRANCH_NAME). Usa --commit-all si deseas incluirlos."
 fi
 
+CURRENT_STEP="Subiendo rama y etiqueta a GitHub"
 log "Subiendo rama '$BRANCH_NAME' y etiqueta '$TAG_NAME' a origin..."
 git push origin "$BRANCH_NAME"
 
@@ -509,6 +531,7 @@ git push origin "$TAG_NAME"
 ok "Código y tag $TAG_NAME sincronizados en GitHub"
 
 # 6. Crear o actualizar Release en GitHub
+CURRENT_STEP="Publicando Release en GitHub (gh release)"
 cd "$DIST_ELECTRON"
 
 USE_GENERATE_NOTES=true
