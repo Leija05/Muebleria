@@ -149,7 +149,8 @@ export function PrintPriceTags({
     const item = layouts[p.id] ?? fallbackLayouts[p.id];
     if (!item) return max;
     return Math.max(max, item.y + item.height + 24);
-  }, 560);
+  }, TAG_PAGE_HEIGHT);
+  const totalPages = Math.max(1, Math.ceil((maxBottom - 1) / TAG_PAGE_HEIGHT));
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragging) return;
@@ -171,140 +172,152 @@ export function PrintPriceTags({
   };
 
   return (
-    <div className="nova-print-root nova-print-sheet nova-print-tags-sheet bg-white text-neutral-900 rounded-xl border border-neutral-300 shadow-sm overflow-x-auto print:border-0 print:shadow-none print:overflow-visible">
-      <div
-        ref={containerRef}
-        onPointerMove={handlePointerMove}
-        onPointerUp={stopDrag}
-        onPointerCancel={stopDrag}
-        style={{ width: `${TAG_SHEET_WIDTH}px`, minHeight: `${Math.max(560, maxBottom)}px` }}
-        className="relative mx-auto bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] print:bg-none select-none touch-none"
-      >
-        {Array.from({ length: Math.max(0, Math.floor((maxBottom - 1) / TAG_PAGE_HEIGHT)) }, (_, idx) => (
+    <div
+      ref={containerRef}
+      onPointerMove={handlePointerMove}
+      onPointerUp={stopDrag}
+      onPointerCancel={stopDrag}
+      className="nova-print-root nova-print-sheet nova-print-tags-sheet bg-white text-neutral-900 rounded-xl border border-neutral-300 shadow-sm overflow-x-auto print:border-0 print:shadow-none print:overflow-visible select-none touch-none"
+    >
+      {Array.from({ length: totalPages }, (_, pageIdx) => {
+        const pageStart = pageIdx * TAG_PAGE_HEIGHT;
+        const pageEnd = pageStart + TAG_PAGE_HEIGHT;
+        const pageProducts = products.filter((p) => {
+          const lay = layouts[p.id] ?? fallbackLayouts[p.id]!;
+          return lay.y >= pageStart && lay.y < pageEnd;
+        });
+
+        return (
           <div
-            key={`page-break-${idx}`}
-            style={{ top: `${(idx + 1) * TAG_PAGE_HEIGHT}px` }}
-            className="print-hidden pointer-events-none absolute inset-x-0 border-t border-dashed border-amber-500/70"
+            key={`tag-page-${pageIdx}`}
+            style={{ width: `${TAG_SHEET_WIDTH}px`, height: `${TAG_PAGE_HEIGHT}px` }}
+            className="nova-tag-page relative mx-auto bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] print:bg-none"
           >
-            <span className="ml-2 -mt-2.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
-              Salto de página {idx + 2}
-            </span>
-          </div>
-        ))}
-        {products.map((product) => {
-          const lay = layouts[product.id] ?? fallbackLayouts[product.id]!;
-          const isSelected = selectedTagId === product.id;
-          const logoMult = lay.logoScale ?? 1.15;
-          const maxLogoH = Math.max(36, Math.round(lay.height * 0.24));
-          const logoH = Math.round(Math.max(24, Math.min(maxLogoH, lay.height * 0.165 * logoMult)));
-          const priceSize = Math.round(Math.max(20, Math.min(48, Math.min(lay.width * 0.135, lay.height * 0.165) * lay.fontScale)));
-          const titleSize = Math.round(Math.max(10, Math.min(16, lay.width * 0.039 * lay.fontScale)));
-          const showQr = lay.width >= 150 && lay.height >= 120;
-          const qrSize = Math.round(Math.max(40, Math.min(62, Math.min(lay.width * 0.18, lay.height * 0.22))));
-
-          return (
-            <div
-              key={product.id}
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onSelectTag?.(product.id);
-                setDragging({
-                  id: product.id,
-                  mode: 'move',
-                  startX: e.clientX,
-                  startY: e.clientY,
-                  origX: lay.x,
-                  origY: lay.y,
-                  origW: lay.width,
-                  origH: lay.height,
-                });
-              }}
-              style={{
-                left: `${lay.x}px`,
-                top: `${lay.y}px`,
-                width: `${lay.width}px`,
-                height: `${lay.height}px`,
-              }}
-              className={`nova-price-tag-card absolute flex flex-col justify-between text-center rounded-xl px-3 py-2 cursor-move transition-shadow ${
-                isSelected
-                  ? 'border-2 border-[#b4532a] ring-2 ring-[#b4532a]/25 bg-white shadow-md print:border print:border-dashed print:border-neutral-400 print:ring-0 print:shadow-none'
-                  : 'border border-dashed border-neutral-400 bg-white/95 hover:border-neutral-700'
-              }`}
-            >
-              <span className="print-hidden absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded bg-neutral-100 px-1.5 py-0.5 text-[9px] font-bold text-neutral-500 pointer-events-none">
-                <Move className="h-2.5 w-2.5" /> Mover
-              </span>
-
-              <div className="shrink-0 pt-0.5 flex justify-center pointer-events-none">
-                <div className="rounded-xl border-2 border-neutral-900 bg-white px-3 py-1 shadow-sm inline-flex items-center justify-center max-w-full overflow-hidden">
-                  <BrandLogo
-                    size="custom"
-                    tone="dark"
-                    svgStyle={{ height: `${logoH}px`, width: 'auto', maxWidth: `${Math.max(100, lay.width - 38)}px` }}
-                  />
-                </div>
+            {pageIdx > 0 && (
+              <div className="print-hidden pointer-events-none absolute inset-x-0 top-0 border-t-2 border-dashed border-amber-500/80">
+                <span className="ml-2 -mt-3 inline-block rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                  Página {pageIdx + 1}
+                </span>
               </div>
+            )}
 
-              <div className="min-h-0 my-auto py-0.5 pointer-events-none">
-                <p
-                  style={{ fontSize: `${priceSize}px` }}
-                  className="leading-none font-black tabular-nums tracking-tight text-neutral-950"
-                >
-                  {formatPriceShort(product.price_cash)}
-                </p>
-                <p
-                  style={{ fontSize: `${titleSize}px` }}
-                  className="font-extrabold uppercase tracking-[0.03em] leading-snug mt-1 line-clamp-2 text-neutral-800"
-                >
-                  {product.name}
-                </p>
-              </div>
+            {pageProducts.map((product) => {
+              const lay = layouts[product.id] ?? fallbackLayouts[product.id]!;
+              const localTop = Math.max(0, lay.y - pageStart);
+              const isSelected = selectedTagId === product.id;
+              const logoMult = lay.logoScale ?? 1.25;
+              const maxLogoH = Math.max(44, Math.round(lay.height * 0.27));
+              const logoH = Math.round(Math.max(30, Math.min(maxLogoH, lay.height * 0.21 * logoMult)));
+              const priceSize = Math.round(Math.max(20, Math.min(44, Math.min(lay.width * 0.128, lay.height * 0.155) * lay.fontScale)));
+              const titleSize = Math.round(Math.max(10, Math.min(15, lay.width * 0.038 * lay.fontScale)));
+              const showQr = lay.width >= 150 && lay.height >= 120;
+              const qrSize = Math.round(Math.max(40, Math.min(58, Math.min(lay.width * 0.17, lay.height * 0.21))));
 
-              <div className="shrink-0 flex items-end justify-between gap-2 pt-1.5 border-t border-neutral-200 pointer-events-none">
-                <div className="text-left min-w-0 pb-0.5">
-                  <p className="text-[9px] font-extrabold uppercase tracking-[0.08em] text-[#b4532a] leading-tight">Contado · MXN</p>
-                  <p className="text-[9px] font-semibold text-neutral-500 truncate leading-tight">{product.sku}</p>
-                </div>
-                {showQr && (
-                  <div className="flex items-center gap-1.5 shrink-0 pr-6 print:pr-0">
-                    <span className="text-[8px] font-extrabold uppercase tracking-[0.06em] text-neutral-600 leading-tight text-right">
-                      Escanea<br />ficha
-                    </span>
-                    <QrBadge
-                      value={productQrUrl(product.id, publicCatalogUrl)}
-                      size={qrSize}
-                      className="inline-flex rounded-lg border-2 border-neutral-900 bg-white p-1"
-                    />
+              return (
+                <div
+                  key={product.id}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onSelectTag?.(product.id);
+                    setDragging({
+                      id: product.id,
+                      mode: 'move',
+                      startX: e.clientX,
+                      startY: e.clientY,
+                      origX: lay.x,
+                      origY: lay.y,
+                      origW: lay.width,
+                      origH: lay.height,
+                    });
+                  }}
+                  style={{
+                    left: `${lay.x}px`,
+                    top: `${localTop}px`,
+                    width: `${lay.width}px`,
+                    height: `${lay.height}px`,
+                  }}
+                  className={`nova-price-tag-card absolute flex flex-col justify-between text-center rounded-xl px-3 py-2 cursor-move transition-shadow ${
+                    isSelected
+                      ? 'border-2 border-[#b4532a] ring-2 ring-[#b4532a]/25 bg-white shadow-md print:border print:border-dashed print:border-neutral-400 print:ring-0 print:shadow-none'
+                      : 'border border-dashed border-neutral-400 bg-white/95 hover:border-neutral-700'
+                  }`}
+                >
+                  <span className="print-hidden absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded bg-neutral-100 px-1.5 py-0.5 text-[9px] font-bold text-neutral-500 pointer-events-none z-10">
+                    <Move className="h-2.5 w-2.5" /> Mover
+                  </span>
+
+                  <div className="shrink-0 pt-0.5 flex justify-center pointer-events-none">
+                    <div className="rounded-xl bg-neutral-950 px-4 py-1 shadow-sm inline-flex items-center justify-center max-w-full overflow-hidden">
+                      <BrandLogo
+                        size="custom"
+                        tone="light"
+                        svgStyle={{ height: `${logoH}px`, width: 'auto', maxWidth: `${Math.max(110, lay.width - 36)}px` }}
+                      />
+                    </div>
                   </div>
-                )}
-              </div>
 
-              <button
-                type="button"
-                aria-label={`Cambiar tamaño de etiqueta ${product.name}`}
-                title="Arrastra para cambiar tamaño"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  onSelectTag?.(product.id);
-                  setDragging({
-                    id: product.id,
-                    mode: 'resize',
-                    startX: e.clientX,
-                    startY: e.clientY,
-                    origX: lay.x,
-                    origY: lay.y,
-                    origW: lay.width,
-                    origH: lay.height,
-                  });
-                }}
-                className="print-hidden absolute bottom-1.5 right-1.5 h-6 w-6 rounded-md bg-[#b4532a] text-white grid place-items-center cursor-nwse-resize shadow-sm hover:bg-[#933e23]"
-              >
-                <Scaling className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          );
-        })}
-      </div>
+                  <div className="min-h-0 my-auto py-0.5 pointer-events-none">
+                    <p
+                      style={{ fontSize: `${priceSize}px` }}
+                      className="leading-none font-black tabular-nums tracking-tight text-neutral-950"
+                    >
+                      {formatPriceShort(product.price_cash)}
+                    </p>
+                    <p
+                      style={{ fontSize: `${titleSize}px` }}
+                      className="font-extrabold uppercase tracking-[0.03em] leading-snug mt-1 line-clamp-2 text-neutral-800"
+                    >
+                      {product.name}
+                    </p>
+                  </div>
+
+                  <div className="shrink-0 flex items-end justify-between gap-2 pt-1.5 border-t border-neutral-200 pointer-events-none">
+                    <div className="text-left min-w-0 pb-0.5">
+                      <p className="text-[9px] font-extrabold uppercase tracking-[0.08em] text-[#b4532a] leading-tight">Contado · MXN</p>
+                      <p className="text-[9px] font-semibold text-neutral-500 truncate leading-tight">{product.sku}</p>
+                    </div>
+                    {showQr && (
+                      <div className="flex items-center gap-1.5 shrink-0 pr-6 print:pr-0">
+                        <span className="text-[8px] font-extrabold uppercase tracking-[0.06em] text-neutral-600 leading-tight text-right">
+                          Escanea<br />ficha
+                        </span>
+                        <QrBadge
+                          value={productQrUrl(product.id, publicCatalogUrl)}
+                          size={qrSize}
+                          className="inline-flex rounded-lg border-2 border-neutral-900 bg-white p-1"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-label={`Cambiar tamaño de etiqueta ${product.name}`}
+                    title="Arrastra para cambiar tamaño"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onSelectTag?.(product.id);
+                      setDragging({
+                        id: product.id,
+                        mode: 'resize',
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        origX: lay.x,
+                        origY: lay.y,
+                        origW: lay.width,
+                        origH: lay.height,
+                      });
+                    }}
+                    className="print-hidden absolute bottom-1.5 right-1.5 h-6 w-6 rounded-md bg-[#b4532a] text-white grid place-items-center cursor-nwse-resize shadow-sm hover:bg-[#933e23]"
+                  >
+                    <Scaling className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
     </div>
   );
 }

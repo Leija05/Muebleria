@@ -407,6 +407,18 @@
     padding: 8mm 10mm !important;
   }
 
+  .nova-tag-page {
+    height: 256mm !important;
+    overflow: hidden !important;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .nova-tag-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
   .nova-price-tag-card {
     break-inside: avoid;
     page-break-inside: avoid;
