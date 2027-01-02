@@ -644,7 +644,15 @@ async def create_sale_payment(
     user: dict[str, Any] = Depends(require_roles("vendedor", "cobrador")),
 ):
     b = await request.json()
-    return tx(lambda s: add_payment(s, sale_id, b.get("amount"), b.get("method"), user["id"]))
+    idem_key = opt(b.get("idempotency_key"))
+    if idem_key:
+        prev = col("idempotency_keys").find_one({"key": idem_key, "user_id": user["id"], "path": f"payment:{sale_id}"})
+        if prev and isinstance(prev.get("result"), dict):
+            return prev["result"]
+    res = tx(lambda s: add_payment(s, sale_id, b.get("amount"), b.get("method"), user["id"]))
+    if idem_key:
+        insert("idempotency_keys", {"key": idem_key, "user_id": user["id"], "path": f"payment:{sale_id}", "result": res, "created_at": datetime.now(timezone.utc)})
+    return res
 
 
 @router.post("/payments/{payment_id}/void")
@@ -1175,3 +1183,91 @@ async def return_items(
         }
 
     return tx(_run)
+
+
+@router.get("/sales/{sale_id}/cfdi-draft")
+def get_sale_cfdi_draft(
+    sale_id: int,
+    user: dict[str, Any] = Depends(require_roles("vendedor", "cobrador")),
+):
+    from xml.sax.saxutils import escape
+
+    sale = by_id("sales", sale_id)
+    if not sale:
+        fail("Venta no encontrada", 404)
+    customer = by_id("customers", sale.get("customer_id")) or {}
+    settings = out(col("settings").find_one({"_id": 1})) or {}
+    fiscal = settings.get("fiscal_profile") if isinstance(settings.get("fiscal_profile"), dict) else {}
+    emisor_rfc = str(fiscal.get("rfc") or "XAXX010101000").upper()
+    emisor_nombre = str(fiscal.get("razon_social") or settings.get("legalName") or "Nova Furniture S.A. de C.V.")
+    emisor_regimen = str(fiscal.get("regimen_fiscal") or "601")
+    cp_exp = str(fiscal.get("cp_expedicion") or "88000")
+    iva_rate = float(fiscal.get("iva_pct") if fiscal.get("iva_pct") is not None else 16) / 100.0
+
+    receptor_rfc = str(customer.get("rfc") or "XAXX010101000").upper()
+    receptor_nombre = str(customer.get("razon_social") or customer.get("name") or "PUBLICO EN GENERAL")
+    receptor_cp = str(customer.get("codigo_postal") or cp_exp)
+    receptor_regimen = str(customer.get("regimen_fiscal") or "616")
+    uso_cfdi = str(customer.get("uso_cfdi") or ("S01" if receptor_rfc == "XAXX010101000" else "G03"))
+
+    total_val = float(sale.get("total") or 0)
+    base_val = round(total_val / (1.0 + iva_rate), 2) if iva_rate > 0 else total_val
+    iva_val = round(total_val - base_val, 2)
+    metodo_pago = "PUE" if sale.get("type") == "contado" else "PPD"
+    forma_pago = "01" if metodo_pago == "PUE" else "99"
+
+    conceptos = []
+    for it in sale.get("items", []):
+        qty = int(it.get("qty") or 1)
+        importe_bruto = float(it.get("unit_price") or 0) * qty
+        importe_base = round(importe_bruto / (1.0 + iva_rate), 2) if iva_rate > 0 else importe_bruto
+        unit_base = round(importe_base / max(1, qty), 4)
+        conceptos.append(
+            {
+                "ClaveProdServ": "56101500",
+                "NoIdentificacion": it.get("sku") or str(it.get("product_id")),
+                "Cantidad": qty,
+                "ClaveUnidad": "H87",
+                "Unidad": "Pieza",
+                "Descripcion": it.get("name") or "Mueble",
+                "ValorUnitario": unit_base,
+                "Importe": importe_base,
+                "ObjetoImp": "02" if iva_rate > 0 else "01",
+            }
+        )
+
+    conceptos_xml = "\n".join(
+        f'    <cfdi:Concepto ClaveProdServ="{c["ClaveProdServ"]}" NoIdentificacion="{escape(str(c["NoIdentificacion"]))}" Cantidad="{c["Cantidad"]}" ClaveUnidad="H87" Unidad="Pieza" Descripcion="{escape(str(c["Descripcion"]))}" ValorUnitario="{c["ValorUnitario"]:.2f}" Importe="{c["Importe"]:.2f}" ObjetoImp="{c["ObjetoImp"]}"/>'
+        for c in conceptos
+    )
+    xml_draft = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" Version="4.0" Serie="NF" Folio="{sale["id"]}" Fecha="{sale.get("day")}T12:00:00" FormaPago="{forma_pago}" SubTotal="{base_val:.2f}" Moneda="MXN" Total="{total_val:.2f}" TipoDeComprobante="I" Exportacion="01" MetodoPago="{metodo_pago}" LugarExpedicion="{escape(cp_exp)}">\n'
+        f'  <cfdi:Emisor Rfc="{escape(emisor_rfc)}" Nombre="{escape(emisor_nombre)}" RegimenFiscal="{escape(emisor_regimen)}"/>\n'
+        f'  <cfdi:Receptor Rfc="{escape(receptor_rfc)}" Nombre="{escape(receptor_nombre)}" DomicilioFiscalReceptor="{escape(receptor_cp)}" RegimenFiscalReceptor="{escape(receptor_regimen)}" UsoCFDI="{escape(uso_cfdi)}"/>\n'
+        f'  <cfdi:Conceptos>\n{conceptos_xml}\n  </cfdi:Conceptos>\n'
+        f'  <cfdi:Impuestos TotalImpuestosTrasladados="{iva_val:.2f}">\n'
+        f'    <cfdi:Traslados><cfdi:Traslado Base="{base_val:.2f}" Impuesto="002" TipoFactor="Tasa" TasaOCuota="{iva_rate:.6f}" Importe="{iva_val:.2f}"/></cfdi:Traslados>\n'
+        '  </cfdi:Impuestos>\n'
+        '</cfdi:Comprobante>\n'
+    )
+    return {
+        "timbrado_status": "borrador_sin_pac",
+        "requires_pac_credentials": True,
+        "pac_provider": fiscal.get("pac_provider") or "",
+        "sale_id": sale["id"],
+        "json_cfdi": {
+            "Version": "4.0",
+            "Serie": "NF",
+            "Folio": sale["id"],
+            "MetodoPago": metodo_pago,
+            "FormaPago": forma_pago,
+            "SubTotal": base_val,
+            "TotalImpuestosTrasladados": iva_val,
+            "Total": total_val,
+            "Emisor": {"Rfc": emisor_rfc, "Nombre": emisor_nombre, "RegimenFiscal": emisor_regimen},
+            "Receptor": {"Rfc": receptor_rfc, "Nombre": receptor_nombre, "DomicilioFiscalReceptor": receptor_cp, "RegimenFiscalReceptor": receptor_regimen, "UsoCFDI": uso_cfdi},
+            "Conceptos": conceptos,
+        },
+        "xml_draft": xml_draft,
+    }

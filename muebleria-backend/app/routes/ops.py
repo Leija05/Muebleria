@@ -171,6 +171,7 @@ def get_delivery_evidence(
         "signature": delivery.get("signature"),
         "delivery_photo": delivery.get("delivery_photo"),
         "delivery_photos": delivery.get("delivery_photos") or ([delivery["delivery_photo"]] if delivery.get("delivery_photo") else []),
+        "pre_load_photos": delivery.get("pre_load_photos") or checklist.get("pre_load_photos") or [],
         "payment_proof_photo": delivery.get("payment_proof_photo"),
         "condition_ok": delivery.get("condition_ok"),
         "checklist_confirmed": bool(checklist.get("confirmed")),
@@ -323,6 +324,34 @@ async def update_delivery_location(
     return tx(_run)
 
 
+@router.get("/deliveries/route-close-summary")
+def get_route_close_summary(
+    date: str | None = None,
+    user: dict[str, Any] = Depends(require_roles("repartidor", "cobrador")),
+):
+    target_day = valid_date(date, "fecha") if date else today()
+    flt: dict[str, Any] = {"scheduled_date": target_day, "tutorial_session_id": {"$exists": False}}
+    if user["role"] == "repartidor":
+        flt["driver_id"] = user["id"]
+    rows = find("deliveries", flt)
+    completed = [d for d in rows if d.get("status") == "entregada"]
+    reported_total = sum(float(d.get("reported_amount") or 0) for d in completed if d.get("paid_reported"))
+    by_method: dict[str, float] = {"efectivo": 0.0, "tarjeta": 0.0, "transferencia": 0.0}
+    for d in completed:
+        if d.get("paid_reported"):
+            m = str(d.get("reported_method") or "efectivo")
+            by_method[m] = round(by_method.get(m, 0.0) + float(d.get("reported_amount") or 0), 2)
+    return {
+        "day": target_day,
+        "total_assigned": len(rows),
+        "completed_count": len(completed),
+        "failed_count": sum(1 for d in rows if d.get("status") == "fallida"),
+        "pending_count": sum(1 for d in rows if d.get("status") in OPEN),
+        "reported_total": round(reported_total, 2),
+        "reported_by_method": by_method,
+    }
+
+
 @router.post("/deliveries/{delivery_id}/status")
 async def update_delivery_status(
     delivery_id: int,
@@ -330,6 +359,11 @@ async def update_delivery_status(
     user: dict[str, Any] = Depends(require_roles("repartidor", "bodega")),
 ):
     b = await read_json_dict(request)
+    idem_key = opt(b.get("idempotency_key"))
+    if idem_key:
+        prev = col("idempotency_keys").find_one({"key": idem_key, "user_id": user["id"], "path": f"delivery:{delivery_id}"})
+        if prev and isinstance(prev.get("result"), dict):
+            return prev["result"]
     status = one_of(b.get("status"), ["en_ruta", "entregada", "fallida"], "estado")
     gps = parse_coords(b.get("gps_coords"))
 
@@ -492,6 +526,8 @@ async def update_delivery_status(
                         "data": pay_data,
                     },
                 )
+        if idem_key:
+            insert("idempotency_keys", {"key": idem_key, "user_id": user["id"], "path": f"delivery:{delivery_id}", "result": {"ok": True}, "created_at": datetime.now(timezone.utc)}, session=session)
         return {"ok": True}
 
     res = tx(_run)

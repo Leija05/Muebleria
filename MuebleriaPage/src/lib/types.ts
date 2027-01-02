@@ -118,6 +118,7 @@ export interface ProductRecord {
   min_stock: number;
   low_stock?: boolean;
   stock: number;
+  stock_by_branch?: Record<string, number>;
   reserved: number;
   available: number;
   active: boolean;
@@ -590,6 +591,24 @@ export interface AIProviderStatus {
   env_masked_key: string;
 }
 
+export interface BranchRecord {
+  id: number;
+  name: string;
+  address?: string;
+  city?: string;
+  phone?: string;
+  is_default?: boolean;
+}
+
+export interface FiscalProfile {
+  rfc: string;
+  razon_social: string;
+  regimen_fiscal: string;
+  cp_expedicion: string;
+  iva_pct: number;
+  pac_provider: string;
+}
+
 export interface BusinessSettings {
   id?: number;
   name: string;
@@ -608,6 +627,7 @@ export interface BusinessSettings {
   seller_max_discount_pct: number;
   quote_valid_days: number;
   whatsapp_prefix: string;
+  fiscal_profile?: FiscalProfile;
   ai_provider?: string;
   ai_model?: string;
   ai_api_key?: string;

@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'offline_queue.dart';
+
 const String apiUrl = String.fromEnvironment(
   'API_URL',
   defaultValue: 'http://10.0.2.2:8000',
@@ -296,6 +298,25 @@ class Api {
     final res = await post(path, body);
     if (res is Map) return Map<String, dynamic>.from(res);
     return {};
+  }
+
+  static Future<Map<String, dynamic>> postQueuedIfOffline(
+    String path,
+    Map<String, dynamic> body, {
+    required String label,
+  }) async {
+    final idem = '${body['idempotency_key'] ?? 'mob_${DateTime.now().microsecondsSinceEpoch}'}';
+    final payload = <String, dynamic>{...body, 'idempotency_key': idem};
+    try {
+      final res = await post(path, payload);
+      return res is Map ? Map<String, dynamic>.from(res) : {'ok': true};
+    } on ApiException catch (e) {
+      if (e.statusCode == 0) {
+        await OfflineQueue.enqueue(path: path, body: payload, label: label);
+        return {'ok': true, 'queued': true, 'idempotency_key': idem};
+      }
+      rethrow;
+    }
   }
 }
 

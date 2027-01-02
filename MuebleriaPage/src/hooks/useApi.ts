@@ -8,6 +8,7 @@ import type {
   NotificationsFeed,
   AIPart3D,
   AuditLogRecord,
+  BranchRecord,
   BusinessSettings,
   FurnitureSpec3D,
   CashDayResponse,
@@ -366,6 +367,33 @@ export function useAdjustStock() {
   const invalidate = useInvalidateAll();
   return useMutation<{ stock: number }, ApiError, { id: number; qty: number; reason: string }>({
     mutationFn: ({ id, qty, reason }) => api.post(`/products/${id}/adjust`, { qty, reason }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useBranches() {
+  return useQuery<BranchRecord[]>({
+    queryKey: ['branches'],
+    queryFn: () => api.get('/branches'),
+  });
+}
+
+export function useCreateBranch() {
+  const invalidate = useInvalidateAll();
+  return useMutation<BranchRecord, ApiError, { name: string; address?: string; phone?: string }>({
+    mutationFn: (payload) => api.post('/branches', payload),
+    onSuccess: invalidate,
+  });
+}
+
+export function useTransferStock() {
+  const invalidate = useInvalidateAll();
+  return useMutation<
+    { ok: boolean; stock_by_branch: Record<string, number> },
+    ApiError,
+    { id: number; from_branch_id: number; to_branch_id: number; qty: number; notes?: string }
+  >({
+    mutationFn: ({ id, ...body }) => api.post(`/products/${id}/transfer`, body),
     onSuccess: invalidate,
   });
 }

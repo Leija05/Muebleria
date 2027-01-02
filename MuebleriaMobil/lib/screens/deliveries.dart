@@ -11,6 +11,7 @@ import '../api.dart';
 import '../design_system.dart';
 import '../geo.dart';
 import '../models.dart';
+import '../offline_queue.dart';
 import '../widgets/action_success.dart';
 import '../widgets/nova_dialog.dart';
 import '../widgets/signature_pad.dart';
@@ -38,6 +39,11 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
   @override
   void initState() {
     super.initState();
+    unawaited(
+      OfflineQueue.init()
+          .then((_) => OfflineQueue.flushAll())
+          .catchError((_) => 0),
+    );
     _reload();
     _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (mounted && Session.isLoggedIn) _reload(silent: true);
@@ -283,10 +289,16 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
     }
     if (status == 'fallida') body['notes'] = notes;
     try {
-      await Api.post('/deliveries/${d.id}/status', body);
+      final res = await Api.postQueuedIfOffline(
+        '/deliveries/${d.id}/status',
+        body,
+        label: 'Entrega #${d.id} -> $status',
+      );
       if (mounted) {
         _reload();
-        if (status == 'entregada') {
+        if (res['queued'] == true) {
+          toast(context, 'Sin señal: entrega #${d.id} guardada para sincronizar al volver la red');
+        } else if (status == 'entregada') {
           await showActionSuccess(
             context,
             title: '¡Entrega completada!',
@@ -326,6 +338,7 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
       for (final item in items)
         '${item['key']}': ((item['qty_checked'] as num?)?.toInt() ?? 0),
     };
+    final preLoadPhotos = (data['pre_load_photos'] as List? ?? []).map((e) => '$e').toList();
     var saving = false;
 
     final confirmed = await showModalBottomSheet<bool>(
@@ -337,6 +350,16 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
           final allOk = items.every(
             (it) => (counts['${it['key']}'] ?? 0) >= ((it['qty_expected'] as num?)?.toInt() ?? 1),
           );
+          Future<void> addPreLoadPhoto() async {
+            final picker = ImagePicker();
+            final picked = await picker.pickImage(source: ImageSource.camera, imageQuality: 75);
+            if (picked == null) return;
+            final bytes = await picked.readAsBytes();
+            final url = await compressToDataUrl(bytes);
+            if (!ctx.mounted) return;
+            setSheetState(() => preLoadPhotos.add(url));
+          }
+
           Future<void> submit({bool markAll = false}) async {
             if (markAll) {
               for (final it in items) {
@@ -347,6 +370,7 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
             try {
               await Api.post('/deliveries/${d.id}/checklist', {
                 'confirmed': true,
+                if (preLoadPhotos.isNotEmpty) 'pre_load_photos': preLoadPhotos,
                 'items': items
                     .map((it) => {
                           'key': it['key'],
@@ -433,7 +457,17 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                       },
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: saving || preLoadPhotos.length >= 4 ? null : addPreLoadPhoto,
+                        icon: const Icon(Icons.photo_camera_outlined, size: 17),
+                        label: Text('Foto carga (${preLoadPhotos.length})'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
@@ -1123,6 +1157,40 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
             primary: false,
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
+              ValueListenableBuilder<int>(
+                valueListenable: OfflineQueue.countNotifier,
+                builder: (_, pendingCount, __) {
+                  if (pendingCount == 0) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: AppCard(
+                      backgroundColor: AppColors.warning.withValues(alpha: .12),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.cloud_off_outlined, color: AppColors.warning),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '$pendingCount entrega(s) pendientes de sincronizar',
+                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          FilledButton.tonal(
+                            onPressed: () async {
+                              final sent = await OfflineQueue.flushAll();
+                              if (context.mounted) {
+                                toast(context, sent > 0 ? '$sent sincronizada(s)' : 'Sin conexión todavía', error: sent == 0);
+                                _reload();
+                              }
+                            },
+                            child: const Text('Sincronizar'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
               Row(
                 children: [
                   Expanded(
@@ -1131,6 +1199,36 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
                       icon: const Icon(Icons.calendar_today_outlined, size: 18),
                       label: Text(_date == null ? 'Todas las fechas' : formatDay(_date!)),
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      try {
+                        final sum = await Api.getMap('/deliveries/route-close-summary');
+                        if (!context.mounted) return;
+                        await showDialog<void>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Cierre de ruta hoy'),
+                            content: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                DetailRow(label: 'Asignadas', value: '${sum['total_assigned'] ?? 0}'),
+                                DetailRow(label: 'Entregadas', value: '${sum['completed_count'] ?? 0}'),
+                                DetailRow(label: 'Efectivo reportado', value: money(sum['reported_total'] ?? 0)),
+                              ],
+                            ),
+                            actions: [
+                              FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar')),
+                            ],
+                          ),
+                        );
+                      } catch (e) {
+                        if (context.mounted) toast(context, e, error: true);
+                      }
+                    },
+                    icon: const Icon(Icons.summarize_outlined, size: 18),
+                    label: const Text('Cierre'),
                   ),
                   if (_date != null) ...[
                     const SizedBox(width: 8),

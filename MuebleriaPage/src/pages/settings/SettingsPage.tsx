@@ -144,6 +144,14 @@ export function SettingsPage() {
         quote_valid_days: settings.quote_valid_days,
         whatsapp_prefix: settings.whatsapp_prefix,
         ai_provider: settings.ai_provider ?? 'auto',
+        fiscal_profile: settings.fiscal_profile ?? {
+          rfc: '',
+          razon_social: '',
+          regimen_fiscal: '601',
+          cp_expedicion: '88000',
+          iva_pct: 16,
+          pac_provider: '',
+        },
       });
     }
   }, [settings, form]);
@@ -621,6 +629,22 @@ export function SettingsPage() {
                   <FormField control={form.control} name="creditTerms" label="Condiciones de crédito y cancelación" type="textarea" />
                   <FormField control={form.control} name="warranty" label="Póliza de garantía" type="textarea" />
                   <FormField control={form.control} name="privacy" label="Aviso de privacidad" type="textarea" />
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader
+                  title="Perfil fiscal CFDI 4.0 (Pre-comprobante)"
+                  description="Genera XML borrador por venta; el timbrado oficial SAT requiere contratar un PAC y cargar tu CSD."
+                  action={<FileText className="h-5 w-5 text-primary-700" />}
+                />
+                <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <FormField control={form.control} name="fiscal_profile.rfc" label="RFC Emisor" placeholder="XAXX010101000" />
+                  <FormField control={form.control} name="fiscal_profile.razon_social" label="Razón Social" placeholder="Mueblería SA de CV" />
+                  <FormField control={form.control} name="fiscal_profile.regimen_fiscal" label="Régimen Fiscal (SAT)" placeholder="601" />
+                  <FormField control={form.control} name="fiscal_profile.cp_expedicion" label="C.P. Expedición" placeholder="88000" />
+                  <FormField control={form.control} name="fiscal_profile.iva_pct" label="IVA (%)" type="number" min={0} max={16} />
+                  <FormField control={form.control} name="fiscal_profile.pac_provider" label="PAC configurado (opcional)" placeholder="Facturama / SW Sapien" />
                 </CardContent>
               </Card>
             </TabsContent>

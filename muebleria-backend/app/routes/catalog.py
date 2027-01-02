@@ -1066,3 +1066,106 @@ async def pay_purchase(
         return {"ok": True}
 
     return tx(_run)
+
+
+# ---------- Sucursales y Traspasos ----------
+def _ensure_default_branch() -> list[dict[str, Any]]:
+    rows = find("branches", {}, sort=[("_id", 1)])
+    if not rows:
+        stored = out(col("settings").find_one({"_id": 1})) or {}
+        insert(
+            "branches",
+            {
+                "name": stored.get("name") or "Sucursal Principal",
+                "address": stored.get("address") or "Av. Niños Héroes #2021",
+                "city": stored.get("city") or "Nuevo Laredo, Tamps.",
+                "phone": stored.get("phone") or "867-104-81-42",
+                "is_default": True,
+                "created_at": datetime.now(timezone.utc),
+            },
+        )
+        rows = find("branches", {}, sort=[("_id", 1)])
+    return rows
+
+
+@router.get("/branches")
+def list_branches(user: dict[str, Any] = Depends(require_roles("vendedor", "bodega", "repartidor"))):
+    return _ensure_default_branch()
+
+
+@router.post("/branches")
+async def create_branch(request: Request, user: dict[str, Any] = Depends(require_roles())):
+    _ensure_default_branch()
+    b = await read_json_dict(request)
+    doc = insert(
+        "branches",
+        {
+            "name": text(b.get("name"), "nombre de sucursal"),
+            "address": opt(b.get("address")) or "",
+            "city": opt(b.get("city")) or "Nuevo Laredo, Tamps.",
+            "phone": opt(b.get("phone")) or "",
+            "is_default": False,
+            "created_at": datetime.now(timezone.utc),
+        },
+    )
+    log_audit("branch_created", "branches", doc["id"], user, {"name": doc["name"]})
+    return doc
+
+
+@router.post("/products/{product_id}/transfer")
+async def transfer_product_stock(
+    product_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("bodega")),
+):
+    branches = _ensure_default_branch()
+    branch_ids = {int(br["id"]): br for br in branches}
+    b = await read_json_dict(request)
+    from_id = int(num(b.get("from_branch_id"), "sucursal origen", min_val=1, integer=True))
+    to_id = int(num(b.get("to_branch_id"), "sucursal destino", min_val=1, integer=True))
+    qty = int(num(b.get("qty"), "cantidad", min_val=1, integer=True))
+    if from_id == to_id:
+        fail("La sucursal de origen y destino deben ser distintas")
+    if from_id not in branch_ids or to_id not in branch_ids:
+        fail("Sucursal no encontrada", 404)
+
+    def _run(session: ClientSession | None):
+        p = by_id("products", product_id, session=session)
+        if not p:
+            fail("Producto no encontrado", 404)
+        total_stock = int(p.get("stock") or 0)
+        by_branch = {str(k): int(v or 0) for k, v in (p.get("stock_by_branch") or {}).items()}
+        if not by_branch:
+            default_id = str(branches[0]["id"])
+            by_branch[default_id] = total_stock
+        from_key = str(from_id)
+        to_key = str(to_id)
+        from_qty = by_branch.get(from_key, 0)
+        if from_qty < qty:
+            fail(f"Existencia insuficiente en {branch_ids[from_id]['name']} ({from_qty} disponibles)")
+        by_branch[from_key] = from_qty - qty
+        by_branch[to_key] = by_branch.get(to_key, 0) + qty
+        col("products").update_one(
+            {"_id": p["id"]},
+            {"$set": {"stock_by_branch": by_branch, "updated_at": datetime.now(timezone.utc)}},
+            session=session,
+        )
+        mv = insert(
+            "stock_movements",
+            {
+                "product_id": p["id"],
+                "qty": qty,
+                "reason": "traspaso",
+                "ref": f"{branch_ids[from_id]['name']} -> {branch_ids[to_id]['name']}" + (f" ({opt(b.get('notes'))})" if opt(b.get("notes")) else ""),
+                "from_branch_id": from_id,
+                "to_branch_id": to_id,
+                "user_id": user["id"],
+                "day": today(),
+                "created_at": datetime.now(timezone.utc),
+            },
+            session=session,
+        )
+        log_audit("stock_transferred", "products", p["id"], user, {"from": from_id, "to": to_id, "qty": qty}, session=session)
+        return {"ok": True, "stock_by_branch": by_branch, "movement_id": mv["id"]}
+
+    return tx(_run)

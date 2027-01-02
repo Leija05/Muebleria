@@ -6,6 +6,7 @@ import 'package:muebleria_mobil/geo.dart';
 import 'package:muebleria_mobil/license.dart';
 import 'package:muebleria_mobil/main.dart';
 import 'package:muebleria_mobil/models.dart';
+import 'package:muebleria_mobil/offline_queue.dart';
 import 'package:muebleria_mobil/services/mobile_updater.dart';
 
 void main() {
@@ -234,5 +235,24 @@ void main() {
     await MobileUpdater.dismissUpdateVersion('1.2.0');
     expect(await MobileUpdater.isVersionDismissed('1.2.0'), isTrue);
     expect(await MobileUpdater.isVersionDismissed('1.3.0'), isFalse);
+  });
+
+  test('OfflineQueue guarda operaciones pendientes con idempotency_key', () async {
+    SharedPreferences.setMockInitialValues({});
+    await OfflineQueue.init();
+    expect(OfflineQueue.countNotifier.value, 0);
+
+    final key = await OfflineQueue.enqueue(
+      path: '/deliveries/15/status',
+      body: {'status': 'entregada', 'receiver_name': 'Ana'},
+      label: 'Entrega #15',
+    );
+    expect(key, startsWith('mob_'));
+    expect(OfflineQueue.countNotifier.value, 1);
+
+    final pending = await OfflineQueue.list();
+    expect(pending.length, 1);
+    expect(pending.first.path, '/deliveries/15/status');
+    expect(pending.first.body['idempotency_key'], key);
   });
 }

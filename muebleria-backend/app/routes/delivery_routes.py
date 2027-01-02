@@ -371,6 +371,7 @@ def get_delivery_checklist(
         "confirmed_at": saved.get("confirmed_at"),
         "confirmed_by": saved.get("confirmed_by"),
         "notes": saved.get("notes"),
+        "pre_load_photos": saved.get("pre_load_photos") or delivery.get("pre_load_photos") or [],
         "can_start_route": bool(delivery.get("ready") and saved.get("confirmed") and saved.get("all_ok")),
     }
 
@@ -415,6 +416,13 @@ async def save_delivery_checklist(
     if confirmed and not all_ok:
         fail("Faltan muebles o piezas por confirmar; no se puede iniciar la ruta")
 
+    raw_photos = b.get("pre_load_photos")
+    pre_load_photos: list[str] = []
+    if isinstance(raw_photos, list):
+        for p in raw_photos[:4]:
+            if isinstance(p, str) and p.startswith("data:image/") and len(p) <= 2_500_000:
+                pre_load_photos.append(p)
+
     now = datetime.now(timezone.utc)
     checklist = {
         "items": checked,
@@ -424,14 +432,24 @@ async def save_delivery_checklist(
         "confirmed_by": user["id"] if confirmed else None,
         "confirmed_by_name": user["name"] if confirmed else None,
         "notes": b.get("notes") or None,
+        "pre_load_photos": pre_load_photos,
     }
     set_fields: dict[str, Any] = {"checklist": checklist}
+    if pre_load_photos:
+        set_fields["pre_load_photos"] = pre_load_photos
     if confirmed and all_ok:
         set_fields["ready"] = True
         set_fields["ready_by"] = user["id"]
         set_fields["ready_at"] = now
     col("deliveries").update_one({"_id": int(delivery_id)}, {"$set": set_fields})
-    return {"ok": True, "all_ok": all_ok, "confirmed": confirmed, "can_start_route": confirmed and all_ok, "items": checked}
+    return {
+        "ok": True,
+        "all_ok": all_ok,
+        "confirmed": confirmed,
+        "can_start_route": confirmed and all_ok,
+        "items": checked,
+        "pre_load_photos": pre_load_photos,
+    }
 
 
 BRANCH_ARRIVAL_RADIUS_M = 150.0

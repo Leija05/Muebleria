@@ -1946,6 +1946,150 @@ def test_ola3a_auditoria_fondo_caja_respaldo_proveedores_y_leads(monkeypatch):
     assert {"cash_opening_set", "cash_closed", "supplier_updated", "backup_exported"}.issubset(actions)
 
 
+def test_ola3b_offline_idempotencia_sucursales_preload_y_cfdi_draft(monkeypatch):
+    _install_fake_db(monkeypatch)
+    client = _make_client()
+    token = client.post("/api/login", json={"username": "admin", "password": "secreto123"}).json()["token"]
+    h = {"Authorization": f"Bearer {token}"}
+
+    # 1. Sucursales y traspasos de inventario (IMP-16)
+    branches = client.get("/api/branches", headers=h)
+    assert branches.status_code == 200 and len(branches.json()) >= 1
+    b1_id = branches.json()[0]["id"]
+    b2 = client.post("/api/branches", headers=h, json={"name": "Sucursal Poniente", "address": "Av. Reforma #120"})
+    assert b2.status_code == 200
+    b2_id = b2.json()["id"]
+
+    prod = client.post(
+        "/api/products",
+        headers=h,
+        json={"sku": "MUB-BR1", "name": "Mesa Sucursal", "category": "Salas", "price_cash": 5000, "price_credit": 6000, "cost": 2500},
+    ).json()
+    assert client.post(f"/api/products/{prod['id']}/adjust", headers=h, json={"qty": 6, "reason": "Carga inicial"}).status_code == 200
+    same_br = client.post(
+        f"/api/products/{prod['id']}/transfer",
+        headers=h,
+        json={"from_branch_id": b1_id, "to_branch_id": b1_id, "qty": 1},
+    )
+    assert same_br.status_code == 400
+    over_br = client.post(
+        f"/api/products/{prod['id']}/transfer",
+        headers=h,
+        json={"from_branch_id": b1_id, "to_branch_id": b2_id, "qty": 99},
+    )
+    assert over_br.status_code == 400
+    tr = client.post(
+        f"/api/products/{prod['id']}/transfer",
+        headers=h,
+        json={"from_branch_id": b1_id, "to_branch_id": b2_id, "qty": 2},
+    )
+    assert tr.status_code == 200
+    assert tr.json()["stock_by_branch"][str(b1_id)] == 4
+    assert tr.json()["stock_by_branch"][str(b2_id)] == 2
+
+    # 2. Configuracion fiscal y Pre-CFDI 4.0 (IMP-07)
+    s_up = client.put(
+        "/api/settings",
+        headers=h,
+        json={"fiscal_profile": {"rfc": "NFU240101AB1", "razon_social": "NOVA FURNITURE SA DE CV", "regimen_fiscal": "601", "cp_expedicion": "88000", "iva_pct": 16}},
+    )
+    assert s_up.status_code == 200
+    assert s_up.json()["fiscal_profile"]["rfc"] == "NFU240101AB1"
+
+    cust = client.post(
+        "/api/customers",
+        headers=h,
+        json={"name": "Cliente CFDI", "phone": "8675551234", "address": "Centro, Nuevo Laredo"},
+    ).json()
+    assert client.put(
+        f"/api/customers/{cust['id']}/credit",
+        headers=h,
+        json={"id_checked": True, "credit_approved": True, "credit_limit": 20000},
+    ).status_code == 200
+    sale_res = client.post(
+        "/api/sales",
+        headers=h,
+        json={
+            "customer_id": cust["id"],
+            "type": "credito",
+            "down_payment": 1000,
+            "method": "efectivo",
+            "frequency": "semanal",
+            "num_payments": 4,
+            "items": [{"product_id": prod["id"], "qty": 1}],
+        },
+    )
+    assert sale_res.status_code == 200, sale_res.text
+    sale = sale_res.json()
+    sale_detail = client.get(f"/api/sales/{sale['id']}", headers=h).json()
+
+    cfdi = client.get(f"/api/sales/{sale['id']}/cfdi-draft", headers=h)
+    assert cfdi.status_code == 200
+    cfdi_body = cfdi.json()
+    assert cfdi_body["timbrado_status"] == "borrador_sin_pac"
+    assert cfdi_body["requires_pac_credentials"] is True
+    assert "<cfdi:Comprobante" in cfdi_body["xml_draft"]
+    assert "NFU240101AB1" in cfdi_body["xml_draft"]
+
+    # 3. Idempotencia en abonos, evidencia pre-carga y resumen de cierre de ruta (IMP-05, IMP-09)
+    idem_pay = "pay-offline-abc-1"
+    p1 = client.post(
+        f"/api/sales/{sale['id']}/payments",
+        headers=h,
+        json={"amount": 500, "method": "efectivo", "idempotency_key": idem_pay},
+    )
+    p2 = client.post(
+        f"/api/sales/{sale['id']}/payments",
+        headers=h,
+        json={"amount": 500, "method": "efectivo", "idempotency_key": idem_pay},
+    )
+    assert p1.status_code == 200 and p2.status_code == 200
+    sale_after = client.get(f"/api/sales/{sale['id']}", headers=h).json()
+    assert sale_after["paid"] == 1500.0 and sale_after["balance"] == 4500.0  # 1000 enganche + 500 unico
+
+    del_res = client.post(
+        "/api/deliveries",
+        headers=h,
+        json={"sale_id": sale["id"], "scheduled_date": today(), "items": [{"sale_item_id": sale_detail["items"][0]["id"], "qty": 1}]},
+    )
+    assert del_res.status_code == 200, del_res.text
+    del_id = del_res.json()["id"]
+    png_sample = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    chk_get = client.get(f"/api/deliveries/{del_id}/checklist", headers=h).json()
+    chk = client.post(
+        f"/api/deliveries/{del_id}/checklist",
+        headers=h,
+        json={
+            "items": [{"key": it["key"], "qty_checked": it["qty_expected"]} for it in chk_get["items"]],
+            "confirmed": True,
+            "pre_load_photos": [png_sample],
+        },
+    )
+    assert chk.status_code == 200, chk.text
+    assert len(chk.json().get("pre_load_photos", [])) == 1
+    assert len(client.get(f"/api/deliveries/{del_id}/checklist", headers=h).json().get("pre_load_photos", [])) == 1
+
+    idem_del = "del-offline-xyz-1"
+    st_payload = {
+        "status": "entregada",
+        "received_by": "Cliente CFDI",
+        "signature": png_sample,
+        "paid": True,
+        "paid_amount": 500,
+        "paid_method": "efectivo",
+        "idempotency_key": idem_del,
+    }
+    st1 = client.post(f"/api/deliveries/{del_id}/status", headers=h, json=st_payload)
+    st2 = client.post(f"/api/deliveries/{del_id}/status", headers=h, json=st_payload)
+    assert st1.status_code == 200 and st2.status_code == 200
+    ev = client.get(f"/api/deliveries/{del_id}/evidence", headers=h)
+    assert ev.status_code == 200 and len(ev.json().get("pre_load_photos", [])) == 1
+    summary = client.get("/api/deliveries/route-close-summary", headers=h)
+    assert summary.status_code == 200
+    assert summary.json()["reported_total"] >= 500.0
+
+
+
 
 
 

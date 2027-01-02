@@ -23,9 +23,12 @@ import { analyzePhotoLocally } from '@components/three/photoTo3D';
 import {
   useAdjustStock,
   useAnalyzeFurniturePhoto,
+  useBranches,
+  useCreateBranch,
   useCreateProduct,
   useMovements,
   useProducts,
+  useTransferStock,
   useUpdateProduct,
 } from '@hooks/useApi';
 import { useDebounce } from '@hooks/useDebounce';
@@ -33,7 +36,7 @@ import { useAuth } from '@lib/auth';
 import { dayTime, downloadCsv, mxn, todayMatamorosIso } from '@lib/utils/format';
 import type { ProductPart, ProductRecord, StockMovement } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
-import { Plus, Package, Edit, Download, ArrowUpDown, History, Box, Upload, Sparkles, Trash2, Layers } from 'lucide-react';
+import { Plus, Package, Edit, Download, ArrowUpDown, History, Box, Upload, Sparkles, Trash2, Layers, Building2 } from 'lucide-react';
 
 const PARTS_PRESETS: Record<string, ProductPart[]> = {
   recamara: [
@@ -141,6 +144,9 @@ export function ProductsPage() {
 
   const { data: products = [], isLoading, isError, error, refetch } = useProducts(debouncedSearch || undefined);
   const { data: movements = [], isLoading: loadingMovements } = useMovements(canAdjust);
+  const { data: branches = [] } = useBranches();
+  const createBranch = useCreateBranch();
+  const transferStock = useTransferStock();
   const createProduct = useCreateProduct();
   const updateProduct = useUpdateProduct();
   const analyzePhoto = useAnalyzeFurniturePhoto();
@@ -148,6 +154,12 @@ export function ProductsPage() {
 
   const [showProductModal, setShowProductModal] = useState(false);
   const [showAdjustModal, setShowAdjustModal] = useState(false);
+  const [showBranchModal, setShowBranchModal] = useState(false);
+  const [newBranchName, setNewBranchName] = useState('');
+  const [transferProdId, setTransferProdId] = useState('');
+  const [transferFrom, setTransferFrom] = useState('');
+  const [transferTo, setTransferTo] = useState('');
+  const [transferQty, setTransferQty] = useState(1);
   const [editingProduct, setEditingProduct] = useState<ProductRecord | null>(null);
   const [preview3DProduct, setPreview3DProduct] = useState<ProductRecord | null>(null);
   const [parts, setParts] = useState<ProductPart[]>([]);
@@ -488,9 +500,14 @@ export function ProductsPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             {canAdjust && (
-              <Button type="button" variant="outline" leftIcon={<Package className="h-4 w-4" />} onClick={() => openAdjustModal()}>
-                Ajustar stock
-              </Button>
+              <>
+                <Button type="button" variant="outline" leftIcon={<Building2 className="h-4 w-4" />} onClick={() => setShowBranchModal(true)}>
+                  Sucursales ({branches.length || 1})
+                </Button>
+                <Button type="button" variant="outline" leftIcon={<Package className="h-4 w-4" />} onClick={() => openAdjustModal()}>
+                  Ajustar stock
+                </Button>
+              </>
             )}
             {isAdmin && (
               <Button type="button" leftIcon={<Plus className="h-4 w-4" />} onClick={openNewModal}>
@@ -788,6 +805,94 @@ export function ProductsPage() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Modal Sucursales y Traspasos */}
+      <Modal isOpen={showBranchModal} onClose={() => setShowBranchModal(false)} title="Sucursales y traspasos de bodega" size="md">
+        <div className="space-y-5">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-neutral-500 mb-2">Sucursales registradas</p>
+            <div className="flex flex-wrap gap-2 mb-3">
+              {branches.map((br) => (
+                <Badge key={br.id} variant={br.is_default ? 'info' : 'neutral'} size="sm">
+                  #{br.id} · {br.name}
+                </Badge>
+              ))}
+            </div>
+            {isAdmin && (
+              <form
+                className="flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newBranchName.trim()) return;
+                  void createBranch
+                    .mutateAsync({ name: newBranchName.trim() })
+                    .then(() => {
+                      toastHelpers.success('Sucursal agregada');
+                      setNewBranchName('');
+                    })
+                    .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'Error'));
+                }}
+              >
+                <input
+                  value={newBranchName}
+                  onChange={(e) => setNewBranchName(e.target.value)}
+                  placeholder="Nueva sucursal (ej. Sucursal Poniente)"
+                  className="flex-1 px-3 py-1.5 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+                />
+                <Button type="submit" size="sm" loading={createBranch.isPending}>Crear</Button>
+              </form>
+            )}
+          </div>
+
+          <form
+            className="pt-4 border-t border-neutral-200 dark:border-neutral-800 space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!transferProdId || !transferFrom || !transferTo) return;
+              void transferStock
+                .mutateAsync({
+                  id: Number(transferProdId),
+                  from_branch_id: Number(transferFrom),
+                  to_branch_id: Number(transferTo),
+                  qty: transferQty,
+                })
+                .then(() => {
+                  toastHelpers.success('Traspaso entre sucursales aplicado');
+                  setShowBranchModal(false);
+                })
+                .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'No se pudo traspasar'));
+            }}
+          >
+            <p className="text-xs font-bold uppercase tracking-wider text-neutral-500">Mover existencia entre sucursales</p>
+            <select
+              value={transferProdId}
+              onChange={(e) => setTransferProdId(e.target.value)}
+              required
+              className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+            >
+              <option value="">Selecciona mueble...</option>
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>{p.sku} · {p.name} (Total: {p.stock})</option>
+              ))}
+            </select>
+            <div className="grid grid-cols-3 gap-2">
+              <select value={transferFrom} onChange={(e) => setTransferFrom(e.target.value)} required className="px-2.5 py-2 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900">
+                <option value="">Origen...</option>
+                {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+              <select value={transferTo} onChange={(e) => setTransferTo(e.target.value)} required className="px-2.5 py-2 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900">
+                <option value="">Destino...</option>
+                {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+              <input type="number" min={1} value={transferQty} onChange={(e) => setTransferQty(Math.max(1, Number(e.target.value) || 1))} className="px-2.5 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums" />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setShowBranchModal(false)}>Cerrar</Button>
+              <Button type="submit" loading={transferStock.isPending}>Transferir piezas</Button>
+            </div>
+          </form>
+        </div>
       </Modal>
 
       {/* Modal Visor 3D rápido */}

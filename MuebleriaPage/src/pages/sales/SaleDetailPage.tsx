@@ -66,6 +66,7 @@ import {
 } from 'lucide-react';
 import { downloadSaleDocumentPdf } from '@lib/utils/docPdf';
 import { printCleanSheet } from '@lib/utils/print';
+import { api } from '@lib/api';
 
 export function SaleDetailPage() {
   const { id } = useParams();
@@ -787,6 +788,30 @@ export function SaleDetailPage() {
                       }}
                     >
                       Guardar PDF vectorial
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      leftIcon={<FileText className="h-4 w-4" />}
+                      onClick={() =>
+                        void api
+                          .get<{ xml_draft: string; requires_pac_credentials: boolean }>(`/sales/${sale.id}/cfdi-draft`)
+                          .then((res) => {
+                            const blob = new Blob([res.xml_draft], { type: 'application/xml' });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = `pre-cfdi-40-folio-${formatFolio(sale.id)}.xml`;
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                            window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+                            toastHelpers.info('Pre-CFDI XML descargado (borrador; requiere timbrado PAC/CSD ante el SAT)');
+                          })
+                          .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'No se pudo generar Pre-CFDI'))
+                      }
+                    >
+                      Pre-CFDI 4.0 (XML)
                     </Button>
                     <Button type="button" variant="outline" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()}>
                       Imprimir

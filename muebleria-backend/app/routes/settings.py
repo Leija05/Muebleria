@@ -48,6 +48,14 @@ DEFAULT_SETTINGS = {
     "ai_provider": "auto",
     "ai_api_key": "",
     "ai_keys": {},
+    "fiscal_profile": {
+        "rfc": "",
+        "razon_social": "",
+        "regimen_fiscal": "601",
+        "cp_expedicion": "88000",
+        "iva_pct": 16,
+        "pac_provider": "",
+    },
 }
 
 
@@ -236,6 +244,7 @@ def get_settings(user: dict[str, Any] = Depends(get_current_user)):
     else:
         base.pop("ai_api_key", None)
         base.pop("ai_provider", None)
+        base.pop("fiscal_profile", None)
     return base
 
 
@@ -349,6 +358,18 @@ async def update_settings(request: Request, user: dict[str, Any] = Depends(requi
         "ai_provider": prov,
         "ai_api_key": ai_key,
         "ai_keys": next_ai_keys,
+        "fiscal_profile": (
+            {
+                "rfc": (opt(b["fiscal_profile"].get("rfc")) or "").upper()[:13],
+                "razon_social": opt(b["fiscal_profile"].get("razon_social")) or "",
+                "regimen_fiscal": opt(b["fiscal_profile"].get("regimen_fiscal")) or "601",
+                "cp_expedicion": opt(b["fiscal_profile"].get("cp_expedicion")) or "88000",
+                "iva_pct": int(num(b["fiscal_profile"].get("iva_pct", 16), "IVA", min_val=0, integer=True)),
+                "pac_provider": opt(b["fiscal_profile"].get("pac_provider")) or "",
+            }
+            if isinstance(b.get("fiscal_profile"), dict)
+            else (stored.get("fiscal_profile") or DEFAULT_SETTINGS["fiscal_profile"])
+        ),
         "updated_at": datetime.now(timezone.utc),
     }
     col("settings").update_one(
