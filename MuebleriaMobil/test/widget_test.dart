@@ -6,6 +6,7 @@ import 'package:muebleria_mobil/geo.dart';
 import 'package:muebleria_mobil/license.dart';
 import 'package:muebleria_mobil/main.dart';
 import 'package:muebleria_mobil/models.dart';
+import 'package:muebleria_mobil/services/mobile_updater.dart';
 
 void main() {
   test('money formato', () {
@@ -164,5 +165,58 @@ void main() {
     });
     expect(pp.reportedMethod, 'transferencia');
     expect(formatDateTime('2026-12-30T18:00:00'), isNot('—'));
+  });
+
+  test('MobileUpdater ignora releases de escritorio y detecta APK independiente', () {
+    final releases = [
+      {
+        'draft': false,
+        'tag_name': 'v2.5.0',
+        'name': 'Desktop v2.5.0',
+        'html_url': 'https://github.com/Leija05/Muebleria/releases/tag/v2.5.0',
+        'body': 'Solo instalador Windows',
+        'assets': [
+          {
+            'name': 'NovaFurniture-Setup-2.5.0.exe',
+            'browser_download_url': 'https://example.com/Setup.exe',
+            'size': 85000000,
+          },
+          {
+            'name': 'latest.yml',
+            'browser_download_url': 'https://example.com/latest.yml',
+            'size': 512,
+          },
+        ],
+      },
+      {
+        'draft': false,
+        'tag_name': 'mobile-v1.2.0',
+        'name': 'Nova Furniture Móvil v1.2.0',
+        'html_url': 'https://github.com/Leija05/Muebleria/releases/tag/mobile-v1.2.0',
+        'body': 'Actualización móvil',
+        'assets': [
+          {
+            'name': 'NovaFurniture-Mobile-v1.2.0.apk',
+            'browser_download_url': 'https://example.com/NovaFurniture-Mobile-v1.2.0.apk',
+            'size': 24500000,
+          },
+        ],
+      },
+    ];
+
+    final update = MobileUpdater.extractApkUpdateFromReleases(releases, '1.0.0');
+    expect(update, isNotNull);
+    expect(update!.hasUpdate, isTrue);
+    expect(update.latestVersion, '1.2.0');
+    expect(update.apkFileName, 'NovaFurniture-Mobile-v1.2.0.apk');
+    expect(update.apkDownloadUrl, 'https://example.com/NovaFurniture-Mobile-v1.2.0.apk');
+    expect(update.apkSizeBytes, 24500000);
+
+    final upToDate = MobileUpdater.extractApkUpdateFromReleases(releases, '1.2.0');
+    expect(upToDate, isNotNull);
+    expect(upToDate!.hasUpdate, isFalse);
+
+    final desktopOnly = MobileUpdater.extractApkUpdateFromReleases([releases.first], '1.0.0');
+    expect(desktopOnly, isNull);
   });
 }
