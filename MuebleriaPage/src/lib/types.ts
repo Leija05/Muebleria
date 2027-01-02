@@ -303,8 +303,8 @@ export interface SaleSummary {
   phone?: string;
   seller_id: number;
   seller?: string;
-  type: 'contado' | 'credito';
-  status: 'activa' | 'liquidada' | 'cancelada';
+  type: 'contado' | 'credito' | 'apartado';
+  status: 'activa' | 'apartado' | 'liquidada' | 'cancelada';
   cash_price?: number;
   subtotal: number;
   discount: number;
@@ -314,6 +314,16 @@ export interface SaleSummary {
   refunded?: number;
   balance: number;
   overdue: number;
+  days_overdue?: number;
+  late_fee?: number;
+  late_fee_condoned?: boolean;
+  total_with_late_fee?: number;
+  latest_collection_note?: CollectionNoteRecord | null;
+  promised_date?: string | null;
+  promised_amount?: number | null;
+  promised_today?: boolean;
+  apartado_expires_at?: string | null;
+  apartado_expired?: boolean;
   total_qty?: number;
   delivered_qty?: number;
   delivery_status?: 'pendiente' | 'parcial' | 'entregado' | 'cancelada';
@@ -341,6 +351,15 @@ export interface SaleDetail extends SaleSummary {
   deliveries: SaleDeliverySummary[];
   payments: SalePaymentRecord[];
   collection_notes?: CollectionNoteRecord[];
+  restructure_history?: {
+    day: string;
+    old_num_payments: number;
+    new_num_payments: number;
+    frequency: string;
+    balance_restructured: number;
+    note?: string;
+    user_name?: string;
+  }[];
   cancel_reason?: string;
 }
 
@@ -566,6 +585,8 @@ export interface BusinessSettings {
   branch_lng?: number | null;
   phone: string;
   lateInterest: string;
+  late_fee_pct_monthly?: number;
+  apartado_valid_days?: number;
   creditTerms: string;
   warranty: string;
   privacy: string;

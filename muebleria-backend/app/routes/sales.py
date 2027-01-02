@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import calendar
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -34,6 +34,7 @@ router = APIRouter()
 
 DEFAULT_MAX_DISCOUNT_SELLER = 10.0
 DEFAULT_QUOTE_VALID_DAYS = 15
+DEFAULT_APARTADO_VALID_DAYS = 30
 CASH_DISCOUNT_PCT = 0.20
 DAYS = {"semanal": 7, "quincenal": 15}
 
@@ -46,6 +47,21 @@ def _quote_valid_days(session: ClientSession | None = None) -> int:
     s = _business_settings(session)
     raw = s.get("quote_valid_days")
     return max(1, int(raw)) if raw is not None else DEFAULT_QUOTE_VALID_DAYS
+
+
+def _apartado_valid_days(session: ClientSession | None = None) -> int:
+    s = _business_settings(session)
+    raw = s.get("apartado_valid_days")
+    return max(1, int(raw)) if raw is not None else DEFAULT_APARTADO_VALID_DAYS
+
+
+def _late_fee_pct_monthly(session: ClientSession | None = None) -> float:
+    s = _business_settings(session)
+    raw = s.get("late_fee_pct_monthly")
+    try:
+        return max(0.0, float(raw)) if raw is not None else 0.0
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _seller_max_discount_pct(session: ClientSession | None = None) -> float:
@@ -127,6 +143,8 @@ def summarize(sales: list[dict[str, Any]], session: ClientSession | None = None)
         session=session,
     )
     now = today()
+    now_dt = date.fromisoformat(now)
+    late_pct = _late_fee_pct_monthly(session)
     result = []
     for raw in sales:
         s = {k: v for k, v in raw.items() if k not in ("invoice_id", "invoice_status")}
@@ -135,16 +153,47 @@ def summarize(sales: list[dict[str, Any]], session: ClientSession | None = None)
         cust = customers.get(s.get("customer_id"), {})
         seller = users.get(s.get("seller_id"), {})
         refunded = total([r for r in s.get("return_records", []) if r.get("refund")], "refund")
+        paid_base_c = (
+            cents(s.get("restructured_covered"))
+            if s.get("restructured_covered") is not None
+            else cents(s.get("down_payment", 0))
+        )
         balance = (
             0.0
             if s.get("status") == "cancelada"
             else max(0.0, money(cents(s["total"]) - cents(paid) + cents(refunded)))
         )
         overdue = (
-            max(0.0, money(cents(s.get("down_payment", 0)) + cents(due) - cents(paid)))
+            max(0.0, money(paid_base_c + cents(due) - cents(paid)))
             if s.get("status") == "activa"
             else 0.0
         )
+        days_overdue = 0
+        if s.get("status") == "activa" and overdue > 0:
+            covered_c = max(0, cents(paid) - paid_base_c)
+            for inst in s.get("installments", []):
+                inst_c = cents(inst.get("amount") or 0)
+                if covered_c >= inst_c:
+                    covered_c -= inst_c
+                    continue
+                if str(inst.get("due_date") or "") < now:
+                    try:
+                        days_overdue = max(1, (now_dt - date.fromisoformat(str(inst["due_date"]))).days)
+                    except ValueError:
+                        days_overdue = 1
+                    break
+        late_fee_condoned = bool(s.get("late_fee_condoned"))
+        late_fee_c = (
+            round(cents(overdue) * (late_pct / 100.0) * (days_overdue / 30.0))
+            if (s.get("status") == "activa" and overdue > 0 and days_overdue > 0 and late_pct > 0 and not late_fee_condoned)
+            else 0
+        )
+        notes_list = [n for n in (s.get("collection_notes") or []) if isinstance(n, dict)]
+        latest_note = notes_list[-1] if notes_list else None
+        promised_date = latest_note.get("promised_date") if latest_note else None
+        promised_amount = latest_note.get("promised_amount") if latest_note else None
+        apartado_expires = s.get("apartado_expires_at")
+        apartado_expired = bool(s.get("status") == "apartado" and apartado_expires and str(apartado_expires) < now)
         sale_items = s.get("items", [])
         total_qty = sum(int(i.get("qty") or 0) for i in sale_items)
         delivered_qty = sum(min(int(i.get("qty") or 0), int(i.get("delivered_qty") or 0)) for i in sale_items)
@@ -166,6 +215,15 @@ def summarize(sales: list[dict[str, Any]], session: ClientSession | None = None)
                 "refunded": refunded,
                 "balance": balance,
                 "overdue": overdue,
+                "days_overdue": days_overdue,
+                "late_fee": money(late_fee_c),
+                "late_fee_condoned": late_fee_condoned,
+                "total_with_late_fee": money(cents(balance) + late_fee_c),
+                "latest_collection_note": latest_note,
+                "promised_date": promised_date,
+                "promised_amount": promised_amount,
+                "promised_today": bool(promised_date and promised_date == now),
+                "apartado_expired": apartado_expired,
                 "total_qty": total_qty,
                 "delivered_qty": delivered_qty,
                 "delivery_status": delivery_status,
@@ -264,7 +322,12 @@ def get_sale_detail(sale_id: int, user: dict[str, Any] = Depends(require_roles("
     users = lookup("users", [p.get("user_id") for p in payments])
 
     effective_paid_c = max(0, cents(sale["paid"]) - cents(sale.get("refunded", 0)))
-    left = max(0, effective_paid_c - cents(sale.get("down_payment", 0)))
+    paid_base_c = (
+        cents(sale.get("restructured_covered"))
+        if sale.get("restructured_covered") is not None
+        else cents(sale.get("down_payment", 0))
+    )
+    left = max(0, effective_paid_c - paid_base_c)
     installments = []
     for inst in sale.get("installments", []):
         covered = min(left, cents(inst["amount"]))
@@ -325,7 +388,7 @@ def get_sale_detail(sale_id: int, user: dict[str, Any] = Depends(require_roles("
 @router.post("/sales")
 async def create_sale(request: Request, user: dict[str, Any] = Depends(require_roles("vendedor"))):
     b = await read_json_dict(request)
-    sale_type = one_of(b.get("type"), ["contado", "credito"], "tipo de venta")
+    sale_type = one_of(b.get("type"), ["contado", "credito", "apartado"], "tipo de venta")
     customer_id = int(num(b.get("customer_id"), "cliente", min_val=1, integer=True))
 
     def _run(session: ClientSession | None):
@@ -366,7 +429,8 @@ async def create_sale(request: Request, user: dict[str, Any] = Depends(require_r
                     item["price_cash"] = qp.get("price_cash", item["price_cash"])
                     item["price_credit"] = qp.get("price_credit", item["price_credit"])
 
-        price_field = "price_cash" if sale_type == "contado" else "price_credit"
+        price_field = "price_credit" if sale_type == "credito" else "price_cash"
+        day_str = today()
         subtotal_c = _sum_items(items, price_field)
         discount_c = cents(num(b.get("discount", 0), "descuento"))
         if discount_c > subtotal_c:
@@ -380,9 +444,17 @@ async def create_sale(request: Request, user: dict[str, Any] = Depends(require_r
                 fail("Las ventas a crédito no admiten descuento sin autorización de administrador")
 
         sale_total_c = subtotal_c - discount_c
-        down_c = sale_total_c if sale_type == "contado" else cents(num(b.get("down_payment", 0), "enganche"))
+        down_c = sale_total_c if sale_type == "contado" else cents(num(b.get("down_payment", 0), "enganche" if sale_type == "credito" else "anticipo"))
         if down_c > sale_total_c:
-            fail("El enganche es mayor que el total")
+            fail("El enganche o anticipo es mayor que el total")
+
+        apartado_expires_at = None
+        if sale_type == "apartado":
+            apartado_expires_at = (
+                valid_date(b.get("apartado_expires_at"), "fecha límite de apartado")
+                if b.get("apartado_expires_at")
+                else add_days(day_str, _apartado_valid_days(session))
+            )
 
         num_payments = None
         frequency = None
@@ -397,7 +469,6 @@ async def create_sale(request: Request, user: dict[str, Any] = Depends(require_r
             if cents(total(active, "balance")) + sale_total_c - down_c > cents(customer.get("credit_limit", 0)):
                 fail("La venta rebasa el límite de crédito del cliente")
 
-        day_str = today()
         if down_c > 0 and not training:
             assert_day_open(day_str, session)
         rest_c = sale_total_c - down_c
@@ -428,11 +499,12 @@ async def create_sale(request: Request, user: dict[str, Any] = Depends(require_r
                 }
             )
 
+        initial_status = "liquidada" if down_c == sale_total_c else ("apartado" if sale_type == "apartado" else "activa")
         sale_doc: dict[str, Any] = {
             "customer_id": customer["id"],
             "seller_id": user["id"],
             "type": sale_type,
-            "status": "liquidada" if down_c == sale_total_c else "activa",
+            "status": initial_status,
             "items": sale_items,
             "installments": installments,
             "cash_price": money(_sum_items(items, "price_cash")),
@@ -442,6 +514,7 @@ async def create_sale(request: Request, user: dict[str, Any] = Depends(require_r
             "down_payment": money(down_c),
             "frequency": frequency,
             "num_payments": num_payments,
+            "apartado_expires_at": apartado_expires_at,
             "commission": money(round(sale_total_c * float(user.get("commission_pct") or 0) / 100.0)),
             "notes": opt(b.get("notes")),
             "day": day_str,
@@ -459,7 +532,11 @@ async def create_sale(request: Request, user: dict[str, Any] = Depends(require_r
             )
         if down_c > 0:
             payment_method = method(b.get("method"))
-            concept = "pago de contado" if sale_type == "contado" else "enganche"
+            concept = (
+                "pago de contado"
+                if sale_type == "contado"
+                else ("anticipo apartado" if sale_type == "apartado" else "enganche")
+            )
             pay_doc: dict[str, Any] = {
                 "sale_id": sale["id"],
                 "amount": money(down_c),
@@ -506,7 +583,7 @@ def add_payment(
 ) -> dict[str, Any]:
     amount_c = cents(num(value, "monto", min_val=0.01))
     sale_doc = col("sales").find_one_and_update(
-        {"_id": int(sale_id), "status": "activa"},
+        {"_id": int(sale_id), "status": {"$in": ["activa", "apartado"]}},
         {"$inc": {"rev": 1}},
         session=session,
     )
@@ -516,7 +593,7 @@ def add_payment(
     if not sale.get("tutorial_session_id"):
         assert_day_open(today(), session)
     paid = total(find("payments", {"sale_id": sale["id"], "voided": False}, session=session), "amount")
-    balance_c = cents(sale["total"]) - cents(paid)
+    balance_c = max(0, cents(sale["total"]) - cents(paid) + cents(sale.get("refunded", 0)))
     if amount_c > balance_c:
         fail(f"El abono es mayor que el saldo ({money(balance_c)})")
     payment_method = method(how)
@@ -691,6 +768,205 @@ async def add_collection_note(
     }
     col("sales").update_one({"_id": sale["id"]}, {"$push": {"collection_notes": entry}})
     return entry
+
+
+@router.post("/sales/{sale_id}/condone-late-fee")
+async def condone_late_fee(
+    sale_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles()),
+):
+    b = await request.json() if (await request.body()) else {}
+    reason = opt(b.get("reason")) or "Condonación autorizada por administración"
+    sale = by_id("sales", sale_id)
+    if not sale:
+        fail("Venta no encontrada", 404)
+    col("sales").update_one(
+        {"_id": sale["id"]},
+        {
+            "$set": {
+                "late_fee_condoned": True,
+                "late_fee_condoned_by": user["name"],
+                "late_fee_condoned_reason": reason,
+                "late_fee_condoned_at": datetime.now(timezone.utc),
+            }
+        },
+    )
+    return {"ok": True}
+
+
+@router.post("/sales/{sale_id}/convert-apartado")
+async def convert_apartado(
+    sale_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("vendedor", "cobrador")),
+):
+    b = await request.json() if (await request.body()) else {}
+    target_type = one_of(b.get("type") or "contado", ["contado", "credito"], "tipo de venta destino")
+
+    def _run(session: ClientSession | None):
+        sale = by_id("sales", sale_id, session=session)
+        if not sale:
+            fail("Venta no encontrada", 404)
+        if sale.get("status") != "apartado":
+            fail("Solo los apartados vigentes pueden convertirse a venta")
+        customer = by_id("customers", sale["customer_id"], session=session)
+        if not customer:
+            fail("Cliente no encontrado", 404)
+
+        paid = total(find("payments", {"sale_id": sale["id"], "voided": False}, session=session), "amount")
+        paid_c = cents(paid)
+        day_str = today()
+        new_items = []
+        prods = lookup("products", [i["product_id"] for i in sale.get("items", [])], session=session)
+        subtotal_c = 0
+        for it in sale.get("items", []):
+            prod = prods.get(int(it["product_id"]), {})
+            unit_price = (
+                prod.get("price_credit", it["unit_price"])
+                if target_type == "credito"
+                else prod.get("price_cash", it["unit_price"])
+            )
+            subtotal_c += cents(unit_price) * int(it["qty"])
+            new_items.append({**it, "unit_price": unit_price})
+
+        discount_c = cents(sale.get("discount", 0)) if target_type == "contado" or user["role"] == "admin" else 0
+        sale_total_c = max(paid_c, subtotal_c - discount_c) if target_type == "contado" else max(0, subtotal_c - discount_c)
+        if sale_total_c < paid_c:
+            fail("El total resultante es menor a lo ya abonado en el apartado")
+
+        installments: list[dict[str, Any]] = []
+        num_payments = None
+        frequency = None
+        if target_type == "credito":
+            if not customer.get("credit_approved"):
+                fail("El cliente no tiene crédito aprobado para convertir este apartado a crédito")
+            num_payments = int(num(b.get("num_payments"), "número de pagos", min_val=1, integer=True))
+            if num_payments > 104:
+                fail("Demasiados pagos")
+            frequency = one_of(b.get("frequency"), ["semanal", "quincenal", "mensual"], "frecuencia")
+            active = summarize(
+                find("sales", {"customer_id": customer["id"], "status": "activa"}, session=session),
+                session,
+            )
+            financed_c = max(0, sale_total_c - paid_c)
+            if cents(total(active, "balance")) + financed_c > cents(customer.get("credit_limit", 0)):
+                fail("La conversión rebasa el límite de crédito del cliente")
+            if financed_c > 0:
+                base = financed_c // num_payments
+                for n in range(1, num_payments + 1):
+                    amt_c = financed_c - base * (num_payments - 1) if n == num_payments else base
+                    installments.append(
+                        {"number": n, "due_date": due_date(day_str, frequency, n), "amount": money(amt_c)}
+                    )
+
+        seller = by_id("users", sale.get("seller_id"), session=session) or user
+        next_status = "liquidada" if paid_c >= sale_total_c else "activa"
+        col("sales").update_one(
+            {"_id": sale["id"]},
+            {
+                "$set": {
+                    "type": target_type,
+                    "status": next_status,
+                    "items": new_items,
+                    "subtotal": money(subtotal_c),
+                    "discount": money(discount_c),
+                    "total": money(sale_total_c),
+                    "down_payment": money(paid_c),
+                    "frequency": frequency,
+                    "num_payments": num_payments,
+                    "installments": installments,
+                    "apartado_converted_at": datetime.now(timezone.utc),
+                    "commission": money(round(sale_total_c * float(seller.get("commission_pct") or 0) / 100.0)),
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            },
+            session=session,
+        )
+        return {"ok": True, "type": target_type, "status": next_status, "total": money(sale_total_c), "balance": money(max(0, sale_total_c - paid_c))}
+
+    return tx(_run)
+
+
+@router.post("/sales/{sale_id}/restructure")
+async def restructure_credit(
+    sale_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles()),
+):
+    b = await request.json()
+    num_payments = int(num(b.get("num_payments"), "número de pagos", min_val=1, integer=True))
+    if num_payments > 104:
+        fail("Demasiados pagos")
+    frequency = one_of(b.get("frequency"), ["semanal", "quincenal", "mensual"], "frecuencia")
+    start_date = valid_date(b.get("start_date"), "fecha de inicio") if b.get("start_date") else today()
+    note = opt(b.get("note")) or "Convenio de reestructuración autorizado"
+    condone_late = bool(b.get("condone_late_fee", True))
+
+    def _run(session: ClientSession | None):
+        sale = by_id("sales", sale_id, session=session)
+        if not sale:
+            fail("Venta no encontrada", 404)
+        if sale.get("status") != "activa" or sale.get("type") != "credito":
+            fail("Solo se pueden reestructurar créditos activos")
+        paid = total(find("payments", {"sale_id": sale["id"], "voided": False}, session=session), "amount")
+        effective_paid_c = max(0, cents(paid) - cents(sale.get("refunded", 0)))
+        balance_c = max(0, cents(sale["total"]) - cents(paid) + cents(sale.get("refunded", 0)))
+        if balance_c <= 0:
+            fail("El crédito ya no tiene saldo pendiente")
+
+        new_installments = []
+        base = balance_c // num_payments
+        for n in range(1, num_payments + 1):
+            amt_c = balance_c - base * (num_payments - 1) if n == num_payments else base
+            new_installments.append(
+                {"number": n, "due_date": due_date(start_date, frequency, n), "amount": money(amt_c)}
+            )
+
+        now = datetime.now(timezone.utc)
+        history_entry = {
+            "user_id": user["id"],
+            "user_name": user["name"],
+            "day": today(),
+            "old_num_payments": len(sale.get("installments", [])),
+            "new_num_payments": num_payments,
+            "frequency": frequency,
+            "balance_restructured": money(balance_c),
+            "note": note,
+            "created_at": now,
+        }
+        note_entry = {
+            "note": f"[Convenio] {note} ({num_payments} pagos {frequency})",
+            "promised_date": new_installments[0]["due_date"],
+            "promised_amount": new_installments[0]["amount"],
+            "user_id": user["id"],
+            "user_name": user["name"],
+            "day": today(),
+            "created_at": now,
+        }
+        set_fields: dict[str, Any] = {
+            "installments": new_installments,
+            "num_payments": num_payments,
+            "frequency": frequency,
+            "restructured_covered": money(effective_paid_c),
+            "restructured_at": now,
+            "updated_at": now,
+        }
+        if condone_late:
+            set_fields["late_fee_condoned"] = True
+            set_fields["late_fee_condoned_by"] = user["name"]
+            set_fields["late_fee_condoned_reason"] = note
+        col("sales").update_one(
+            {"_id": sale["id"]},
+            {
+                "$set": set_fields,
+                "$push": {"restructure_history": history_entry, "collection_notes": note_entry},
+            },
+            session=session,
+        )
+        return {"ok": True, "balance": money(balance_c), "installments": new_installments}
+
+    return tx(_run)
 
 
 def _proof_photo(value: Any) -> str:

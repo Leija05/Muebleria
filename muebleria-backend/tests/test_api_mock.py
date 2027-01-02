@@ -1739,6 +1739,126 @@ def test_phase3_backend_medium_fixes(monkeypatch):
     assert "prueba gratuita" in res_t2.json()["error"].lower()
 
 
+def test_ola2a_moratorio_promesas_apartado_y_reestructuracion(monkeypatch):
+    store = _install_fake_db(monkeypatch)
+    client = _make_client()
+    token = client.post("/api/login", json={"username": "admin", "password": "secreto123"}).json()["token"]
+    h = {"Authorization": f"Bearer {token}"}
+
+    # Producto con 3 piezas
+    prod = client.post(
+        "/api/products",
+        headers=h,
+        json={"sku": "OLA2-SOF", "name": "Sofá OLA2", "price_cash": 6000, "price_credit": 7200, "cost": 3000},
+    ).json()
+    assert client.post(f"/api/products/{prod['id']}/adjust", headers=h, json={"qty": 3, "reason": "Carga inicial"}).status_code == 200
+    cust = client.post(
+        "/api/customers",
+        headers=h,
+        json={"name": "María Promesa", "phone": "8671112233"},
+    ).json()
+    assert client.put(
+        f"/api/customers/{cust['id']}/credit",
+        headers=h,
+        json={"id_checked": True, "credit_approved": True, "credit_limit": 20000},
+    ).status_code == 200
+    cust_cash_only = client.post(
+        "/api/customers",
+        headers=h,
+        json={"name": "Juan Apartado", "phone": "8674445566"},
+    ).json()
+
+    # 1. Apartado sin crédito aprobado: reserva stock (3 -> available 2) y bloquea entregas hasta convertir
+    apartado = client.post(
+        "/api/sales",
+        headers=h,
+        json={
+            "customer_id": cust_cash_only["id"],
+            "type": "apartado",
+            "down_payment": 1500,
+            "method": "efectivo",
+            "items": [{"product_id": prod["id"], "qty": 1}],
+        },
+    )
+    assert apartado.status_code == 200
+    ap_id = apartado.json()["id"]
+    ap_detail = client.get(f"/api/sales/{ap_id}", headers=h).json()
+    assert ap_detail["status"] == "apartado"
+    assert ap_detail["balance"] == 4500
+
+    p_after = client.get(f"/api/products", headers=h).json()
+    target_p = next(p for p in p_after if p["id"] == prod["id"])
+    assert target_p["reserved"] == 1 and target_p["available"] == 2
+
+    # Entrega bloqueada mientras siga apartado
+    bad_del = client.post(
+        "/api/deliveries",
+        headers=h,
+        json={"sale_id": ap_id, "scheduled_date": today(), "items": [{"sale_item_id": ap_detail["items"][0]["id"], "qty": 1}]},
+    )
+    assert bad_del.status_code == 400
+
+    # Abono al apartado y conversión a contado -> activa y permite programar entrega
+    assert client.post(f"/api/sales/{ap_id}/payments", headers=h, json={"amount": 500, "method": "efectivo"}).status_code == 200
+    conv = client.post(f"/api/sales/{ap_id}/convert-apartado", headers=h, json={"type": "contado"})
+    assert conv.status_code == 200 and conv.json()["status"] == "activa" and conv.json()["balance"] == 4000
+
+    # 2. Crédito atrasado -> moratorio configurable + condonación + filtro promesas hoy + reestructuración
+    assert client.put("/api/settings", headers=h, json={"late_fee_pct_monthly": 10.0}).status_code == 200
+    cred_res = client.post(
+        "/api/sales",
+        headers=h,
+        json={
+            "customer_id": cust["id"],
+            "type": "credito",
+            "down_payment": 1200,
+            "method": "efectivo",
+            "num_payments": 4,
+            "frequency": "quincenal",
+            "items": [{"product_id": prod["id"], "qty": 1}],
+        },
+    )
+    assert cred_res.status_code == 200, cred_res.text
+    cred = cred_res.json()
+    # Simular que las primeras 2 cuotas vencieron hace 30 y 15 días
+    for s in store["sales"]:
+        if (s.get("_id") or s.get("id")) == cred["id"]:
+            s["installments"][0]["due_date"] = add_days(today(), -30)
+            s["installments"][1]["due_date"] = add_days(today(), -15)
+
+    # Registrar promesa de pago para HOY
+    note_res = client.post(
+        f"/api/sales/{cred['id']}/collection-note",
+        headers=h,
+        json={"note": "Llamada contestada, pasa hoy", "promised_date": today(), "promised_amount": 1500},
+    )
+    assert note_res.status_code == 200
+
+    prom_rows = client.get("/api/collections?filter=promises_today", headers=h).json()
+    assert len(prom_rows) == 1 and prom_rows[0]["id"] == cred["id"]
+    assert prom_rows[0]["days_overdue"] == 30
+    assert prom_rows[0]["late_fee"] > 0
+
+    # Condonar moratorio
+    assert client.post(f"/api/sales/{cred['id']}/condone-late-fee", headers=h, json={"reason": "Cliente frecuente"}).status_code == 200
+    after_condone = client.get(f"/api/sales/{cred['id']}", headers=h).json()
+    assert after_condone["late_fee"] == 0 and after_condone["late_fee_condoned"] is True
+
+    # Pagar 1000 y luego reestructurar saldo restante (5000 en 5 pagos mensuales); overdue debe quedar en 0
+    assert client.post(f"/api/sales/{cred['id']}/payments", headers=h, json={"amount": 1000, "method": "efectivo"}).status_code == 200
+    restruct = client.post(
+        f"/api/sales/{cred['id']}/restructure",
+        headers=h,
+        json={"num_payments": 5, "frequency": "mensual", "note": "Convenio 5 meses"},
+    )
+    assert restruct.status_code == 200 and restruct.json()["balance"] == 5000
+    d_after = client.get(f"/api/sales/{cred['id']}", headers=h).json()
+    assert d_after["overdue"] == 0 and d_after["balance"] == 5000
+    assert len(d_after["installments"]) == 5
+    assert all(inst["paid"] == 0 for inst in d_after["installments"])
+
+
+
 
 
 

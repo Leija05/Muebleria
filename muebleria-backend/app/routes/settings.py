@@ -36,6 +36,8 @@ DEFAULT_SETTINGS = {
     "branch_lng": None,
     "phone": "867-104-81-42",
     "lateInterest": "3% mensual sobre saldo vencido",
+    "late_fee_pct_monthly": 0.0,
+    "apartado_valid_days": 30,
     "creditTerms": "El cliente puede liquidar anticipadamente sin penalización.",
     "warranty": "12 meses contra defectos de fabricación en estructura y herrajes.",
     "privacy": "Sus datos se usan para la operacion, credito, entrega y garantia.",
@@ -311,6 +313,16 @@ async def update_settings(request: Request, user: dict[str, Any] = Depends(requi
         "branch_lng": next_branch_lng,
         "phone": opt(b.get("phone")) or stored.get("phone") or DEFAULT_SETTINGS["phone"],
         "lateInterest": opt(b.get("lateInterest")) or stored.get("lateInterest") or DEFAULT_SETTINGS["lateInterest"],
+        "late_fee_pct_monthly": (
+            num(b.get("late_fee_pct_monthly"), "tasa moratoria mensual", min_val=0)
+            if b.get("late_fee_pct_monthly") is not None
+            else float(stored.get("late_fee_pct_monthly") if stored.get("late_fee_pct_monthly") is not None else DEFAULT_SETTINGS["late_fee_pct_monthly"])
+        ),
+        "apartado_valid_days": (
+            int(num(b.get("apartado_valid_days"), "días de vigencia de apartado", min_val=1, integer=True))
+            if b.get("apartado_valid_days") is not None
+            else int(stored.get("apartado_valid_days") if stored.get("apartado_valid_days") is not None else DEFAULT_SETTINGS["apartado_valid_days"])
+        ),
         "creditTerms": opt(b.get("creditTerms")) or stored.get("creditTerms") or DEFAULT_SETTINGS["creditTerms"],
         "warranty": opt(b.get("warranty")) or stored.get("warranty") or DEFAULT_SETTINGS["warranty"],
         "privacy": opt(b.get("privacy")) or stored.get("privacy") or DEFAULT_SETTINGS["privacy"],

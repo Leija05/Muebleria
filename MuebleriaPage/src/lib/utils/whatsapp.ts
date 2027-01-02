@@ -40,11 +40,36 @@ export function formatSaleWhatsApp(sale: SaleDetail, businessName: string): stri
 }
 
 export function formatOverdueWhatsApp(sale: SaleSummary, businessName: string): string {
+  const days = sale.days_overdue ?? 0;
+  const late = sale.late_fee ?? 0;
   return [
     `Hola ${sale.customer ?? ''}, te saludamos de *${businessName}*.`,
-    `Te recordamos amablemente que tu cuenta folio *#${formatFolio(sale.id)}* presenta un saldo vencido de *${mxn(sale.overdue)}* (saldo total: ${mxn(sale.balance)}).`,
-    'Agradecemos tu pago o confirmación por este medio. ¡Muchas gracias!',
-  ].join('\n');
+    days > 0
+      ? `Te recordamos amablemente que tu cuenta folio *#${formatFolio(sale.id)}* tiene *${days} días de atraso* con un monto vencido de *${mxn(sale.overdue)}* (saldo total: ${mxn(sale.balance)}).`
+      : `Te recordamos amablemente que tu cuenta folio *#${formatFolio(sale.id)}* presenta un saldo vencido de *${mxn(sale.overdue)}* (saldo total: ${mxn(sale.balance)}).`,
+    late > 0 && !sale.late_fee_condoned ? `⚠️ Moratorio acumulado al día: *${mxn(late)}*.` : '',
+    sale.promised_date ? `📅 Promesa registrada: ${day(sale.promised_date)}${sale.promised_amount ? ` por ${mxn(sale.promised_amount)}` : ''}.` : '',
+    'Agradecemos tu pago o confirmación de fecha por este medio. ¡Muchas gracias!',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export function formatStatementWhatsApp(sale: SaleSummary | SaleDetail, businessName: string): string {
+  const late = sale.late_fee ?? 0;
+  return [
+    `📋 *Estado de cuenta — ${businessName}*`,
+    `Cliente: ${sale.customer ?? 'Cliente'} · Folio *#${formatFolio(sale.id)}*`,
+    `Modalidad: ${sale.type === 'apartado' ? 'Apartado' : sale.type === 'credito' ? 'Crédito' : 'Contado'}`,
+    `Total: ${mxn(sale.total)}`,
+    `Pagado: ${mxn(sale.paid)}`,
+    `Saldo pendiente: *${mxn(sale.balance)}*`,
+    sale.overdue > 0 ? `Vencido: ${mxn(sale.overdue)}${sale.days_overdue ? ` (${sale.days_overdue} días)` : ''}` : '',
+    late > 0 && !sale.late_fee_condoned ? `Moratorio estimado: ${mxn(late)}` : '',
+    sale.apartado_expires_at && sale.status === 'apartado' ? `Vigencia apartado: ${day(sale.apartado_expires_at)}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 export function formatProductWhatsApp(product: ProductRecord, businessName: string): string {

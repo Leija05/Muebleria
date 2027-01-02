@@ -234,6 +234,38 @@ export function useAddCollectionNote(saleId: string) {
   });
 }
 
+export function useCondoneLateFee(saleId: string) {
+  const invalidate = useInvalidateAll();
+  return useMutation<{ ok: boolean }, ApiError, { reason?: string }>({
+    mutationFn: (payload) => api.post(`/sales/${saleId}/condone-late-fee`, payload),
+    onSuccess: invalidate,
+  });
+}
+
+export function useConvertApartado(saleId: string) {
+  const invalidate = useInvalidateAll();
+  return useMutation<
+    { ok: boolean; type: string; status: string; total: number; balance: number },
+    ApiError,
+    { type: 'contado' | 'credito'; num_payments?: number; frequency?: string }
+  >({
+    mutationFn: (payload) => api.post(`/sales/${saleId}/convert-apartado`, payload),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRestructureSale(saleId: string) {
+  const invalidate = useInvalidateAll();
+  return useMutation<
+    { ok: boolean; balance: number },
+    ApiError,
+    { num_payments: number; frequency: string; start_date?: string; condone_late_fee?: boolean; note?: string }
+  >({
+    mutationFn: (payload) => api.post(`/sales/${saleId}/restructure`, payload),
+    onSuccess: invalidate,
+  });
+}
+
 // ---------- Customers ----------
 export function useCustomers(q?: string) {
   return useApiQuery<CustomerRecord[]>(queryKeys.customers.list(q), '/customers', q ? { q } : undefined);
@@ -430,8 +462,12 @@ export function usePendingPayments() {
   return useApiQuery<PendingPaymentRecord[]>(queryKeys.collections.pending(), '/pending-payments');
 }
 
-export function useOverduePayments() {
-  return useApiQuery<SaleSummary[]>(queryKeys.collections.overdue(), '/collections');
+export function useOverduePayments(filter: 'overdue' | 'promises_today' | 'all' = 'overdue') {
+  return useApiQuery<SaleSummary[]>(
+    [...queryKeys.collections.overdue(), filter],
+    '/collections',
+    filter === 'overdue' ? undefined : { filter }
+  );
 }
 
 export function useCapturePendingPayment() {

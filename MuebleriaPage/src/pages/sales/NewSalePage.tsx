@@ -108,7 +108,8 @@ export function NewSalePage() {
   });
 
   const [customerId, setCustomerId] = useState<string>(quoteSeed ? String(quoteSeed.customer_id) : '');
-  const [saleType, setSaleType] = useState<'contado' | 'credito'>('contado');
+  const [saleType, setSaleType] = useState<'contado' | 'credito' | 'apartado'>('contado');
+  const [apartadoExpiresAt, setApartadoExpiresAt] = useState<string>(() => computeDueDate(todayMatamorosIso(), 'mensual', 1));
   const [method, setMethod] = useState<PaymentMethod>('efectivo');
   const [discount, setDiscount] = useState<string>('');
   const [downPayment, setDownPayment] = useState<string>('');
@@ -172,6 +173,8 @@ export function NewSalePage() {
   );
 
   const isCredit = saleType === 'credito';
+  const isApartado = saleType === 'apartado';
+  const isCash = saleType === 'contado';
   const selectedProduct = products.find((product) => String(product.id) === selectedProductId);
   const selectedUnitPrice = selectedProduct
     ? (isCredit ? selectedProduct.price_credit : selectedProduct.price_cash)
@@ -227,10 +230,10 @@ export function NewSalePage() {
   }, [cart, isCredit]);
 
   const discountNum = Math.max(0, Number(discount || 0));
-  const maxSellerDiscount = isCredit ? 0 : discountDeduction.eligibleTotal;
+  const maxSellerDiscount = isCash ? discountDeduction.eligibleTotal : 0;
   const needsAdminDiscount = user?.role !== 'admin' && discountNum > maxSellerDiscount + 0.01;
   const total = Math.max(0, subtotal - discountNum);
-  const downNum = isCredit ? Math.max(0, Number(downPayment || 0)) : total;
+  const downNum = isCash ? total : Math.max(0, Number(downPayment || 0));
   const financedBalance = Math.max(0, total - downNum);
   const creditCharge = isCredit ? Math.max(0, creditSubtotal - cashSubtotal) : 0;
   const estimatedInstallment = isCredit && numPayments > 0 ? financedBalance / numPayments : 0;
@@ -293,9 +296,13 @@ export function NewSalePage() {
     }
     if (discountNum > subtotal) return 'El descuento no puede superar el subtotal';
     if (needsAdminDiscount) {
-      return isCredit
-        ? 'Las ventas a crédito no admiten descuento de vendedor; solicita autorización de administrador'
-        : 'El descuento rebasa el margen permitido al contado; solicita autorización de administrador';
+      return isCash
+        ? 'El descuento rebasa el margen permitido al contado; solicita autorización de administrador'
+        : 'Esta modalidad no admite descuento de vendedor; solicita autorización de administrador';
+    }
+    if (isApartado) {
+      if (downNum > total) return 'El anticipo no puede ser mayor al total';
+      if (!apartadoExpiresAt || apartadoExpiresAt < todayMatamorosIso()) return 'Selecciona una fecha límite vigente para el apartado';
     }
     if (isCredit) {
       if (!selectedCustomer?.credit_approved) return 'El cliente seleccionado no tiene crédito aprobado';
@@ -323,9 +330,10 @@ export function NewSalePage() {
         type: saleType,
         method,
         discount: discountNum,
-        down_payment: isCredit ? downNum : total,
+        down_payment: isCash ? total : downNum,
         num_payments: isCredit ? numPayments : undefined,
         frequency: isCredit ? frequency : undefined,
+        apartado_expires_at: isApartado ? apartadoExpiresAt : undefined,
         notes: notes.trim() || undefined,
         ...(quoteSeed?.id ? { quote_id: quoteSeed.id } : {}),
         ...(tutorialSession ? { tutorial_session_id: tutorialSession.id } : {}),
@@ -609,7 +617,7 @@ export function NewSalePage() {
                 <span className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">
                   Modalidad de venta
                 </span>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <button
                     type="button"
                     data-tour="sale-cash"
@@ -646,6 +654,26 @@ export function NewSalePage() {
                     <div>
                       <p className="text-sm font-semibold">Crédito</p>
                       <p className="text-xs text-neutral-500">{mxn(creditSubtotal)}</p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSaleType('apartado');
+                      if (user?.role !== 'admin') setDiscount('');
+                    }}
+                    className={cn(
+                      'flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all',
+                      saleType === 'apartado'
+                        ? 'border-amber-600 bg-amber-50/70 dark:bg-amber-900/20 text-amber-950 dark:text-amber-100 ring-1 ring-amber-600'
+                        : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800/60'
+                    )}
+                  >
+                    <Calendar className="h-5 w-5 text-amber-600 dark:text-amber-300 flex-shrink-0" />
+                    <div>
+                      <p className="text-sm font-semibold">Apartado</p>
+                      <p className="text-xs text-neutral-500">Reserva {mxn(cashSubtotal)}</p>
                     </div>
                   </button>
                 </div>
@@ -721,6 +749,39 @@ export function NewSalePage() {
                   )}
                 </div>
               </div>
+
+              {isApartado && (
+                <div className="p-4 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="apartado-down" className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">
+                      Anticipo inicial ($)
+                    </label>
+                    <input
+                      id="apartado-down"
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={downPayment}
+                      onChange={(e) => setDownPayment(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="apartado-expires" className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">
+                      Fecha límite para liquidar o convertir
+                    </label>
+                    <input
+                      id="apartado-expires"
+                      type="date"
+                      value={apartadoExpiresAt}
+                      min={todayMatamorosIso()}
+                      onChange={(e) => setApartadoExpiresAt(e.target.value)}
+                      className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+                    />
+                  </div>
+                </div>
+              )}
 
               {isCredit && (
                 <div className="p-4 rounded-xl bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-800 space-y-4">
@@ -852,6 +913,39 @@ export function NewSalePage() {
                 <span>Precio de contado</span>
                 <span className="tabular-nums">{mxn(cashSubtotal)}</span>
               </div>
+              {isApartado && (
+                <div className="p-4 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="apartado-down" className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">
+                      Anticipo inicial ($)
+                    </label>
+                    <input
+                      id="apartado-down"
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={downPayment}
+                      onChange={(e) => setDownPayment(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="apartado-expires" className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">
+                      Fecha límite para liquidar o convertir
+                    </label>
+                    <input
+                      id="apartado-expires"
+                      type="date"
+                      value={apartadoExpiresAt}
+                      min={todayMatamorosIso()}
+                      onChange={(e) => setApartadoExpiresAt(e.target.value)}
+                      className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+                    />
+                  </div>
+                </div>
+              )}
+
               {isCredit && (
                 <div className="flex justify-between text-neutral-600 dark:text-neutral-400">
                   <span>Cargo por crédito</span>
@@ -866,6 +960,39 @@ export function NewSalePage() {
                 <span className="font-semibold text-neutral-900 dark:text-neutral-100">Total venta</span>
                 <span className="text-2xl font-bold text-primary-700 dark:text-primary-300 tabular-nums">{mxn(total)}</span>
               </div>
+
+              {isApartado && (
+                <div className="p-4 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="apartado-down" className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">
+                      Anticipo inicial ($)
+                    </label>
+                    <input
+                      id="apartado-down"
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={downPayment}
+                      onChange={(e) => setDownPayment(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="apartado-expires" className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">
+                      Fecha límite para liquidar o convertir
+                    </label>
+                    <input
+                      id="apartado-expires"
+                      type="date"
+                      value={apartadoExpiresAt}
+                      min={todayMatamorosIso()}
+                      onChange={(e) => setApartadoExpiresAt(e.target.value)}
+                      className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+                    />
+                  </div>
+                </div>
+              )}
 
               {isCredit && (
                 <div className="mt-3 pt-3 border-t border-dashed border-neutral-200 dark:border-neutral-700 space-y-1.5 text-xs">

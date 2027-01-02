@@ -583,6 +583,74 @@ class _SaleDetailSheetState extends State<SaleDetailSheet> {
     }
   }
 
+  Future<void> _convertApartado() async {
+    String targetType = 'contado';
+    String freq = 'quincenal';
+    final numCtrl = TextEditingController(text: '12');
+    try {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setS) => AlertDialog(
+            title: const Text('Convertir apartado'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: targetType,
+                  decoration: fieldDecoration('Modalidad destino'),
+                  items: const [
+                    DropdownMenuItem(value: 'contado', child: Text('Contado')),
+                    DropdownMenuItem(value: 'credito', child: Text('Crédito')),
+                  ],
+                  onChanged: (v) => setS(() => targetType = v ?? 'contado'),
+                ),
+                if (targetType == 'credito') ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: numCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: fieldDecoration('N° de pagos'),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: freq,
+                    decoration: fieldDecoration('Frecuencia'),
+                    items: const [
+                      DropdownMenuItem(value: 'semanal', child: Text('Semanal')),
+                      DropdownMenuItem(value: 'quincenal', child: Text('Quincenal')),
+                      DropdownMenuItem(value: 'mensual', child: Text('Mensual')),
+                    ],
+                    onChanged: (v) => setS(() => freq = v ?? 'quincenal'),
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Convertir')),
+            ],
+          ),
+        ),
+      );
+      if (ok != true) return;
+      await Api.post('/sales/${widget.saleId}/convert-apartado', {
+        'type': targetType,
+        if (targetType == 'credito') 'num_payments': int.tryParse(numCtrl.text) ?? 12,
+        if (targetType == 'credito') 'frequency': freq,
+      });
+      if (mounted) {
+        toast(context, 'Apartado convertido correctamente');
+        widget.onChanged();
+        _reload();
+      }
+    } catch (e) {
+      if (mounted) toast(context, e, error: true);
+    } finally {
+      numCtrl.dispose();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final canPay = Session.can(['vendedor', 'cobrador']);
@@ -643,12 +711,20 @@ class _SaleDetailSheetState extends State<SaleDetailSheet> {
                 ],
               ),
               const SizedBox(height: 16),
-              if (canPay && sale.status == 'activa' && sale.balance > 0)
+              if (canPay && (sale.status == 'activa' || sale.status == 'apartado') && sale.balance > 0)
                 FilledButton.icon(
                   onPressed: () => _registerPayment(sale.balance),
                   icon: const Icon(Icons.payments_outlined),
                   label: Text('Registrar pago · ${money(sale.balance)}'),
                 ),
+              if (canPay && sale.status == 'apartado') ...[
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _convertApartado,
+                  icon: const Icon(Icons.swap_horiz_rounded),
+                  label: const Text('Convertir apartado a venta'),
+                ),
+              ],
               const SizedBox(height: 12),
               if (canCancel && sale.status != 'cancelada')
                 OutlinedButton.icon(
@@ -672,7 +748,23 @@ class _SaleDetailSheetState extends State<SaleDetailSheet> {
                     DetailRow(label: 'Fecha', value: formatDay(sale.day)),
                     DetailRow(
                         label: 'Tipo',
-                        value: sale.type == 'credito' ? 'Crédito' : 'Contado'),
+                        value: sale.type == 'credito'
+                            ? 'Crédito'
+                            : sale.type == 'apartado'
+                                ? 'Apartado'
+                                : 'Contado'),
+                    if (sale.apartadoExpiresAt.isNotEmpty && sale.status == 'apartado')
+                      DetailRow(
+                          label: 'Vigencia',
+                          value: formatDay(sale.apartadoExpiresAt),
+                          valueStyle: TextStyle(
+                              color: sale.apartadoExpired ? AppColors.error : AppColors.warning,
+                              fontWeight: FontWeight.w700)),
+                    if (sale.lateFee > 0 && !sale.lateFeeCondoned)
+                      DetailRow(
+                          label: 'Moratorio',
+                          value: '${money(sale.lateFee)} (${sale.daysOverdue}d)',
+                          valueStyle: const TextStyle(color: AppColors.error, fontWeight: FontWeight.w700)),
                     DetailRow(
                         label: 'Entrega',
                         value: sale.deliveryLabel,
@@ -1129,13 +1221,15 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                   segments: const [
                     ButtonSegment(value: 'contado', icon: Icon(Icons.payments_outlined, size: 18), label: Text('Contado')),
                     ButtonSegment(value: 'credito', icon: Icon(Icons.credit_score_outlined, size: 18), label: Text('Crédito')),
+                    ButtonSegment(value: 'apartado', icon: Icon(Icons.bookmark_add_outlined, size: 18), label: Text('Apartado')),
                   ],
                   selected: {_type},
                   onSelectionChanged: (s) => setState(() {
                     _type = s.first;
-                    if (_type == 'credito') {
+                    if (_type != 'contado') {
                       _discount.clear();
-                    } else {
+                    }
+                    if (_type == 'contado') {
                       _downPayment.clear();
                     }
                   }),
@@ -1412,15 +1506,18 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                         ),
                       ),
                     ],
-                    if ((_type == 'contado' || Session.role == 'admin') && _type == 'credito')
+                    if ((_type == 'contado' || Session.role == 'admin') && (_type == 'credito' || _type == 'apartado'))
                       const SizedBox(width: 10),
-                    if (_type == 'credito')
+                    if (_type == 'credito' || _type == 'apartado')
                       Expanded(
                         child: TextFormField(
                           controller: _downPayment,
                           keyboardType:
                               const TextInputType.numberWithOptions(decimal: true),
-                          decoration: fieldDecoration('Enganche', prefix: const Icon(Icons.savings_outlined, size: 18)),
+                          decoration: fieldDecoration(
+                            _type == 'apartado' ? 'Anticipo' : 'Enganche',
+                            prefix: const Icon(Icons.savings_outlined, size: 18),
+                          ),
                           onChanged: (_) => setState(() {}),
                         ),
                       ),

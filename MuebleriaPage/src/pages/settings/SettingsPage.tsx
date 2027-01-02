@@ -133,6 +133,8 @@ export function SettingsPage() {
         branch_lng: settings.branch_lng ?? null,
         phone: settings.phone,
         lateInterest: settings.lateInterest,
+        late_fee_pct_monthly: settings.late_fee_pct_monthly ?? 0,
+        apartado_valid_days: settings.apartado_valid_days ?? 30,
         creditTerms: settings.creditTerms,
         warranty: settings.warranty,
         privacy: settings.privacy,
@@ -170,6 +172,8 @@ export function SettingsPage() {
         branch_lng: toCoord(values.branch_lng),
         seller_max_discount_pct: Number(values.seller_max_discount_pct ?? 10),
         quote_valid_days: Number(values.quote_valid_days ?? 15),
+        late_fee_pct_monthly: Number(values.late_fee_pct_monthly ?? 0),
+        apartado_valid_days: Number(values.apartado_valid_days ?? 30),
         ai_keys_update,
       });
       setKeyDrafts({ gemini: '', openai: '', groq: '', cohere: '' });
@@ -560,7 +564,7 @@ export function SettingsPage() {
                   action={<Sliders className="h-5 w-5 text-primary-700" />}
                 />
                 <CardContent>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                     <FormField
                       control={form.control}
                       name="seller_max_discount_pct"
@@ -572,15 +576,32 @@ export function SettingsPage() {
                     <FormField
                       control={form.control}
                       name="quote_valid_days"
-                      label="Vigencia de cotizaciones (días)"
+                      label="Vigencia cotizaciones (días)"
                       type="number"
                       min={1}
                       max={90}
                     />
                     <FormField
                       control={form.control}
+                      name="apartado_valid_days"
+                      label="Vigencia apartados (días)"
+                      type="number"
+                      min={1}
+                      max={365}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="late_fee_pct_monthly"
+                      label="Moratorio mensual (%)"
+                      type="number"
+                      step={0.1}
+                      min={0}
+                      max={100}
+                    />
+                    <FormField
+                      control={form.control}
                       name="whatsapp_prefix"
-                      label="Prefijo telefónico WhatsApp"
+                      label="Prefijo WhatsApp"
                       placeholder="52"
                     />
                   </div>

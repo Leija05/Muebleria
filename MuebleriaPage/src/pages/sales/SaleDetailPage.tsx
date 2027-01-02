@@ -26,8 +26,11 @@ import {
   useAddCollectionNote,
   useCancelSale,
   useCaptureSalePayment,
+  useCondoneLateFee,
+  useConvertApartado,
   useCreateDelivery,
   useCreateWarranty,
+  useRestructureSale,
   useReturnSaleItems,
   useSale,
   useSettings,
@@ -37,7 +40,7 @@ import {
 import { useAuth } from '@lib/auth';
 import { compressImageToDataUrl, day, formatFolio, mxn, todayMatamorosIso } from '@lib/utils/format';
 import { buildWhatsAppUrl, formatSaleWhatsApp } from '@lib/utils/whatsapp';
-import { PAYMENT_METHODS, type Role } from '@lib/utils/constants';
+import { FREQUENCIES, PAYMENT_METHODS, type Frequency, type Role } from '@lib/utils/constants';
 import type {
   SaleDeliverySummary,
   SaleInstallmentRecord,
@@ -84,12 +87,24 @@ export function SaleDetailPage() {
   const createDelivery = useCreateDelivery();
   const createWarranty = useCreateWarranty();
   const addCollectionNote = useAddCollectionNote(id ?? '');
+  const condoneLateFee = useCondoneLateFee(id ?? '');
+  const convertApartado = useConvertApartado(id ?? '');
+  const restructureSale = useRestructureSale(id ?? '');
 
   const [activeTab, setActiveTab] = useState('detalle');
   const [selectedDoc, setSelectedDoc] = useState('nota');
   const [collectionNoteText, setCollectionNoteText] = useState('');
   const [promisedDate, setPromisedDate] = useState('');
   const [promisedAmount, setPromisedAmount] = useState('');
+  const [showConvertModal, setShowConvertModal] = useState(false);
+  const [convertType, setConvertType] = useState<'contado' | 'credito'>('contado');
+  const [convertPayments, setConvertPayments] = useState(12);
+  const [convertFreq, setConvertFreq] = useState<Frequency>('quincenal');
+  const [showRestructureModal, setShowRestructureModal] = useState(false);
+  const [restructurePayments, setRestructurePayments] = useState(8);
+  const [restructureFreq, setRestructureFreq] = useState<Frequency>('quincenal');
+  const [restructureNote, setRestructureNote] = useState('');
+  const [restructureCondone, setRestructureCondone] = useState(true);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [celebration, setCelebration] = useState<{ title: string; detail?: string; amount?: string } | null>(null);
   const [voidTarget, setVoidTarget] = useState<SalePaymentRecord | null>(null);
@@ -480,6 +495,32 @@ export function SaleDetailPage() {
                   </a>
                 ) : null;
               })()}
+              {sale.status === 'apartado' && canCapturePayment && (
+                <Button type="button" size="sm" leftIcon={<CheckCircle2 className="h-4 w-4" />} onClick={() => setShowConvertModal(true)}>
+                  Convertir apartado
+                </Button>
+              )}
+              {sale.status === 'activa' && sale.type === 'credito' && sale.balance > 0 && isAdmin && (
+                <Button type="button" variant="outline" size="sm" leftIcon={<Calendar className="h-4 w-4" />} onClick={() => setShowRestructureModal(true)}>
+                  Reestructurar crédito
+                </Button>
+              )}
+              {(sale.late_fee ?? 0) > 0 && !sale.late_fee_condoned && isAdmin && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    void condoneLateFee
+                      .mutateAsync({ reason: 'Condonación directa desde expediente de venta' })
+                      .then(() => toastHelpers.success('Moratorio condonado'))
+                      .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'Error'))
+                  }
+                  loading={condoneLateFee.isPending}
+                >
+                  Condonar moratorio ({mxn(sale.late_fee)})
+                </Button>
+              )}
               {sale.status !== 'cancelada' && isAdmin && (
                 <Button type="button" variant="danger" size="sm" leftIcon={<Ban className="h-4 w-4" />} onClick={() => setShowCancelModal(true)}>
                   Cancelar venta
@@ -501,8 +542,8 @@ export function SaleDetailPage() {
         />
 
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={sale.status === 'liquidada' ? 'success' : sale.status === 'cancelada' ? 'error' : 'info'} dot>
-            {sale.status === 'liquidada' ? 'Liquidada' : sale.status === 'cancelada' ? 'Cancelada' : 'Activa'}
+          <Badge variant={sale.status === 'liquidada' ? 'success' : sale.status === 'cancelada' ? 'error' : sale.status === 'apartado' ? 'warning' : 'info'} dot>
+            {sale.status === 'liquidada' ? 'Liquidada' : sale.status === 'cancelada' ? 'Cancelada' : sale.status === 'apartado' ? 'Apartado' : 'Activa'}
           </Badge>
           {(() => {
             const tot = sale.total_qty ?? sale.items.reduce((acc, i) => acc + i.qty, 0);
@@ -514,7 +555,16 @@ export function SaleDetailPage() {
               </Badge>
             );
           })()}
-          <Badge variant="neutral">{sale.type === 'credito' ? 'Crédito' : 'Contado'}</Badge>
+          <Badge variant="neutral">{sale.type === 'credito' ? 'Crédito' : sale.type === 'apartado' ? 'Apartado' : 'Contado'}</Badge>
+          {sale.apartado_expires_at && sale.status === 'apartado' && (
+            <Badge variant={sale.apartado_expired ? 'error' : 'warning'}>
+              {sale.apartado_expired ? `Apartado vencido (${day(sale.apartado_expires_at)})` : `Apartado vence ${day(sale.apartado_expires_at)}`}
+            </Badge>
+          )}
+          {(sale.late_fee ?? 0) > 0 && !sale.late_fee_condoned && (
+            <Badge variant="error">Moratorio acumulado: {mxn(sale.late_fee)} ({sale.days_overdue ?? 0}d)</Badge>
+          )}
+          {sale.late_fee_condoned && <Badge variant="success">Moratorio condonado</Badge>}
           {sale.discount > 0 && <Badge variant="success">Descuento {mxn(sale.discount)}</Badge>}
           {(sale.refunded ?? 0) > 0 && <Badge variant="error">Reembolsado {mxn(sale.refunded)}</Badge>}
           {sale.cancel_reason && <Badge variant="error">Motivo: {sale.cancel_reason}</Badge>}
@@ -653,7 +703,7 @@ export function SaleDetailPage() {
                 title="Pagos recibidos"
                 description="Historial de abonos capturados en caja"
                 action={
-                  sale.status === 'activa' &&
+                  (sale.status === 'activa' || sale.status === 'apartado') &&
                   canCapturePayment && (
                     <Button
                       type="button"
@@ -681,6 +731,7 @@ export function SaleDetailPage() {
                 title="Entregas programadas"
                 action={
                   sale.status !== 'cancelada' &&
+                  sale.status !== 'apartado' &&
                   pendingItems.length > 0 &&
                   canScheduleDelivery && (
                     <Button type="button" size="sm" leftIcon={<Calendar className="h-4 w-4" />} onClick={openDeliveryModal}>
@@ -953,6 +1004,144 @@ export function SaleDetailPage() {
           <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
             <Button type="button" variant="secondary" onClick={() => setShowCancelModal(false)}>Cerrar</Button>
             <Button type="submit" variant="danger" loading={cancelSale.isPending}>Confirmar cancelación</Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal convertir apartado */}
+      <Modal isOpen={showConvertModal} onClose={() => setShowConvertModal(false)} title="Convertir apartado en venta" size="sm">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void convertApartado
+              .mutateAsync({
+                type: convertType,
+                num_payments: convertType === 'credito' ? convertPayments : undefined,
+                frequency: convertType === 'credito' ? convertFreq : undefined,
+              })
+              .then(() => {
+                toastHelpers.success('Apartado convertido correctamente');
+                setShowConvertModal(false);
+              })
+              .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'No se pudo convertir'));
+          }}
+          className="space-y-4"
+        >
+          <p className="text-xs text-neutral-500">
+            Pagado como anticipo: <strong>{mxn(sale.paid)}</strong>. El inventario sigue reservado para este cliente.
+          </p>
+          <div>
+            <label htmlFor="convert-type" className="block text-sm font-medium mb-1">Convertir a modalidad</label>
+            <select
+              id="convert-type"
+              value={convertType}
+              onChange={(e) => setConvertType(e.target.value as 'contado' | 'credito')}
+              className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+            >
+              <option value="contado">Contado (saldo {mxn(sale.balance)})</option>
+              <option value="credito">Crédito (requiere crédito aprobado)</option>
+            </select>
+          </div>
+          {convertType === 'credito' && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="convert-num" className="block text-xs font-medium mb-1">Pagos</label>
+                <input
+                  id="convert-num"
+                  type="number"
+                  min={1}
+                  max={104}
+                  value={convertPayments}
+                  onChange={(e) => setConvertPayments(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+                />
+              </div>
+              <div>
+                <label htmlFor="convert-freq" className="block text-xs font-medium mb-1">Frecuencia</label>
+                <select
+                  id="convert-freq"
+                  value={convertFreq}
+                  onChange={(e) => setConvertFreq(e.target.value as Frequency)}
+                  className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+                >
+                  {FREQUENCIES.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+                </select>
+              </div>
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+            <Button type="button" variant="secondary" onClick={() => setShowConvertModal(false)}>Cancelar</Button>
+            <Button type="submit" loading={convertApartado.isPending}>Confirmar conversión</Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal reestructurar crédito */}
+      <Modal isOpen={showRestructureModal} onClose={() => setShowRestructureModal(false)} title="Reestructurar crédito" size="sm">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void restructureSale
+              .mutateAsync({
+                num_payments: restructurePayments,
+                frequency: restructureFreq,
+                condone_late_fee: restructureCondone,
+                note: restructureNote.trim() || undefined,
+              })
+              .then(() => {
+                toastHelpers.success('Convenio de reestructuración aplicado');
+                setShowRestructureModal(false);
+                setRestructureNote('');
+              })
+              .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'Error al reestructurar'));
+          }}
+          className="space-y-4"
+        >
+          <p className="text-xs text-neutral-500">
+            Saldo restante a recalendarizar: <strong>{mxn(sale.balance)}</strong>.
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="restruct-num" className="block text-xs font-medium mb-1">Nuevos pagos</label>
+              <input
+                id="restruct-num"
+                type="number"
+                min={1}
+                max={104}
+                value={restructurePayments}
+                onChange={(e) => setRestructurePayments(Math.max(1, Number(e.target.value) || 1))}
+                className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+              />
+            </div>
+            <div>
+              <label htmlFor="restruct-freq" className="block text-xs font-medium mb-1">Frecuencia</label>
+              <select
+                id="restruct-freq"
+                value={restructureFreq}
+                onChange={(e) => setRestructureFreq(e.target.value as Frequency)}
+                className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+              >
+                {FREQUENCIES.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label htmlFor="restruct-note" className="block text-xs font-medium mb-1">Motivo / acuerdo</label>
+            <input
+              id="restruct-note"
+              value={restructureNote}
+              onChange={(e) => setRestructureNote(e.target.value)}
+              placeholder="Ej. Ajuste por capacidad de pago"
+              className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+            />
+          </div>
+          <label className="flex items-center gap-2 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer">
+            <input type="checkbox" checked={restructureCondone} onChange={(e) => setRestructureCondone(e.target.checked)} />
+            Condonar interés moratorio acumulado al firmar convenio
+          </label>
+          <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+            <Button type="button" variant="secondary" onClick={() => setShowRestructureModal(false)}>Cancelar</Button>
+            <Button type="submit" loading={restructureSale.isPending}>Aplicar convenio</Button>
           </div>
         </form>
       </Modal>

@@ -205,6 +205,8 @@ async def create_delivery(request: Request, user: dict[str, Any] = Depends(requi
         sale = out(sale_doc)
         if not sale:
             fail("Venta no válida")
+        if sale.get("status") == "apartado":
+            fail("Un apartado debe liquidarse o convertirse a venta antes de programar entrega")
         raw_items = b.get("items")
         if not isinstance(raw_items, list) or not raw_items:
             fail("Elige qué se va a entregar")
@@ -918,9 +920,18 @@ def _active_sales() -> list[dict[str, Any]]:
 
 
 @router.get("/collections")
-def list_collections(user: dict[str, Any] = Depends(require_roles("cobrador"))):
-    overdue = [s for s in _active_sales() if s.get("overdue", 0) > 0]
-    overdue.sort(key=lambda s: s["overdue"], reverse=True)
+def list_collections(
+    filter: str = "overdue",
+    user: dict[str, Any] = Depends(require_roles("cobrador")),
+):
+    active = _active_sales()
+    if filter == "promises_today":
+        overdue = [s for s in active if s.get("promised_today")]
+    elif filter == "all":
+        overdue = [s for s in active if s.get("overdue", 0) > 0 or s.get("promised_date")]
+    else:
+        overdue = [s for s in active if s.get("overdue", 0) > 0 or s.get("promised_today")]
+    overdue.sort(key=lambda s: (not bool(s.get("promised_today")), -float(s.get("overdue") or 0)))
     return overdue
 
 

@@ -21,8 +21,9 @@ import type { SaleSummary } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
 import { Plus, Download, Receipt, DollarSign, AlertTriangle, CheckCircle2 } from 'lucide-react';
 
-const STATUS_BADGE: Record<SaleSummary['status'], { label: string; variant: 'info' | 'success' | 'error' }> = {
+const STATUS_BADGE: Record<SaleSummary['status'], { label: string; variant: 'info' | 'success' | 'error' | 'warning' }> = {
   activa: { label: 'Activa', variant: 'info' },
+  apartado: { label: 'Apartado', variant: 'warning' },
   liquidada: { label: 'Liquidada', variant: 'success' },
   cancelada: { label: 'Cancelada', variant: 'error' },
 };
@@ -211,6 +212,7 @@ export function SalesListPage() {
                 >
                   <option value="">Todos los estados</option>
                   <option value="activa">Activa</option>
+                  <option value="apartado">Apartado</option>
                   <option value="liquidada">Liquidada</option>
                   <option value="cancelada">Cancelada</option>
                 </select>
@@ -220,9 +222,10 @@ export function SalesListPage() {
                   aria-label="Filtrar por tipo"
                   className="px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
                 >
-                  <option value="">Contado y crédito</option>
+                  <option value="">Todas las modalidades</option>
                   <option value="contado">Contado</option>
                   <option value="credito">Crédito</option>
+                  <option value="apartado">Apartado</option>
                 </select>
               </>
             }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import '../design_system.dart';
@@ -15,6 +16,7 @@ class CollectionsPage extends StatefulWidget {
 class _CollectionsPageState extends State<CollectionsPage>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
+  String _filter = 'overdue';
   Future<List<SaleSummary>>? _overdueFuture;
   Future<List<PendingPayment>>? _pendingFuture;
 
@@ -32,7 +34,8 @@ class _CollectionsPageState extends State<CollectionsPage>
   }
 
   Future<void> _reload() async {
-    final overdue = Api.getList('/collections')
+    final endpoint = _filter == 'overdue' ? '/collections' : '/collections?filter=$_filter';
+    final overdue = Api.getList(endpoint)
         .then((rows) => rows.map(SaleSummary.fromJson).toList());
     final pending = Api.getList('/pending-payments')
         .then((rows) => rows.map(PendingPayment.fromJson).toList());
@@ -44,6 +47,85 @@ class _CollectionsPageState extends State<CollectionsPage>
       overdue.catchError((_) => <SaleSummary>[]),
       pending.catchError((_) => <PendingPayment>[]),
     ]);
+  }
+
+  Future<void> _sendWhatsAppReminder(SaleSummary sale) async {
+    final digits = sale.phone.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) {
+      toast(context, 'Este cliente no tiene teléfono registrado', error: true);
+      return;
+    }
+    final normalized = digits.length == 10 ? '52$digits' : digits;
+    final parts = [
+      'Hola ${sale.customer}, te saludamos de Nova Furniture.',
+      sale.daysOverdue > 0
+          ? 'Te recordamos tu cuenta folio #${sale.id} con ${sale.daysOverdue} días de atraso y saldo vencido de ${money(sale.overdue)} (saldo total ${money(sale.balance)}).'
+          : 'Te recordamos tu cuenta folio #${sale.id} con saldo vencido de ${money(sale.overdue)} (saldo total ${money(sale.balance)}).',
+      if (sale.lateFee > 0 && !sale.lateFeeCondoned)
+        'Moratorio acumulado: ${money(sale.lateFee)}.',
+      'Quedamos atentos para confirmar tu abono. ¡Gracias!',
+    ];
+    final uri = Uri.parse('https://wa.me/$normalized?text=${Uri.encodeComponent(parts.join('\n'))}');
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (mounted) toast(context, 'No se pudo abrir WhatsApp', error: true);
+    }
+  }
+
+  Future<void> _addCollectionNote(SaleSummary sale) async {
+    final noteCtrl = TextEditingController();
+    final dateCtrl = TextEditingController(text: sale.promisedDate);
+    final amtCtrl = TextEditingController(
+        text: sale.promisedAmount != null ? sale.promisedAmount!.toStringAsFixed(2) : '');
+    try {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Promesa / Nota · Venta #${sale.id}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: noteCtrl,
+                decoration: fieldDecoration('Detalle de llamada o visita'),
+                maxLines: 2,
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: dateCtrl,
+                decoration: fieldDecoration('Fecha promesa (AAAA-MM-DD)', hint: 'Ej. 2027-01-15'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: amtCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: fieldDecoration('Monto promesa (opcional)'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
+          ],
+        ),
+      );
+      if (ok != true || noteCtrl.text.trim().isEmpty) return;
+      final amt = double.tryParse(amtCtrl.text.trim());
+      await Api.post('/sales/${sale.id}/collection-note', {
+        'note': noteCtrl.text.trim(),
+        if (dateCtrl.text.trim().isNotEmpty) 'promised_date': dateCtrl.text.trim(),
+        if (amt != null && amt > 0) 'promised_amount': amt,
+      });
+      if (mounted) {
+        toast(context, 'Gestión de cobranza registrada');
+        _reload();
+      }
+    } catch (e) {
+      if (mounted) toast(context, e, error: true);
+    } finally {
+      noteCtrl.dispose();
+      dateCtrl.dispose();
+      amtCtrl.dispose();
+    }
   }
 
   Future<void> _paySale(SaleSummary sale) async {
@@ -259,6 +341,30 @@ class _CollectionsPageState extends State<CollectionsPage>
               primary: false,
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               children: [
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final opt in const [
+                        ('overdue', 'Vencidas'),
+                        ('promises_today', 'Promesas hoy'),
+                        ('all', 'Todas'),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(opt.$2),
+                            selected: _filter == opt.$1,
+                            onSelected: (_) {
+                              setState(() => _filter = opt.$1);
+                              _reload();
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
                 StatTile(
                   label: 'Total vencido',
                   value: money(total),
@@ -299,19 +405,66 @@ class _CollectionsPageState extends State<CollectionsPage>
                                     color: Theme.of(context)
                                         .colorScheme
                                         .onSurfaceVariant)),
+                          if (s.daysOverdue > 0 || s.lateFee > 0) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              '${s.daysOverdue}d atraso${s.lateFee > 0 ? ' · Moratorio: ${money(s.lateFee)}' : ''}',
+                              style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.error,
+                                  fontWeight: FontWeight.w600),
+                            ),
+                          ],
+                          if (s.promisedDate.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Promesa: ${s.promisedToday ? 'HOY' : formatDay(s.promisedDate)}${s.promisedAmount != null ? ' · ${money(s.promisedAmount!)}' : ''}',
+                              style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.warning,
+                                  fontWeight: FontWeight.w700),
+                            ),
+                          ],
+                          if (s.latestNote.isNotEmpty)
+                            Text(s.latestNote,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant)),
                           const SizedBox(height: 8),
                           const Divider(height: 1),
                           const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text('Saldo ${money(s.balance)}',
                                   style: const TextStyle(
                                       fontWeight: FontWeight.w700)),
-                              FilledButton.icon(
-                                onPressed: () => _paySale(s),
-                                icon: const Icon(Icons.payments_outlined, size: 18),
-                                label: const Text('Cobrar'),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Registrar promesa / nota',
+                                    icon: const Icon(Icons.event_note_outlined, size: 20),
+                                    onPressed: () => _addCollectionNote(s),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Recordar por WhatsApp',
+                                    icon: const Icon(Icons.chat_outlined, size: 20, color: AppColors.success),
+                                    onPressed: () => _sendWhatsAppReminder(s),
+                                  ),
+                                  FilledButton.icon(
+                                    onPressed: () => _paySale(s),
+                                    icon: const Icon(Icons.payments_outlined, size: 18),
+                                    label: const Text('Cobrar'),
+                                  ),
+                                ],
                               ),
                             ],
                           ),

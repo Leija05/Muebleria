@@ -20,6 +20,15 @@ class SaleSummary {
   final double balance;
   final double overdue;
   final double cashPrice;
+  final int daysOverdue;
+  final double lateFee;
+  final bool lateFeeCondoned;
+  final String promisedDate;
+  final double? promisedAmount;
+  final bool promisedToday;
+  final String latestNote;
+  final String apartadoExpiresAt;
+  final bool apartadoExpired;
   final int totalQty;
   final int deliveredQty;
   final String deliveryStatus;
@@ -38,6 +47,15 @@ class SaleSummary {
         balance = _num(j['balance']).toDouble(),
         overdue = _num(j['overdue']).toDouble(),
         cashPrice = _num(j['cash_price']).toDouble(),
+        daysOverdue = _int(j['days_overdue']),
+        lateFee = _num(j['late_fee']).toDouble(),
+        lateFeeCondoned = j['late_fee_condoned'] == true,
+        promisedDate = _str(j['promised_date']),
+        promisedAmount = j['promised_amount'] == null ? null : _num(j['promised_amount']).toDouble(),
+        promisedToday = j['promised_today'] == true,
+        latestNote = _str(_map(j['latest_collection_note'])['note']),
+        apartadoExpiresAt = _str(j['apartado_expires_at']),
+        apartadoExpired = j['apartado_expired'] == true,
         items = (j['items'] as List? ?? [])
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
@@ -96,6 +114,8 @@ class SaleSummary {
         return 'Liquidada';
       case 'cancelada':
         return 'Cancelada';
+      case 'apartado':
+        return 'Apartado';
       case 'activa':
         return 'Activa';
       default:
@@ -109,6 +129,8 @@ class SaleSummary {
         return AppColors.success;
       case 'cancelada':
         return AppColors.outline;
+      case 'apartado':
+        return AppColors.warning;
       default:
         return overdue > 0 ? AppColors.error : AppColors.info;
     }
@@ -120,6 +142,8 @@ class SaleSummary {
         return Icons.check_circle_outline;
       case 'cancelada':
         return Icons.block_outlined;
+      case 'apartado':
+        return Icons.bookmark_added_outlined;
       default:
         return overdue > 0 ? Icons.warning_amber_outlined : Icons.schedule_outlined;
     }
