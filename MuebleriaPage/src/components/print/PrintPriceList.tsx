@@ -206,12 +206,12 @@ export function PrintPriceTags({
               const localTop = Math.max(0, lay.y - pageStart);
               const isSelected = selectedTagId === product.id;
               const logoMult = lay.logoScale ?? 1.25;
-              const maxLogoH = Math.max(44, Math.round(lay.height * 0.27));
-              const logoH = Math.round(Math.max(30, Math.min(maxLogoH, lay.height * 0.21 * logoMult)));
-              const priceSize = Math.round(Math.max(20, Math.min(44, Math.min(lay.width * 0.128, lay.height * 0.155) * lay.fontScale)));
+              const maxLogoH = Math.max(52, Math.round(lay.height * 0.29));
+              const logoH = Math.round(Math.max(34, Math.min(maxLogoH, lay.height * 0.23 * logoMult)));
+              const priceSize = Math.round(Math.max(20, Math.min(42, Math.min(lay.width * 0.125, lay.height * 0.15) * lay.fontScale)));
               const titleSize = Math.round(Math.max(10, Math.min(15, lay.width * 0.038 * lay.fontScale)));
               const showQr = lay.width >= 150 && lay.height >= 120;
-              const qrSize = Math.round(Math.max(40, Math.min(58, Math.min(lay.width * 0.17, lay.height * 0.21))));
+              const qrSize = Math.round(Math.max(40, Math.min(56, Math.min(lay.width * 0.165, lay.height * 0.2))));
 
               return (
                 <div
@@ -247,11 +247,12 @@ export function PrintPriceTags({
                   </span>
 
                   <div className="shrink-0 pt-0.5 flex justify-center pointer-events-none">
-                    <div className="rounded-xl bg-neutral-950 px-4 py-1 shadow-sm inline-flex items-center justify-center max-w-full overflow-hidden">
+                    <div className="rounded-xl border-2 border-neutral-900 bg-white px-4 py-0.5 inline-flex items-center justify-center max-w-full overflow-hidden">
                       <BrandLogo
                         size="custom"
-                        tone="light"
-                        svgStyle={{ height: `${logoH}px`, width: 'auto', maxWidth: `${Math.max(110, lay.width - 36)}px` }}
+                        tone="dark"
+                        thick
+                        svgStyle={{ height: `${logoH}px`, width: 'auto', maxWidth: `${Math.max(120, lay.width - 32)}px` }}
                       />
                     </div>
                   </div>

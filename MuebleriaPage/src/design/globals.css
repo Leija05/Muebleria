@@ -404,19 +404,25 @@
   }
 
   .nova-print-tags-sheet {
-    padding: 8mm 10mm !important;
+    padding: 0 !important;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
   }
 
   .nova-tag-page {
-    height: 256mm !important;
+    height: 274mm !important;
+    padding: 8mm 10mm !important;
+    box-sizing: border-box !important;
     overflow: hidden !important;
-    break-after: page;
-    page-break-after: always;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    break-after: page !important;
+    page-break-after: always !important;
   }
 
   .nova-tag-page:last-child {
-    break-after: auto;
-    page-break-after: auto;
+    break-after: auto !important;
+    page-break-after: auto !important;
   }
 
   .nova-price-tag-card {

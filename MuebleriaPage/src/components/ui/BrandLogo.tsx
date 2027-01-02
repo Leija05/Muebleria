@@ -6,6 +6,7 @@ interface BrandLogoProps {
   showText?: boolean;
   subtitle?: string;
   animated?: boolean;
+  thick?: boolean;
   tone?: 'auto' | 'dark' | 'light';
   className?: string;
   svgClassName?: string;
@@ -27,6 +28,7 @@ export function BrandLogo({
   showText = false,
   subtitle = 'Gestión Mueblera',
   animated = false,
+  thick = false,
   tone = 'auto',
   className,
   svgClassName,
@@ -60,12 +62,12 @@ export function BrandLogo({
           svgClassName
         )}
       >
-        <g strokeWidth={5}>
+        <g strokeWidth={thick ? 8 : 5}>
           <path d="M235 90 Q235 112 257 112 Q235 112 235 134 Q235 112 213 112 Q235 112 235 90 Z" />
           <path d="M335 118 Q335 140 357 140 Q335 140 335 162 Q335 140 313 140 Q335 140 335 118 Z" />
           <path d="M235 332 Q235 352 255 352 Q235 352 235 372 Q235 352 215 352 Q235 352 235 332 Z" />
         </g>
-        <g strokeWidth={6}>
+        <g strokeWidth={thick ? 9 : 6}>
           <path d="M122 228 L122 208 C122 193 135 186 155 186 L315 186 C335 186 348 193 348 208 L348 228" />
           <path d="M122 222 C102 222 92 238 95 262 C98 286 112 300 135 300 L335 300 C358 300 372 286 375 262 C378 238 368 222 348 222" />
           <path d="M122 222 C132 232 135 250 138 265 C140 275 146 280 158 280 L312 280 C324 280 330 275 332 265 C335 250 338 232 348 222" />
