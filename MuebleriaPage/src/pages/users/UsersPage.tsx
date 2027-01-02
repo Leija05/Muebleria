@@ -13,11 +13,11 @@ import {
   toastHelpers,
   type Column,
 } from '@components/ui';
-import { useCreateUser, useToggleUserActive, useUsers } from '@hooks/useApi';
+import { useCreateUser, useToggleUserActive, useUpdateUser, useUsers } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
 import type { UserRecord } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
-import { Plus, UserCheck, UserX } from 'lucide-react';
+import { Edit, Plus, UserCheck, UserX } from 'lucide-react';
 
 const ROLE_COLORS: Record<Role, 'success' | 'warning' | 'info' | 'neutral' | 'error'> = {
   admin: 'error',
@@ -48,20 +48,31 @@ interface CreateUserValues {
   name: string;
   password: string;
   role: Role;
+  commission_pct: number;
+}
+
+interface EditUserValues {
+  name: string;
+  role: Role;
+  commission_pct: number;
+  password?: string;
 }
 
 export function UsersPage() {
   const { user: currentUser } = useAuth();
   const { data: users = [], isLoading } = useUsers();
   const createUser = useCreateUser();
+  const updateUser = useUpdateUser();
   const toggleActive = useToggleUserActive();
 
   const [search, setSearch] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [editingUser, setEditingUser] = useState<UserRecord | null>(null);
 
   const form = useForm<CreateUserValues>({
-    defaultValues: { role: 'vendedor' },
+    defaultValues: { role: 'vendedor', commission_pct: 5 },
   });
+  const editForm = useForm<EditUserValues>();
 
   const filtered = users.filter((u) => {
     const q = search.trim().toLowerCase();
@@ -76,13 +87,40 @@ export function UsersPage() {
         name: values.name,
         password: values.password,
         role: values.role,
-        commission_pct: 0,
+        commission_pct: Number(values.commission_pct ?? 0),
       });
       toastHelpers.success(`Usuario "${values.username}" creado. Su guía rápida iniciará cuando ese usuario entre por primera vez.`);
-      form.reset({ role: 'vendedor' });
+      form.reset({ role: 'vendedor', commission_pct: 5 });
       setShowCreateModal(false);
     } catch (err) {
       toastHelpers.error(err instanceof Error ? err.message : 'No se pudo crear el usuario');
+    }
+  });
+
+  const openEditUser = (target: UserRecord) => {
+    setEditingUser(target);
+    editForm.reset({
+      name: target.name,
+      role: target.role,
+      commission_pct: target.commission_pct ?? 0,
+      password: '',
+    });
+  };
+
+  const handleEdit = editForm.handleSubmit(async (values) => {
+    if (!editingUser) return;
+    try {
+      await updateUser.mutateAsync({
+        id: editingUser.id,
+        name: values.name,
+        role: values.role,
+        commission_pct: Number(values.commission_pct ?? 0),
+        ...(values.password?.trim() ? { password: values.password.trim() } : {}),
+      });
+      toastHelpers.success(`Usuario "${editingUser.username}" actualizado`);
+      setEditingUser(null);
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo actualizar el usuario');
     }
   });
 
@@ -120,17 +158,29 @@ export function UsersPage() {
       cell: (r) => {
         const isSelf = Number(currentUser?.id) === r.id;
         return (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={isSelf || toggleActive.isPending}
-            title={isSelf ? 'No puedes desactivar tu propio usuario' : r.active ? 'Desactivar' : 'Activar'}
-            className={r.active ? 'text-error-DEFAULT' : 'text-success-dark dark:text-success-light'}
-            onClick={() => void handleToggle(r)}
-          >
-            {r.active ? <UserX className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
-          </Button>
+          <div className="flex justify-end gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              title="Editar puesto o comisión"
+              aria-label={`Editar ${r.username}`}
+              onClick={() => openEditUser(r)}
+            >
+              <Edit className="h-4 w-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isSelf || toggleActive.isPending}
+              title={isSelf ? 'No puedes desactivar tu propio usuario' : r.active ? 'Desactivar' : 'Activar'}
+              className={r.active ? 'text-error-DEFAULT' : 'text-success-dark dark:text-success-light'}
+              onClick={() => void handleToggle(r)}
+            >
+              {r.active ? <UserX className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
+            </Button>
+          </div>
         );
       },
     },
@@ -178,20 +228,71 @@ export function UsersPage() {
             <FormField name="name" label="Nombre completo" control={form.control} required />
           </div>
           <FormField name="password" label="Contraseña (mín. 8)" type="password" control={form.control} required />
-          <FormField
-            name="role"
-            label="Puesto"
-            type="select"
-            options={CREATABLE_ROLES.map((role) => ({ ...role }))}
-            control={form.control}
-            required
-          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormField
+              name="role"
+              label="Puesto"
+              type="select"
+              options={CREATABLE_ROLES.map((role) => ({ ...role }))}
+              control={form.control}
+              required
+            />
+            <FormField
+              name="commission_pct"
+              label="Comisión (%)"
+              type="number"
+              step="any"
+              control={form.control}
+            />
+          </div>
           <div className="flex justify-end gap-2 pt-4 border-t border-neutral-200 dark:border-neutral-800">
             <Button variant="secondary" type="button" onClick={() => setShowCreateModal(false)}>
               Cancelar
             </Button>
             <Button type="submit" loading={createUser.isPending}>
               Guardar usuario
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(editingUser)}
+        onClose={() => setEditingUser(null)}
+        title={editingUser ? `Editar usuario · ${editingUser.username}` : 'Editar usuario'}
+        size="md"
+      >
+        <form onSubmit={(e) => void handleEdit(e)} className="space-y-4">
+          <FormField name="name" label="Nombre completo" control={editForm.control} required />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormField
+              name="role"
+              label="Puesto"
+              type="select"
+              options={CREATABLE_ROLES.map((role) => ({ ...role }))}
+              control={editForm.control}
+              required
+            />
+            <FormField
+              name="commission_pct"
+              label="Comisión (%)"
+              type="number"
+              step="any"
+              control={editForm.control}
+            />
+          </div>
+          <FormField
+            name="password"
+            label="Nueva contraseña (dejar vacío para conservar)"
+            type="password"
+            control={editForm.control}
+          />
+          <div className="flex justify-end gap-2 pt-4 border-t border-neutral-200 dark:border-neutral-800">
+            <Button variant="secondary" type="button" onClick={() => setEditingUser(null)}>
+              Cancelar
+            </Button>
+            <Button type="submit" loading={updateUser.isPending}>
+              Guardar cambios
             </Button>
           </div>
         </form>

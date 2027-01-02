@@ -92,6 +92,8 @@ interface ProductFormValues {
   material: string;
   color_hex: string;
   zone: string;
+  clave_prod_serv?: string;
+  clave_unidad?: string;
   image_url: string;
   cost: number;
   price_cash: number;
@@ -197,6 +199,8 @@ export function ProductsPage() {
       material: '',
       color_hex: '#b4532a',
       zone: 'Piso A · Salas',
+      clave_prod_serv: '56101500',
+      clave_unidad: 'H87',
       image_url: '',
       cost: 0,
       price_cash: 0,
@@ -223,6 +227,8 @@ export function ProductsPage() {
       material: p.material ?? '',
       color_hex: p.color_hex ?? '#b4532a',
       zone: p.zone ?? '',
+      clave_prod_serv: p.clave_prod_serv ?? '56101500',
+      clave_unidad: p.clave_unidad ?? 'H87',
       image_url: p.image_url ?? '',
       cost: p.cost ?? 0,
       price_cash: p.price_cash,
@@ -418,9 +424,21 @@ export function ProductsPage() {
       align: 'center',
       sortable: true,
       cell: (r) => (
-        <Badge variant={r.available <= 0 ? 'error' : isLowStock(r) ? 'warning' : 'success'} size="sm">
-          {r.stock}
-        </Badge>
+        <div className="inline-flex flex-col items-center gap-1">
+          <Badge variant={r.available <= 0 ? 'error' : isLowStock(r) ? 'warning' : 'success'} size="sm">
+            {r.stock}
+          </Badge>
+          {r.stock_by_branch && Object.keys(r.stock_by_branch).length > 0 && (
+            <span className="text-[10px] text-neutral-500 whitespace-nowrap">
+              {Object.entries(r.stock_by_branch)
+                .map(([bid, q]) => {
+                  const bname = branches.find((b) => String(b.id) === bid)?.name?.split(' ')[0] ?? `#${bid}`;
+                  return `${bname}:${q}`;
+                })
+                .join(' · ')}
+            </span>
+          )}
+        </div>
       ),
     },
     { key: 'reserved', header: 'Apartado', align: 'center', cell: (r) => <span className="tabular-nums">{r.reserved}</span> },
@@ -655,6 +673,11 @@ export function ProductsPage() {
                 ]}
               />
               <FormField control={productForm.control} name="zone" label="Zona en bodega" placeholder="Ej. Piso A · Salas" />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <FormField control={productForm.control} name="clave_prod_serv" label="ClaveProdServ SAT (CFDI)" placeholder="56101500" />
+              <FormField control={productForm.control} name="clave_unidad" label="ClaveUnidad SAT (CFDI)" placeholder="H87" />
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">

@@ -21,12 +21,14 @@ import type {
   DeliveryRecord,
   DeliveryRoutesResponse,
   DriverLocationsResponse,
+  LeadRecord,
   PendingPaymentRecord,
   PriceChangeRecord,
   ProductRecord,
   PurchaseRecord,
   QuoteRecord,
   ReportsResponse,
+  RoomDesignRecord,
   SaleDetail,
   SaleSummary,
   StockMovement,
@@ -73,8 +75,18 @@ export function useDashboardStats(enabled = true) {
   return useApiQuery<DashboardResponse>(queryKeys.dashboard.stats(), '/dashboard', undefined, { enabled });
 }
 
-export function useReports(enabled = true) {
-  return useApiQuery<ReportsResponse>(queryKeys.reports.all, '/reports', undefined, { enabled });
+export function useReports(
+  params?: { start_day?: string; end_day?: string } | boolean,
+  enabledArg = true
+) {
+  const filterParams = typeof params === 'object' ? params : undefined;
+  const enabled = typeof params === 'boolean' ? params : enabledArg;
+  return useApiQuery<ReportsResponse>(
+    [...queryKeys.reports.all, filterParams?.start_day ?? '', filterParams?.end_day ?? ''],
+    '/reports',
+    filterParams,
+    { enabled }
+  );
 }
 
 export function useAlerts(enabled = true) {
@@ -479,9 +491,25 @@ export function useSaveDeliveryChecklist() {
   return useMutation<
     DeliveryChecklistResponse,
     ApiError,
-    { id: number; items: { key: string; qty_checked: number }[]; confirmed?: boolean; notes?: string }
+    { id: number; items: { key: string; qty_checked: number }[]; confirmed?: boolean; notes?: string; pre_load_photos?: string[] }
   >({
     mutationFn: ({ id, ...payload }) => api.post(`/deliveries/${id}/checklist`, payload),
+    onSuccess: invalidate,
+  });
+}
+
+export function useReassignDelivery() {
+  const invalidate = useInvalidateAll();
+  return useMutation<{ ok: boolean; driver_id: number; driver_name?: string }, ApiError, { deliveryId: number; driver_id: number; scheduled_date?: string }>({
+    mutationFn: ({ deliveryId, ...body }) => api.post(`/deliveries/${deliveryId}/assign`, body),
+    onSuccess: invalidate,
+  });
+}
+
+export function useCancelDelivery() {
+  const invalidate = useInvalidateAll();
+  return useMutation<{ ok: boolean }, ApiError, { deliveryId: number; reason: string }>({
+    mutationFn: ({ deliveryId, reason }) => api.post(`/deliveries/${deliveryId}/cancel`, { reason }),
     onSuccess: invalidate,
   });
 }
@@ -665,6 +693,61 @@ export function useCreateUser() {
   const invalidate = useInvalidateAll();
   return useMutation<{ id: number }, ApiError, { username: string; name: string; password: string; role: string; commission_pct: number }>({
     mutationFn: (payload) => api.post('/users', payload),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateUser() {
+  const invalidate = useInvalidateAll();
+  return useMutation<
+    UserRecord,
+    ApiError,
+    { id: number; name?: string; role?: string; commission_pct?: number; password?: string }
+  >({
+    mutationFn: ({ id, ...payload }) => api.put(`/users/${id}`, payload),
+    onSuccess: invalidate,
+  });
+}
+
+export function useLeads(enabled = true) {
+  return useApiQuery<LeadRecord[]>(['leads'], '/leads', undefined, { enabled });
+}
+
+export function useUpdateLead() {
+  const invalidate = useInvalidateAll();
+  return useMutation<LeadRecord, ApiError, { id: number; status?: string; notes?: string }>({
+    mutationFn: ({ id, ...payload }) => api.patch(`/leads/${id}`, payload),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRoomDesigns(enabled = true) {
+  return useApiQuery<RoomDesignRecord[]>(['room-designs'], '/room-designs', undefined, { enabled });
+}
+
+export function useSaveRoomDesign() {
+  const invalidate = useInvalidateAll();
+  return useMutation<
+    RoomDesignRecord,
+    ApiError,
+    {
+      name: string;
+      customer_id?: number | null;
+      room_width_cm: number;
+      room_depth_cm: number;
+      floor_finish: string;
+      items: { product_id: number; x_cm: number; z_cm: number; rot_deg: number }[];
+    }
+  >({
+    mutationFn: (payload) => api.post('/room-designs', payload),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteRoomDesign() {
+  const invalidate = useInvalidateAll();
+  return useMutation<{ ok: boolean }, ApiError, number>({
+    mutationFn: (id) => api.delete(`/room-designs/${id}`),
     onSuccess: invalidate,
   });
 }

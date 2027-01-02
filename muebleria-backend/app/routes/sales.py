@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import calendar
+import hashlib
+import hmac
+import os
 import re
 from datetime import date, datetime, timezone
 from typing import Any
@@ -16,6 +19,7 @@ from ..util import (
     add_days,
     cents,
     fail,
+    get_tenant_id,
     like,
     method,
     money,
@@ -29,7 +33,8 @@ from ..util import (
     total,
     valid_date,
 )
-from .catalog import move_stock
+from .catalog import _public_business_info, move_stock
+from .cfdi import build_cfdi_40_payload
 
 router = APIRouter()
 
@@ -292,9 +297,14 @@ def get_sale_detail(sale_id: int, user: dict[str, Any] = Depends(require_roles("
         fail("Venta no encontrada", 404)
     sale = summarize([found])[0]
     stored_customer = by_id("customers", sale["customer_id"]) or {}
-    hidden = {"rfc", "razon_social", "regimen_fiscal", "codigo_postal", "uso_cfdi", "email"}
-    if user["role"] == "bodega":
+    hidden: set[str] = {"email"}
+    if user["role"] in ("bodega", "repartidor"):
         hidden |= {
+            "rfc",
+            "razon_social",
+            "regimen_fiscal",
+            "codigo_postal",
+            "uso_cfdi",
             "curp",
             "ine_folio",
             "birth_date",
@@ -389,6 +399,11 @@ def get_sale_detail(sale_id: int, user: dict[str, Any] = Depends(require_roles("
 @router.post("/sales")
 async def create_sale(request: Request, user: dict[str, Any] = Depends(require_roles("vendedor"))):
     b = await read_json_dict(request)
+    idem_key = opt(b.get("idempotency_key"))
+    if idem_key:
+        prev = col("idempotency_keys").find_one({"key": idem_key, "user_id": user["id"], "path": "create_sale"})
+        if prev and isinstance(prev.get("result"), dict):
+            return prev["result"]
     sale_type = one_of(b.get("type"), ["contado", "credito", "apartado"], "tipo de venta")
     customer_id = int(num(b.get("customer_id"), "cliente", min_val=1, integer=True))
 
@@ -441,6 +456,11 @@ async def create_sale(request: Request, user: dict[str, Any] = Depends(require_r
                 max_cash_c = compute_max_cash_discount_c(items, session)
                 if discount_c > max_cash_c:
                     fail("El descuento supera el límite de contado permitido sin vender debajo del costo")
+            elif sale_type == "apartado":
+                seller_pct = _seller_max_discount_pct(session)
+                max_apartado_c = round(subtotal_c * (seller_pct / 100.0))
+                if discount_c > max_apartado_c:
+                    fail(f"El apartado admite hasta {seller_pct:g}% de descuento sin autorización de administrador")
             elif discount_c > 0:
                 fail("Las ventas a crédito no admiten descuento sin autorización de administrador")
 
@@ -501,9 +521,12 @@ async def create_sale(request: Request, user: dict[str, Any] = Depends(require_r
             )
 
         initial_status = "liquidada" if down_c == sale_total_c else ("apartado" if sale_type == "apartado" else "activa")
+        branch_id = int(b["branch_id"]) if b.get("branch_id") not in (None, "") else None
         sale_doc: dict[str, Any] = {
+            "tenant_id": get_tenant_id(user),
             "customer_id": customer["id"],
             "seller_id": user["id"],
+            "branch_id": branch_id,
             "type": sale_type,
             "status": initial_status,
             "items": sale_items,
@@ -572,7 +595,10 @@ async def create_sale(request: Request, user: dict[str, Any] = Depends(require_r
             )
         return {"id": sale["id"]}
 
-    return tx(_run)
+    res = tx(_run)
+    if idem_key:
+        insert("idempotency_keys", {"key": idem_key, "user_id": user["id"], "path": "create_sale", "result": res, "created_at": datetime.now(timezone.utc)})
+    return res
 
 
 def add_payment(
@@ -765,6 +791,11 @@ async def add_collection_note(
     if not sale:
         fail("Venta no encontrada", 404)
     b = await request.json()
+    idem_key = opt(b.get("idempotency_key"))
+    if idem_key:
+        prev = col("idempotency_keys").find_one({"key": idem_key, "user_id": user["id"], "path": f"collection_note:{sale_id}"})
+        if prev and isinstance(prev.get("result"), dict):
+            return prev["result"]
     note = opt(b.get("note"))
     if not note:
         fail("Escribe el detalle de la gestión")
@@ -778,6 +809,8 @@ async def add_collection_note(
         "created_at": datetime.now(timezone.utc),
     }
     col("sales").update_one({"_id": sale["id"]}, {"$push": {"collection_notes": entry}})
+    if idem_key:
+        insert("idempotency_keys", {"key": idem_key, "user_id": user["id"], "path": f"collection_note:{sale_id}", "result": entry, "created_at": datetime.now(timezone.utc)})
     return entry
 
 
@@ -1190,84 +1223,123 @@ def get_sale_cfdi_draft(
     sale_id: int,
     user: dict[str, Any] = Depends(require_roles("vendedor", "cobrador")),
 ):
-    from xml.sax.saxutils import escape
-
     sale = by_id("sales", sale_id)
     if not sale:
         fail("Venta no encontrada", 404)
     customer = by_id("customers", sale.get("customer_id")) or {}
+    payments = find("payments", {"sale_id": sale_id, "voided": False})
     settings = out(col("settings").find_one({"_id": 1})) or {}
     fiscal = settings.get("fiscal_profile") if isinstance(settings.get("fiscal_profile"), dict) else {}
-    emisor_rfc = str(fiscal.get("rfc") or "XAXX010101000").upper()
-    emisor_nombre = str(fiscal.get("razon_social") or settings.get("legalName") or "Nova Furniture S.A. de C.V.")
-    emisor_regimen = str(fiscal.get("regimen_fiscal") or "601")
-    cp_exp = str(fiscal.get("cp_expedicion") or "88000")
-    iva_rate = float(fiscal.get("iva_pct") if fiscal.get("iva_pct") is not None else 16) / 100.0
+    prods = lookup("products", [i.get("product_id") for i in sale.get("items", [])])
+    return build_cfdi_40_payload(sale, customer, payments, fiscal, settings, prods)
 
-    receptor_rfc = str(customer.get("rfc") or "XAXX010101000").upper()
-    receptor_nombre = str(customer.get("razon_social") or customer.get("name") or "PUBLICO EN GENERAL")
-    receptor_cp = str(customer.get("codigo_postal") or cp_exp)
-    receptor_regimen = str(customer.get("regimen_fiscal") or "616")
-    uso_cfdi = str(customer.get("uso_cfdi") or ("S01" if receptor_rfc == "XAXX010101000" else "G03"))
 
-    total_val = float(sale.get("total") or 0)
-    base_val = round(total_val / (1.0 + iva_rate), 2) if iva_rate > 0 else total_val
-    iva_val = round(total_val - base_val, 2)
-    metodo_pago = "PUE" if sale.get("type") == "contado" else "PPD"
-    forma_pago = "01" if metodo_pago == "PUE" else "99"
+def _portal_secret() -> str:
+    return os.getenv("PORTAL_SECRET") or os.getenv("LICENSE_SECRET") or os.getenv("JWT_SECRET") or "nova-portal-dev"
 
-    conceptos = []
-    for it in sale.get("items", []):
-        qty = int(it.get("qty") or 1)
-        importe_bruto = float(it.get("unit_price") or 0) * qty
-        importe_base = round(importe_bruto / (1.0 + iva_rate), 2) if iva_rate > 0 else importe_bruto
-        unit_base = round(importe_base / max(1, qty), 4)
-        conceptos.append(
-            {
-                "ClaveProdServ": "56101500",
-                "NoIdentificacion": it.get("sku") or str(it.get("product_id")),
-                "Cantidad": qty,
-                "ClaveUnidad": "H87",
-                "Unidad": "Pieza",
-                "Descripcion": it.get("name") or "Mueble",
-                "ValorUnitario": unit_base,
-                "Importe": importe_base,
-                "ObjetoImp": "02" if iva_rate > 0 else "01",
-            }
-        )
 
-    conceptos_xml = "\n".join(
-        f'    <cfdi:Concepto ClaveProdServ="{c["ClaveProdServ"]}" NoIdentificacion="{escape(str(c["NoIdentificacion"]))}" Cantidad="{c["Cantidad"]}" ClaveUnidad="H87" Unidad="Pieza" Descripcion="{escape(str(c["Descripcion"]))}" ValorUnitario="{c["ValorUnitario"]:.2f}" Importe="{c["Importe"]:.2f}" ObjetoImp="{c["ObjetoImp"]}"/>'
-        for c in conceptos
-    )
-    xml_draft = (
-        '<?xml version="1.0" encoding="UTF-8"?>\n'
-        f'<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" Version="4.0" Serie="NF" Folio="{sale["id"]}" Fecha="{sale.get("day")}T12:00:00" FormaPago="{forma_pago}" SubTotal="{base_val:.2f}" Moneda="MXN" Total="{total_val:.2f}" TipoDeComprobante="I" Exportacion="01" MetodoPago="{metodo_pago}" LugarExpedicion="{escape(cp_exp)}">\n'
-        f'  <cfdi:Emisor Rfc="{escape(emisor_rfc)}" Nombre="{escape(emisor_nombre)}" RegimenFiscal="{escape(emisor_regimen)}"/>\n'
-        f'  <cfdi:Receptor Rfc="{escape(receptor_rfc)}" Nombre="{escape(receptor_nombre)}" DomicilioFiscalReceptor="{escape(receptor_cp)}" RegimenFiscalReceptor="{escape(receptor_regimen)}" UsoCFDI="{escape(uso_cfdi)}"/>\n'
-        f'  <cfdi:Conceptos>\n{conceptos_xml}\n  </cfdi:Conceptos>\n'
-        f'  <cfdi:Impuestos TotalImpuestosTrasladados="{iva_val:.2f}">\n'
-        f'    <cfdi:Traslados><cfdi:Traslado Base="{base_val:.2f}" Impuesto="002" TipoFactor="Tasa" TasaOCuota="{iva_rate:.6f}" Importe="{iva_val:.2f}"/></cfdi:Traslados>\n'
-        '  </cfdi:Impuestos>\n'
-        '</cfdi:Comprobante>\n'
-    )
+def sign_portal_token(sale_id: int, customer_id: int) -> str:
+    payload = f"{int(sale_id)}.{int(customer_id)}"
+    sig = hmac.new(_portal_secret().encode("utf-8"), payload.encode("ascii"), hashlib.sha256).hexdigest()[:20]
+    return f"{payload}.{sig}"
+
+
+def verify_portal_token(token: str) -> tuple[int, int]:
+    parts = (token or "").strip().split(".")
+    if len(parts) != 3:
+        fail("Enlace de cuenta no válido", 400)
+    try:
+        sale_id = int(parts[0])
+        customer_id = int(parts[1])
+    except ValueError:
+        fail("Enlace de cuenta no válido", 400)
+    expected = sign_portal_token(sale_id, customer_id)
+    if not hmac.compare_digest(token.strip(), expected):
+        fail("Enlace de cuenta expirado o no autorizado", 403)
+    return sale_id, customer_id
+
+
+@router.get("/sales/{sale_id}/portal-link")
+def get_sale_portal_link(sale_id: int, user: dict[str, Any] = Depends(require_roles("vendedor", "cobrador"))):
+    sale = by_id("sales", sale_id)
+    if not sale:
+        fail("Venta no encontrada", 404)
+    if sale.get("tutorial_session_id"):
+        fail("Las ventas de capacitación no generan portal público")
+    token = sign_portal_token(int(sale["id"]), int(sale["customer_id"]))
+    biz = _public_business_info()
+    base_url = (biz.get("public_catalog_url") or "").strip().rstrip("/")
+    path = f"/mi-cuenta/{token}"
     return {
-        "timbrado_status": "borrador_sin_pac",
-        "requires_pac_credentials": True,
-        "pac_provider": fiscal.get("pac_provider") or "",
         "sale_id": sale["id"],
-        "json_cfdi": {
-            "Version": "4.0",
-            "Serie": "NF",
-            "Folio": sale["id"],
-            "MetodoPago": metodo_pago,
-            "FormaPago": forma_pago,
-            "SubTotal": base_val,
-            "TotalImpuestosTrasladados": iva_val,
-            "Total": total_val,
-            "Emisor": {"Rfc": emisor_rfc, "Nombre": emisor_nombre, "RegimenFiscal": emisor_regimen},
-            "Receptor": {"Rfc": receptor_rfc, "Nombre": receptor_nombre, "DomicilioFiscalReceptor": receptor_cp, "RegimenFiscalReceptor": receptor_regimen, "UsoCFDI": uso_cfdi},
-            "Conceptos": conceptos,
+        "token": token,
+        "path": path,
+        "url": f"{base_url}{path}" if base_url else path,
+    }
+
+
+@router.get("/public/account/{token}")
+def get_public_customer_account(token: str):
+    sale_id, customer_id = verify_portal_token(token)
+    found = by_id("sales", sale_id)
+    if not found or int(found.get("customer_id") or 0) != customer_id or found.get("tutorial_session_id"):
+        fail("Estado de cuenta no disponible", 404)
+    sale = summarize([found])[0]
+    stored_customer = by_id("customers", customer_id) or {}
+    payments = [p for p in find("payments", {"sale_id": sale["id"]}) if not p.get("voided")]
+    effective_paid_c = max(0, cents(sale["paid"]) - cents(sale.get("refunded", 0)))
+    paid_base_c = (
+        cents(sale.get("restructured_covered"))
+        if sale.get("restructured_covered") is not None
+        else cents(sale.get("down_payment", 0))
+    )
+    left = max(0, effective_paid_c - paid_base_c)
+    installments = []
+    for inst in sale.get("installments", []):
+        covered = min(left, cents(inst["amount"]))
+        left -= covered
+        installments.append({**inst, "paid": money(covered)})
+    deliveries = [
+        {
+            "id": d["id"],
+            "scheduled_date": d.get("scheduled_date"),
+            "status": d.get("status"),
+            "route": d.get("route"),
+            "received_by": d.get("received_by"),
+            "delivered_at": d.get("delivered_at"),
+        }
+        for d in find("deliveries", {"sale_id": sale["id"]})
+    ]
+    return {
+        "business": _public_business_info(),
+        "account": {
+            "sale_id": sale["id"],
+            "day": sale.get("day"),
+            "type": sale.get("type"),
+            "status": sale.get("status"),
+            "customer_name": stored_customer.get("name") or sale.get("customer") or "Cliente",
+            "total": sale.get("total", 0),
+            "discount": sale.get("discount", 0),
+            "down_payment": sale.get("down_payment", 0),
+            "paid": sale.get("paid", 0),
+            "refunded": sale.get("refunded", 0),
+            "balance": sale.get("balance", 0),
+            "overdue": sale.get("overdue", 0),
+            "days_overdue": sale.get("days_overdue", 0),
+            "late_fee": sale.get("late_fee", 0),
+            "late_fee_condoned": bool(sale.get("late_fee_condoned")),
+            "frequency": sale.get("frequency"),
+            "num_payments": sale.get("num_payments"),
+            "apartado_due_date": sale.get("apartado_due_date"),
+            "items": [
+                {"name": it.get("name"), "sku": it.get("sku"), "qty": it.get("qty"), "unit_price": it.get("unit_price")}
+                for it in sale.get("items", [])
+            ],
+            "payments": [
+                {"id": p["id"], "day": p.get("day"), "amount": p.get("amount"), "method": p.get("method"), "concept": p.get("concept")}
+                for p in payments
+            ],
+            "installments": installments,
+            "deliveries": deliveries,
         },
-        "xml_draft": xml_draft,
     }

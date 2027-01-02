@@ -274,6 +274,8 @@ def _install_fake_db(monkeypatch, *, seed_license: bool = True):
     monkeypatch.setattr("app.routes.ai_actions.col", fake_col)
     monkeypatch.setattr("app.routes.ai_actions.tx", fake_tx)
     monkeypatch.setattr("app.licenses.col", fake_col)
+    monkeypatch.setattr("app.storage.col", fake_col)
+    monkeypatch.setattr("app.routes.cfdi.col", fake_col)
     monkeypatch.setattr("app.tutorial_sessions.col", fake_col)
     monkeypatch.setattr("app.tutorial_sessions.tx", fake_tx)
     monkeypatch.setattr("app.main.col", fake_col)
@@ -535,7 +537,7 @@ def test_full_flow_auth_tutorial_cleanup_sales_delivery_cash(monkeypatch):
 
     called_cfgs: list[dict[str, str]] = []
 
-    def _fake_provider(cfg: dict[str, str], **_kwargs):
+    async def _fake_provider(cfg: dict[str, str], **_kwargs):
         called_cfgs.append(dict(cfg))
         return "OK"
 
@@ -1127,7 +1129,7 @@ def test_deduccion_descuento_contado_20_porciento_y_groq_fallback(monkeypatch):
 
     seen_models: list[str] = []
 
-    def fake_oai(_client, *, url, api_key, label, model, content_oai, want_json, allow_json_format):
+    async def fake_oai(_client, *, url, api_key, label, model, content_oai, want_json, allow_json_format):
         seen_models.append(model)
         if model == "llama-3.1-8b-instant":
             return False, "The model `llama-3.1-8b-instant` does not exist or you do not have access to it."
@@ -1135,13 +1137,20 @@ def test_deduccion_descuento_contado_20_porciento_y_groq_fallback(monkeypatch):
             return True, "OK"
         return False, "Model not found"
 
+    async def fake_groq_models(*_a, **_kw):
+        return ["dyn-groq-ok"]
+
+    import asyncio
+
     monkeypatch.setattr(ai_mod, "_call_openai_compat", fake_oai)
-    monkeypatch.setattr(ai_mod, "_groq_available_models", lambda *_a, **_kw: ["dyn-groq-ok"])
-    res = ai_mod._call_single_provider(
-        {"provider": "groq", "apiKey": "gsk_test", "model": "llama-3.1-8b-instant", "label": "Groq"},
-        prompt="hola",
-        image_data_urls=[],
-        want_json=False,
+    monkeypatch.setattr(ai_mod, "_groq_available_models", fake_groq_models)
+    res = asyncio.run(
+        ai_mod._call_single_provider(
+            {"provider": "groq", "apiKey": "gsk_test", "model": "llama-3.1-8b-instant", "label": "Groq"},
+            prompt="hola",
+            image_data_urls=[],
+            want_json=False,
+        )
     )
     assert res == "OK" and "dyn-groq-ok" in seen_models
 
@@ -2087,6 +2096,193 @@ def test_ola3b_offline_idempotencia_sucursales_preload_y_cfdi_draft(monkeypatch)
     summary = client.get("/api/deliveries/route-close-summary", headers=h)
     assert summary.status_code == 200
     assert summary.json()["reported_total"] >= 500.0
+    # Verify media offload served as binary PNG
+    assert ev.json()["signature"].startswith("/api/media/")
+    media_res = client.get(ev.json()["signature"])
+    assert media_res.status_code == 200 and media_res.headers["content-type"].startswith("image/png")
+
+
+def test_waves1_to_3b_crm_rooms_branches_portal_cfdi_backup_and_encryption(monkeypatch):
+    store = _install_fake_db(monkeypatch)
+    client = _make_client()
+    login_data = client.post("/api/login", json={"username": "admin", "password": "secreto123"}).json()
+    h = {"Authorization": f"Bearer {login_data['token']}"}
+    assert login_data["user"]["tenant_id"] == "default"
+
+    # 1. PUT /users/{id} (nombre, rol, commission_pct) + cierre comisión en reportes
+    seller = client.post(
+        "/api/users",
+        headers=h,
+        json={"username": "vend1", "name": "Vendedor Uno", "password": "Password1!", "role": "vendedor", "commission_pct": 3},
+    )
+    assert seller.status_code == 200
+    sid_user = seller.json()["id"]
+    upd_user = client.put(f"/api/users/{sid_user}", headers=h, json={"name": "Vendedor Top", "commission_pct": 5.5})
+    assert upd_user.status_code == 200 and upd_user.json()["commission_pct"] == 5.5
+
+    # 2. Leads CRM público + listado + cambio estado
+    lead_pub = client.post(
+        "/api/public/leads",
+        json={"name": "Mueblería Norte", "contact": "8675551234", "plan_id": "anio", "computers_count": 3, "mobile_uses": 4, "include_implementation": True},
+    )
+    assert lead_pub.status_code == 200
+    lead_id = lead_pub.json()["id"]
+    leads_list = client.get("/api/leads", headers=h).json()
+    assert len(leads_list) == 1 and leads_list[0]["mobile_uses"] == 4
+    patch_lead = client.patch(f"/api/leads/{lead_id}", headers=h, json={"status": "contactado", "notes": "Llamar mañana"})
+    assert patch_lead.status_code == 200 and patch_lead.json()["status"] == "contactado"
+
+    # 3. Room Planner 3D (/room-designs)
+    room_res = client.post(
+        "/api/room-designs",
+        headers=h,
+        json={"name": "Sala Principal", "width_m": 5.0, "depth_m": 4.2, "items": [{"product_id": 1, "x_cm": 100, "z_cm": 120, "rotation_deg": 90}]},
+    )
+    assert room_res.status_code == 200
+    room_id = room_res.json()["id"]
+    assert len(client.get("/api/room-designs", headers=h).json()) == 1
+    assert client.delete(f"/api/room-designs/{room_id}", headers=h).json()["ok"] is True
+
+    # 4. Sucursal + movimiento de inventario sincronizado + clave SAT producto + fiscal cliente
+    br = client.post("/api/branches", headers=h, json={"name": "Sucursal Sur", "code": "SUR", "address": "Av. Reforma 100"}).json()
+    prod = client.post(
+        "/api/products",
+        headers=h,
+        json={
+            "sku": "CFDI-01",
+            "name": "Comedor Roble",
+            "price_cash": 10000,
+            "price_credit": 12000,
+            "cost": 5000,
+            "clave_prod_serv": "56101502",
+            "clave_unidad": "H87",
+        },
+    ).json()
+    assert prod["tenant_id"] == "default"
+    assert client.post(f"/api/products/{prod['id']}/adjust", headers=h, json={"qty": 4, "reason": "Entrada sucursal", "branch_id": br["id"]}).status_code == 200
+    prods_after_adj = client.get("/api/products", headers=h).json()
+    p_row = next(p for p in prods_after_adj if p["id"] == prod["id"])
+    assert p_row["stock"] == 4 and p_row["stock_by_branch"].get(str(br["id"])) == 4
+
+    cust = client.post(
+        "/api/customers",
+        headers=h,
+        json={
+            "name": "Empresa Demo SA",
+            "phone": "8678889900",
+            "rfc": "EDM010101AAA",
+            "razon_social": "Empresa Demo SA de CV",
+            "regimen_fiscal": "601",
+            "codigo_postal": "88000",
+            "uso_cfdi": "G03",
+        },
+    ).json()
+    assert client.put(f"/api/customers/{cust['id']}/credit", headers=h, json={"id_checked": True, "credit_approved": True, "credit_limit": 50000}).status_code == 200
+    summary_cust = client.get(f"/api/customers/{cust['id']}/summary", headers=h).json()
+    assert summary_cust["credit_grade"] in ("A", "B", "C")
+
+    # 5. Venta con descuento + idempotencia en notas + portal público del cliente + CFDI 4.0 + REP 2.0
+    sale_res = client.post(
+        "/api/sales",
+        headers=h,
+        json={
+            "customer_id": cust["id"],
+            "branch_id": br["id"],
+            "type": "contado",
+            "discount": 500,
+            "down_payment": 9500,
+            "method": "transferencia",
+            "items": [{"product_id": prod["id"], "qty": 1}],
+            "idempotency_key": "sale-idem-1",
+        },
+    )
+    assert sale_res.status_code == 200
+    sale_id = sale_res.json()["id"]
+    sale_dup = client.post(
+        "/api/sales",
+        headers=h,
+        json={
+            "customer_id": cust["id"],
+            "type": "contado",
+            "discount": 500,
+            "down_payment": 9500,
+            "method": "transferencia",
+            "items": [{"product_id": prod["id"], "qty": 1}],
+            "idempotency_key": "sale-idem-1",
+        },
+    )
+    assert sale_dup.json()["id"] == sale_id
+
+    # Idempotencia en nota de cobranza
+    n1 = client.post(f"/api/sales/{sale_id}/collection-note", headers=h, json={"note": "Acuerdo firmado", "idempotency_key": "note-1"})
+    n2 = client.post(f"/api/sales/{sale_id}/collection-note", headers=h, json={"note": "Acuerdo firmado", "idempotency_key": "note-1"})
+    assert n1.status_code == 200 and n2.status_code == 200
+    assert len(client.get(f"/api/sales/{sale_id}", headers=h).json()["collection_notes"]) == 1
+
+    # Portal cliente HMAC
+    portal_link = client.get(f"/api/sales/{sale_id}/portal-link", headers=h).json()
+    assert portal_link["token"]
+    portal_public = client.get(f"/api/public/account/{portal_link['token']}").json()
+    assert portal_public["account"]["sale_id"] == sale_id
+    assert client.get("/api/public/account/1.1.badtoken").status_code in (400, 403)
+
+    # CFDI 4.0 XML detallado con FormaPago 03, Impuestos por concepto, Descuento y timbrado PAC requerido
+    cfdi_draft = client.get(f"/api/sales/{sale_id}/cfdi-draft", headers=h).json()
+    assert 'FormaPago="03"' in cfdi_draft["xml_draft"]
+    assert 'Descuento="' in cfdi_draft["xml_draft"]
+    assert "<cfdi:Impuestos>" in cfdi_draft["xml_draft"]
+    assert 'ClaveProdServ="56101502"' in cfdi_draft["xml_draft"]
+    assert cfdi_draft["requires_pac_credentials"] is True
+
+    # Sin credenciales PAC falla honestamente con 400
+    assert client.post(f"/api/sales/{sale_id}/cfdi/stamp", headers=h).status_code == 400
+    # Con credenciales sandbox timbra y luego cancela con audit_log
+    monkeypatch.setenv("PAC_PROVIDER", "sandbox")
+    monkeypatch.setenv("PAC_API_KEY", "sandbox-key-123")
+    stamped = client.post(f"/api/sales/{sale_id}/cfdi/stamp", headers=h)
+    assert stamped.status_code == 200 and stamped.json()["status"] == "timbrado"
+    cancelled = client.post(f"/api/sales/{sale_id}/cfdi/cancel", headers=h, json={"motivo": "02"})
+    assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelado"
+
+    # REP 2.0 sobre el pago registrado
+    sale_full = client.get(f"/api/sales/{sale_id}", headers=h).json()
+    pay_id = sale_full["payments"][0]["id"]
+    rep = client.get(f"/api/payments/{pay_id}/rep-draft", headers=h)
+    assert rep.status_code == 200 and 'pago20:Pagos Version="2.0"' in rep.json()["xml_rep"]
+
+    # 6. Cifrado de ai_keys en settings + respaldo completo con todas las colecciones y sin password_hash
+    assert client.put("/api/settings", headers=h, json={"ai_keys_update": {"gemini": "AIzaSyTestSecretKey9876"}}).status_code == 200
+    raw_stored_key = store["settings"][0]["ai_keys"]["gemini"]
+    assert raw_stored_key.startswith("enc:v1:") and "AIzaSyTest" not in raw_stored_key
+    got_settings = client.get("/api/settings", headers=h).json()
+    assert got_settings["ai_providers_status"]["gemini"]["db_masked_key"].endswith("9876")
+
+    backup = client.get("/api/settings/backup", headers=h).json()
+    for col_name in ("users", "leads", "room_designs", "movements", "audit_logs", "licenses"):
+        assert col_name in backup["collections"]
+    for u_row in backup["collections"]["users"]:
+        assert "password_hash" not in u_row
+
+    # 7. Entregas assign & cancel + idempotencia en checklist
+    drv = client.post(
+        "/api/users",
+        headers=h,
+        json={"username": "rep1", "name": "Repartidor Uno", "password": "Password1!", "role": "repartidor"},
+    ).json()
+    d_created = client.post(
+        "/api/deliveries",
+        headers=h,
+        json={"sale_id": sale_id, "scheduled_date": today(), "items": [{"sale_item_id": sale_full["items"][0]["id"], "qty": 1}]},
+    ).json()
+    d_id = d_created["id"]
+    assert client.post(f"/api/deliveries/{d_id}/assign", headers=h, json={"driver_id": drv["id"], "route": "Ruta Sur"}).status_code == 200
+    chk_items = client.get(f"/api/deliveries/{d_id}/checklist", headers=h).json()["items"]
+    c1 = client.post(f"/api/deliveries/{d_id}/checklist", headers=h, json={"items": [{"key": i["key"], "qty_checked": i["qty_expected"]} for i in chk_items], "confirmed": True, "idempotency_key": "chk-1"})
+    c2 = client.post(f"/api/deliveries/{d_id}/checklist", headers=h, json={"items": [{"key": i["key"], "qty_checked": i["qty_expected"]} for i in chk_items], "confirmed": True, "idempotency_key": "chk-1"})
+    assert c1.status_code == 200 and c2.status_code == 200
+    assert client.post(f"/api/deliveries/{d_id}/cancel", headers=h, json={"reason": "Cliente reprogramó"}).json()["status"] == "cancelada"
+    assert isinstance(client.get("/api/reports", headers=h).json()["commissions_by_seller"], list)
+
 
 
 

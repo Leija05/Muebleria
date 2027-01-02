@@ -39,7 +39,13 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def sign_token(user_id: int, token_version: int = 0) -> str:
+def get_tenant_id(user: dict[str, Any] | None = None) -> str:
+    raw = (user or {}).get("tenant_id") or os.getenv("DEFAULT_TENANT_ID") or "default"
+    clean = re.sub(r"[^a-zA-Z0-9_-]", "", str(raw).strip().lower())
+    return clean or "default"
+
+
+def sign_token(user_id: int, token_version: int = 0, tenant_id: str | None = None) -> str:
     secret = os.getenv("JWT_SECRET", "")
     if not secret:
         raise RuntimeError("Falta JWT_SECRET en el archivo .env")
@@ -47,6 +53,7 @@ def sign_token(user_id: int, token_version: int = 0) -> str:
     payload = {
         "id": user_id,
         "tv": int(token_version),
+        "tid": get_tenant_id({"tenant_id": tenant_id} if tenant_id else None),
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=12)).timestamp()),
     }

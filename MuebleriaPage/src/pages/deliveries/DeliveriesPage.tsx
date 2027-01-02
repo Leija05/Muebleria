@@ -12,12 +12,20 @@ import {
   type Column,
 } from '@components/ui';
 import { PageHeader } from '@components/layout';
-import { useDeliveries, useDriverLocations, useUpdateDeliveryStatus } from '@hooks/useApi';
+import {
+  useCancelDelivery,
+  useDeliveries,
+  useDriverLocations,
+  useReassignDelivery,
+  useSettings,
+  useUpdateDeliveryStatus,
+  useUsers,
+} from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
 import { day, formatFolio, mxn } from '@lib/utils/format';
 import type { DeliveryRecord } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
-import { MapPin, Printer, Truck, Check, XCircle, Phone, Eye, ClipboardCheck, PackageCheck, Route, List, Lock, Radio, RefreshCw, ExternalLink } from 'lucide-react';
+import { MapPin, Printer, Truck, Check, XCircle, Phone, Eye, ClipboardCheck, PackageCheck, Route, List, Lock, Radio, RefreshCw, ExternalLink, UserCog, Ban } from 'lucide-react';
 import { BrandLogo } from '@components/ui/BrandLogo';
 import { SignatureCapture } from '@components/deliveries/SignatureCapture';
 import { DeliveryChecklistModal } from '@components/deliveries/DeliveryChecklistModal';
@@ -48,7 +56,18 @@ export function DeliveriesPage() {
 
   const { data: deliveries = [], isLoading, isError, error, refetch } = useDeliveries(date || undefined);
   const { data: liveTracking, refetch: refetchTracking, isFetching: trackingFetching } = useDriverLocations(activeTab === 'tracking');
+  const { data: settings } = useSettings();
+  const { data: users = [] } = useUsers(userRole === 'admin' || userRole === 'bodega');
+  const drivers = useMemo(() => users.filter((u) => u.active && (u.role === 'repartidor' || u.role === 'admin' || u.role === 'bodega')), [users]);
   const updateStatus = useUpdateDeliveryStatus();
+  const reassignDelivery = useReassignDelivery();
+  const cancelDelivery = useCancelDelivery();
+
+  const [reassignTarget, setReassignTarget] = useState<DeliveryRecord | null>(null);
+  const [reassignDriverId, setReassignDriverId] = useState('');
+  const [reassignDate, setReassignDate] = useState('');
+  const [cancelTarget, setCancelTarget] = useState<DeliveryRecord | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
 
   const [deliverTarget, setDeliverTarget] = useState<DeliveryRecord | null>(null);
   const [receivedBy, setReceivedBy] = useState('');
@@ -334,6 +353,36 @@ export function DeliveriesPage() {
             >
               No se pudo
             </Button>
+            {(userRole === 'admin' || userRole === 'bodega') && (
+              <>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  title="Reasignar repartidor"
+                  onClick={() => {
+                    setReassignTarget(r);
+                    setReassignDriverId(r.driver_id ? String(r.driver_id) : String(drivers[0]?.id ?? ''));
+                    setReassignDate(r.scheduled_date ?? '');
+                  }}
+                >
+                  <UserCog className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="text-neutral-500 hover:text-error-DEFAULT"
+                  title="Cancelar entrega"
+                  onClick={() => {
+                    setCancelTarget(r);
+                    setCancelReason('');
+                  }}
+                >
+                  <Ban className="h-3.5 w-3.5" />
+                </Button>
+              </>
+            )}
           </div>
         ),
     },
@@ -435,6 +484,7 @@ export function DeliveriesPage() {
                 <option value="en_ruta">En ruta</option>
                 <option value="entregada">Entregada</option>
                 <option value="fallida">No se pudo</option>
+                <option value="cancelada">Cancelada</option>
               </select>
             </div>
 
@@ -487,7 +537,7 @@ export function DeliveriesPage() {
             {(!liveTracking?.drivers || liveTracking.drivers.length === 0) ? (
               <div className="space-y-4">
                 <LiveDriversMap
-                  branch={liveTracking?.branch ?? { lat: 27.48149, lng: -99.5191 }}
+                  branch={liveTracking?.branch ?? { lat: settings?.branch_lat ?? 27.48149, lng: settings?.branch_lng ?? -99.5191 }}
                   drivers={[]}
                   selectedDriverId={null}
                   onSelectDriver={setSelectedDriverId}
@@ -941,6 +991,89 @@ export function DeliveriesPage() {
       </div>
     )}
     <DeliveryChecklistModal delivery={checklistTarget} onClose={() => setChecklistTarget(null)} />
+    <Modal isOpen={Boolean(reassignTarget)} onClose={() => setReassignTarget(null)} title={`Reasignar entrega #${reassignTarget?.id ?? ''}`} size="sm">
+      <div className="space-y-4">
+        <div>
+          <label htmlFor="reassign-driver" className="block text-sm font-medium mb-1">Repartidor</label>
+          <select
+            id="reassign-driver"
+            value={reassignDriverId}
+            onChange={(e) => setReassignDriverId(e.target.value)}
+            className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+          >
+            <option value="">Selecciona repartidor...</option>
+            {drivers.map((drv) => (
+              <option key={drv.id} value={drv.id}>{drv.name} ({drv.role})</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="reassign-date" className="block text-sm font-medium mb-1">Fecha programada</label>
+          <input
+            id="reassign-date"
+            type="date"
+            value={reassignDate}
+            onChange={(e) => setReassignDate(e.target.value)}
+            className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+          />
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={() => setReassignTarget(null)}>Cancelar</Button>
+          <Button
+            type="button"
+            loading={reassignDelivery.isPending}
+            onClick={() => {
+              if (!reassignTarget || !reassignDriverId) return;
+              void reassignDelivery
+                .mutateAsync({
+                  deliveryId: reassignTarget.id,
+                  driver_id: Number(reassignDriverId),
+                  scheduled_date: reassignDate || undefined,
+                })
+                .then(() => {
+                  toastHelpers.success('Repartidor reasignado');
+                  setReassignTarget(null);
+                })
+                .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'Error'));
+            }}
+          >
+            Guardar cambio
+          </Button>
+        </div>
+      </div>
+    </Modal>
+    <Modal isOpen={Boolean(cancelTarget)} onClose={() => setCancelTarget(null)} title={`Cancelar entrega #${cancelTarget?.id ?? ''}`} size="sm">
+      <div className="space-y-4">
+        <p className="text-xs text-neutral-500">La venta conservará sus artículos pendientes para reprogramar otra entrega.</p>
+        <input
+          type="text"
+          value={cancelReason}
+          onChange={(e) => setCancelReason(e.target.value)}
+          placeholder="Motivo de cancelación..."
+          className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+        />
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={() => setCancelTarget(null)}>Volver</Button>
+          <Button
+            type="button"
+            variant="danger"
+            loading={cancelDelivery.isPending}
+            onClick={() => {
+              if (!cancelTarget) return;
+              void cancelDelivery
+                .mutateAsync({ deliveryId: cancelTarget.id, reason: cancelReason.trim() || 'Cancelada desde despacho' })
+                .then(() => {
+                  toastHelpers.success('Entrega cancelada');
+                  setCancelTarget(null);
+                })
+                .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'Error'));
+            }}
+          >
+            Confirmar cancelación
+          </Button>
+        </div>
+      </div>
+    </Modal>
     {celebration && <SuccessCelebration {...celebration} onDone={() => setCelebration(null)} />}
     </>
   );

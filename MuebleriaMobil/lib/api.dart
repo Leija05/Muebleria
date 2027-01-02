@@ -272,14 +272,37 @@ class Api {
     String path, [
     Map<String, String>? query,
   ]) async {
-    final res = await get(path, query);
-    if (res is List) {
-      return res
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
+    final cacheKey = 'nova:offline_cache:$path:${jsonEncode(query ?? {})}';
+    try {
+      final res = await get(path, query);
+      if (res is List) {
+        final mapped = res
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(cacheKey, jsonEncode(mapped));
+        } catch (_) {}
+        return mapped;
+      }
+      return [];
+    } on ApiException catch (e) {
+      if (e.statusCode == 0) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final cached = prefs.getString(cacheKey);
+          if (cached != null && cached.isNotEmpty) {
+            final decoded = jsonDecode(cached) as List<dynamic>;
+            return decoded
+                .whereType<Map>()
+                .map((row) => Map<String, dynamic>.from(row))
+                .toList();
+          }
+        } catch (_) {}
+      }
+      rethrow;
     }
-    return [];
   }
 
   static Future<Map<String, dynamic>> getMap(

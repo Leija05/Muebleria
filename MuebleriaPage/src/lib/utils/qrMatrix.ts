@@ -1,6 +1,6 @@
 /**
- * Codificador QR estándar (ISO/IEC 18004, modo Byte, corrección nivel M, versiones 1 a 5).
- * Sin dependencias externas; genera matrices booleanas escaneables para SVG y PDF vectorial.
+ * Codificador QR estándar (ISO/IEC 18004, modo Byte, corrección nivel M, versiones 1 a 10).
+ * Sin dependencias externas; soporta hasta 213 bytes sin truncamiento para URLs largas.
  */
 
 const GF_EXP = new Uint8Array(512);
@@ -54,24 +54,38 @@ function rsEncode(data: number[], ecCount: number): number[] {
 interface QrVersionSpec {
   version: number;
   size: number;
-  blocks: number;
-  dataPerBlock: number;
+  blocks1: number;
+  data1: number;
+  blocks2: number;
+  data2: number;
   ecPerBlock: number;
   alignment: number[];
 }
 
 const VERSIONS_M: QrVersionSpec[] = [
-  { version: 1, size: 21, blocks: 1, dataPerBlock: 16, ecPerBlock: 10, alignment: [] },
-  { version: 2, size: 25, blocks: 1, dataPerBlock: 28, ecPerBlock: 16, alignment: [6, 18] },
-  { version: 3, size: 29, blocks: 1, dataPerBlock: 44, ecPerBlock: 26, alignment: [6, 22] },
-  { version: 4, size: 33, blocks: 2, dataPerBlock: 32, ecPerBlock: 18, alignment: [6, 26] },
-  { version: 5, size: 37, blocks: 2, dataPerBlock: 43, ecPerBlock: 24, alignment: [6, 30] },
+  { version: 1, size: 21, blocks1: 1, data1: 16, blocks2: 0, data2: 0, ecPerBlock: 10, alignment: [] },
+  { version: 2, size: 25, blocks1: 1, data1: 28, blocks2: 0, data2: 0, ecPerBlock: 16, alignment: [6, 18] },
+  { version: 3, size: 29, blocks1: 1, data1: 44, blocks2: 0, data2: 0, ecPerBlock: 26, alignment: [6, 22] },
+  { version: 4, size: 33, blocks1: 2, data1: 32, blocks2: 0, data2: 0, ecPerBlock: 18, alignment: [6, 26] },
+  { version: 5, size: 37, blocks1: 2, data1: 43, blocks2: 0, data2: 0, ecPerBlock: 24, alignment: [6, 30] },
+  { version: 6, size: 41, blocks1: 4, data1: 27, blocks2: 0, data2: 0, ecPerBlock: 16, alignment: [6, 34] },
+  { version: 7, size: 45, blocks1: 4, data1: 31, blocks2: 0, data2: 0, ecPerBlock: 18, alignment: [6, 22, 38] },
+  { version: 8, size: 49, blocks1: 2, data1: 38, blocks2: 2, data2: 39, ecPerBlock: 22, alignment: [6, 24, 42] },
+  { version: 9, size: 53, blocks1: 3, data1: 36, blocks2: 2, data2: 37, ecPerBlock: 22, alignment: [6, 26, 46] },
+  { version: 10, size: 57, blocks1: 4, data1: 43, blocks2: 1, data2: 44, ecPerBlock: 26, alignment: [6, 28, 50] },
 ];
+
+const VERSION_INFO_BITS: Record<number, number> = {
+  7: 0x07c94,
+  8: 0x085bc,
+  9: 0x09a99,
+  10: 0x0a4d3,
+};
 
 const FORMAT_M = [0x5412, 0x5125, 0x5e7c, 0x5b4b, 0x45f9, 0x40ce, 0x4f97, 0x4aa0];
 
 function buildCodewords(bytes: Uint8Array, spec: QrVersionSpec): number[] {
-  const totalData = spec.blocks * spec.dataPerBlock;
+  const totalData = spec.blocks1 * spec.data1 + spec.blocks2 * spec.data2;
   const bits: number[] = [];
   const pushBits = (val: number, len: number) => {
     for (let i = len - 1; i >= 0; i -= 1) {
@@ -102,19 +116,29 @@ function buildCodewords(bytes: Uint8Array, spec: QrVersionSpec): number[] {
 
   const dataBlocks: number[][] = [];
   const ecBlocks: number[][] = [];
-  for (let b = 0; b < spec.blocks; b += 1) {
-    const start = b * spec.dataPerBlock;
-    const blockData = dataWords.slice(start, start + spec.dataPerBlock);
+  let cursor = 0;
+  for (let b = 0; b < spec.blocks1; b += 1) {
+    const blockData = dataWords.slice(cursor, cursor + spec.data1);
+    cursor += spec.data1;
+    dataBlocks.push(blockData);
+    ecBlocks.push(rsEncode(blockData, spec.ecPerBlock));
+  }
+  for (let b = 0; b < spec.blocks2; b += 1) {
+    const blockData = dataWords.slice(cursor, cursor + spec.data2);
+    cursor += spec.data2;
     dataBlocks.push(blockData);
     ecBlocks.push(rsEncode(blockData, spec.ecPerBlock));
   }
 
   const interleaved: number[] = [];
-  for (let i = 0; i < spec.dataPerBlock; i += 1) {
-    for (let b = 0; b < spec.blocks; b += 1) interleaved.push(dataBlocks[b]![i]!);
+  const maxDataLen = Math.max(spec.data1, spec.data2);
+  for (let i = 0; i < maxDataLen; i += 1) {
+    for (const blk of dataBlocks) {
+      if (i < blk.length) interleaved.push(blk[i]!);
+    }
   }
   for (let i = 0; i < spec.ecPerBlock; i += 1) {
-    for (let b = 0; b < spec.blocks; b += 1) interleaved.push(ecBlocks[b]![i]!);
+    for (const ec of ecBlocks) interleaved.push(ec[i]!);
   }
   return interleaved;
 }
@@ -174,6 +198,17 @@ function makeBaseMatrix(spec: QrVersionSpec): { grid: (boolean | null)[][]; rese
   for (let i = n - 8; i < n; i += 1) {
     reserved[8]![i] = true;
     reserved[i]![8] = true;
+  }
+
+  const verBits = VERSION_INFO_BITS[spec.version];
+  if (verBits !== undefined) {
+    for (let i = 0; i < 18; i += 1) {
+      const bit = ((verBits >> i) & 1) === 1;
+      const a = Math.floor(i / 3);
+      const b = n - 11 + (i % 3);
+      setModule(a, b, bit);
+      setModule(b, a, bit);
+    }
   }
 
   return { grid, reserved };
@@ -278,11 +313,12 @@ function penaltyScore(grid: boolean[][]): number {
 export function encodeQrMatrix(text: string): boolean[][] {
   const encoder = new TextEncoder();
   let bytes = encoder.encode(text);
-  if (bytes.length > 84) {
-    bytes = bytes.slice(0, 84);
+  if (bytes.length > 213) {
+    bytes = bytes.slice(0, 213);
   }
   const spec =
-    VERSIONS_M.find((v) => bytes.length <= v.blocks * v.dataPerBlock - 2) ?? VERSIONS_M[VERSIONS_M.length - 1]!;
+    VERSIONS_M.find((v) => bytes.length <= v.blocks1 * v.data1 + v.blocks2 * v.data2 - 2) ??
+    VERSIONS_M[VERSIONS_M.length - 1]!;
   const codewords = buildCodewords(bytes, spec);
   const { grid, reserved } = makeBaseMatrix(spec);
 

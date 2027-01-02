@@ -12,9 +12,10 @@ from fastapi.responses import JSONResponse
 from pymongo.errors import DuplicateKeyError
 
 from .db import col, create_indexes, out
-from .routes import ai, ai_actions, catalog, delivery_routes, geo, license, ops, sales, settings
+from . import storage
+from .routes import ai, ai_actions, catalog, cfdi, delivery_routes, geo, license, ops, sales, settings
 from .tutorial_sessions import cleanup_expired_tutorial_sessions
-from .util import HttpError, fail, read_json_dict, sign_token, verify_password
+from .util import HttpError, fail, get_tenant_id, read_json_dict, sign_token, verify_password
 
 # Freno sencillo contra intentos repetidos de contraseña (acotado por TTL y tamaño)
 _attempts: dict[str, dict[str, Any]] = {}
@@ -44,8 +45,14 @@ async def _tutorial_cleanup_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    if not os.getenv("JWT_SECRET"):
+    jwt_sec = os.getenv("JWT_SECRET", "")
+    if not jwt_sec:
         raise RuntimeError("Falta JWT_SECRET en el archivo .env")
+    lic_sec = os.getenv("LICENSE_SECRET", "")
+    if not lic_sec or lic_sec == jwt_sec:
+        print("[security] AVISO: define LICENSE_SECRET distinta de JWT_SECRET en entorno de producción.")
+    if os.getenv("CORS_ORIGINS", "*") == "*":
+        print("[security] AVISO: CORS_ORIGINS='*' activo; restringe dominios en producción.")
     try:
         create_indexes()
         cleanup_expired_tutorial_sessions()
@@ -110,17 +117,31 @@ def create_app() -> FastAPI:
             fail("Usuario o contraseña incorrectos", 401)
 
         _attempts.pop(key, None)
+        tenant_id = get_tenant_id(u)
         return {
-            "token": sign_token(int(u["id"]), int(u.get("token_version") or 0)),
+            "token": sign_token(int(u["id"]), int(u.get("token_version") or 0), tenant_id=tenant_id),
             "user": {
                 "id": u["id"],
                 "name": u["name"],
                 "role": u["role"],
+                "tenant_id": tenant_id,
                 "tutorial_pending": bool(u.get("tutorial_pending", False)),
             },
         }
 
-    for r in (license.router, catalog.router, sales.router, ops.router, delivery_routes.router, settings.router, ai.router, ai_actions.router, geo.router):
+    for r in (
+        license.router,
+        catalog.router,
+        sales.router,
+        ops.router,
+        delivery_routes.router,
+        settings.router,
+        ai.router,
+        ai_actions.router,
+        geo.router,
+        cfdi.router,
+        storage.router,
+    ):
         application.include_router(r, prefix="/api")
 
     return application

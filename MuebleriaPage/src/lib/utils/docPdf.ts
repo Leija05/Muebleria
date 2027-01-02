@@ -1,4 +1,4 @@
-import type { BusinessSettings, QuoteRecord, SaleDetail } from '@lib/types';
+import type { BusinessSettings, PurchaseRecord, QuoteRecord, SaleDetail, SupplierRecord } from '@lib/types';
 import { BUSINESS } from '../../business';
 import { day, formatFolio, mxn } from '@lib/utils/format';
 import { encodeQrMatrix } from '@lib/utils/qrMatrix';
@@ -319,4 +319,80 @@ export function downloadSaleDocumentPdf(sale: SaleDetail, docType: string, setti
 export function downloadQuotePdf(quote: QuoteRecord, settings?: Partial<BusinessSettings> | null): void {
   const bytes = buildQuotePdfBytes(quote, settings);
   triggerBytesDownload(bytes, `cotizacion-${String(quote.id).padStart(3, '0')}.pdf`);
+}
+
+export function buildPurchaseOrderPdfBytes(
+  purchase: PurchaseRecord,
+  supplier?: SupplierRecord | null,
+  settings?: Partial<BusinessSettings> | null
+): Uint8Array<ArrayBuffer> {
+  const p = new PdfPainter();
+  const biz = {
+    name: settings?.name ?? BUSINESS.name,
+    address: settings?.address ?? BUSINESS.address,
+    city: settings?.city ?? BUSINESS.city,
+    phone: settings?.phone ?? BUSINESS.phone,
+  };
+  const poFolio = `OC-${String(purchase.id).padStart(3, '0')}`;
+  p.drawHeader(
+    biz.name,
+    `${biz.address} · ${biz.city} · Tel. ${biz.phone}`,
+    'Orden de compra a proveedor',
+    `#${poFolio}`,
+    day(purchase.created_at),
+    `NF-PO-${purchase.id}`
+  );
+
+  let y = 114;
+  p.rect(MARGIN_X, y, CONTENT_W, 50, '#F8FAFC', '#CBD5E1', 0.7);
+  p.text(MARGIN_X + 10, y + 16, `Proveedor: ${supplier?.name ?? purchase.supplier ?? 'Proveedor'}`, 10, true);
+  p.text(
+    MARGIN_X + 10,
+    y + 30,
+    `Tel: ${supplier?.phone ?? '—'} · RFC: ${supplier?.rfc ?? '—'}`,
+    8.5
+  );
+  p.text(
+    MARGIN_X + 10,
+    y + 42,
+    `Entrega esperada: ${purchase.expected_date ? day(purchase.expected_date) : 'Por confirmar'} · Vence CPP: ${purchase.due_date ? day(purchase.due_date) : 'Contado'}`,
+    8.5,
+    true,
+    '#B4532A'
+  );
+  y += 64;
+
+  p.rect(MARGIN_X, y, CONTENT_W, 18, '#1E293B');
+  p.text(MARGIN_X + 8, y + 13, 'CANT.', 8, true, '#FFFFFF');
+  p.text(MARGIN_X + 52, y + 13, 'ARTÍCULO', 8, true, '#FFFFFF');
+  p.text(MARGIN_X + 355, y + 13, 'COSTO UNIT.', 8, true, '#FFFFFF');
+  p.text(MARGIN_X + 465, y + 13, 'IMPORTE', 8, true, '#FFFFFF');
+  y += 18;
+  for (const it of (purchase.items ?? []).slice(0, 18)) {
+    p.rect(MARGIN_X, y, CONTENT_W, 18, '#FFFFFF', '#E2E8F0', 0.5);
+    p.text(MARGIN_X + 12, y + 13, String(it.qty), 8.5, true);
+    p.text(MARGIN_X + 52, y + 13, String(it.name || `Producto #${it.product_id}`).slice(0, 50), 8.5);
+    p.text(MARGIN_X + 355, y + 13, mxn(it.cost), 8.5);
+    p.text(MARGIN_X + 465, y + 13, mxn(it.cost * it.qty), 8.5, true);
+    y += 18;
+  }
+
+  y += 12;
+  const owed = Math.max(0, purchase.total - purchase.paid);
+  p.rect(MARGIN_X, y, CONTENT_W, 46, '#FFFDF9', '#1E293B', 0.8);
+  p.text(MARGIN_X + 14, y + 19, `TOTAL DEL PEDIDO: ${mxn(purchase.total)} MXN`, 10.5, true, '#1E293B');
+  p.text(MARGIN_X + 14, y + 35, `Pagado: ${mxn(purchase.paid)}  ·  Saldo CPP pendiente: ${mxn(owed)}`, 8.8, true, '#B4532A');
+  if (purchase.notes) {
+    p.text(MARGIN_X, y + 64, `Notas: ${purchase.notes.slice(0, 95)}`, 8.2, false, '#475569', true);
+  }
+  return buildSinglePagePdf(p.ops);
+}
+
+export function downloadPurchaseOrderPdf(
+  purchase: PurchaseRecord,
+  supplier?: SupplierRecord | null,
+  settings?: Partial<BusinessSettings> | null
+): void {
+  const bytes = buildPurchaseOrderPdfBytes(purchase, supplier, settings);
+  triggerBytesDownload(bytes, `orden-compra-${String(purchase.id).padStart(3, '0')}.pdf`);
 }

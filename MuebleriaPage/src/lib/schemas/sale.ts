@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
 export const saleItemSchema = z.object({
-  id: z.string(),
-  sale_id: z.string(),
-  product_id: z.string(),
+  id: z.union([z.string(), z.number()]),
+  sale_id: z.union([z.string(), z.number()]),
+  product_id: z.union([z.string(), z.number()]),
   name: z.string(),
   model: z.string().optional(),
   color: z.string().optional(),
@@ -16,12 +16,12 @@ export const saleItemSchema = z.object({
 });
 
 export const salePaymentSchema = z.object({
-  id: z.string(),
-  sale_id: z.string(),
+  id: z.union([z.string(), z.number()]),
+  sale_id: z.union([z.string(), z.number()]),
   concept: z.string(),
   method: z.enum(['efectivo', 'tarjeta', 'transferencia']),
   amount: z.number().positive(),
-  user_id: z.string(),
+  user_id: z.union([z.string(), z.number()]),
   user_name: z.string(),
   voided: z.boolean().default(false),
   void_reason: z.string().optional(),
@@ -50,14 +50,14 @@ export const saleDeliverySchema = z.object({
 });
 
 export const saleSchema = z.object({
-  id: z.string(),
-  customer_id: z.string(),
+  id: z.union([z.string(), z.number()]),
+  customer_id: z.union([z.string(), z.number()]),
   customer: z.string(),
   phone: z.string(),
-  seller_id: z.string(),
+  seller_id: z.union([z.string(), z.number()]),
   seller: z.string(),
-  type: z.enum(['contado', 'credito']),
-  status: z.enum(['activa', 'completada', 'cancelada']),
+  type: z.enum(['contado', 'credito', 'apartado']),
+  status: z.enum(['activa', 'liquidada', 'apartado', 'cancelada']),
   subtotal: z.number().min(0),
   discount: z.number().min(0).default(0),
   total: z.number().min(0),
@@ -67,6 +67,7 @@ export const saleSchema = z.object({
   overdue: z.number().min(0).default(0),
   num_payments: z.number().int().positive().optional(),
   frequency: z.enum(['semanal', 'quincenal', 'mensual']).optional(),
+  apartado_expires_at: z.string().optional(),
   cash_price: z.number().min(0).optional(),
   items: z.array(saleItemSchema),
   payments: z.array(salePaymentSchema),
@@ -77,23 +78,25 @@ export const saleSchema = z.object({
 });
 
 export const createSaleSchema = z.object({
-  customer_id: z.string().min(1, 'Cliente requerido'),
-  type: z.enum(['contado', 'credito']),
+  customer_id: z.union([z.string(), z.number()]),
+  type: z.enum(['contado', 'credito', 'apartado']),
   discount: z.number().min(0).default(0),
   method: z.enum(['efectivo', 'tarjeta', 'transferencia']),
   down_payment: z.number().min(0).default(0),
   num_payments: z.number().int().positive().default(12),
   frequency: z.enum(['semanal', 'quincenal', 'mensual']).default('quincenal'),
+  apartado_expires_at: z.string().optional(),
+  branch_id: z.number().int().positive().optional(),
   items: z.array(z.object({
-    product_id: z.string().min(1),
+    product_id: z.union([z.string(), z.number()]),
     qty: z.number().int().positive(),
   })).min(1, 'Al menos un producto requerido'),
 });
 
 export const saleFiltersSchema = z.object({
   q: z.string().optional(),
-  status: z.enum(['activa', 'completada', 'cancelada']).optional(),
-  type: z.enum(['contado', 'credito']).optional(),
+  status: z.enum(['activa', 'liquidada', 'apartado', 'cancelada']).optional(),
+  type: z.enum(['contado', 'credito', 'apartado']).optional(),
   seller_id: z.string().optional(),
   date_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   date_to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),

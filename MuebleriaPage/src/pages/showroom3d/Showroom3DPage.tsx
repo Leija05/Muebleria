@@ -23,7 +23,7 @@ import { Warehouse3DScene } from '@components/three/Warehouse3DScene';
 import { inferShape3D, resolveDimensionsCm } from '@components/three/furnitureBuilder';
 import { checkRoomItemIssues } from '@components/three/software3DRenderer';
 import { analyzePhotoLocally } from '@components/three/photoTo3D';
-import { useAnalyzeFurniturePhoto, useProducts, useSettings, useUpdateProduct } from '@hooks/useApi';
+import { useAnalyzeFurniturePhoto, useDeleteRoomDesign, useProducts, useRoomDesigns, useSaveRoomDesign, useSettings, useUpdateProduct } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
 import { compressImageToDataUrl, mxn } from '@lib/utils/format';
 import { formatProductWhatsApp } from '@lib/utils/whatsapp';
@@ -90,8 +90,13 @@ export function Showroom3DPage() {
 
   const { data: products = [], isLoading } = useProducts();
   const { data: settings } = useSettings();
+  const { data: savedDesigns = [] } = useRoomDesigns();
+  const saveRoomDesign = useSaveRoomDesign();
+  const deleteRoomDesign = useDeleteRoomDesign();
   const updateProduct = useUpdateProduct();
   const analyzePhoto = useAnalyzeFurniturePhoto();
+
+  const [designName, setDesignName] = useState('');
 
   const [tab, setTab] = useState('visor');
   const [search, setSearch] = useState('');
@@ -857,25 +862,107 @@ export function Showroom3DPage() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        fullWidth
-                        leftIcon={<Download className="h-4 w-4" />}
-                        onClick={exportRoomPng}
-                      >
-                        Exportar PNG
-                      </Button>
-                      <Button
-                        type="button"
-                        fullWidth
-                        disabled={roomItems.length === 0}
-                        leftIcon={<ShoppingCart className="h-4 w-4" />}
-                        onClick={handleSellRoom}
-                      >
-                        Cotizar / vender
-                      </Button>
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          fullWidth
+                          leftIcon={<Download className="h-4 w-4" />}
+                          onClick={exportRoomPng}
+                        >
+                          Exportar PNG
+                        </Button>
+                        <Button
+                          type="button"
+                          fullWidth
+                          disabled={roomItems.length === 0}
+                          leftIcon={<ShoppingCart className="h-4 w-4" />}
+                          onClick={handleSellRoom}
+                        >
+                          Cotizar / vender
+                        </Button>
+                      </div>
+                      <div className="flex gap-1.5 pt-2 border-t border-neutral-200 dark:border-neutral-800">
+                        <input
+                          type="text"
+                          value={designName}
+                          onChange={(e) => setDesignName(e.target.value)}
+                          placeholder="Nombre proyecto (ej. Sala Sr. López)"
+                          className="flex-1 min-w-0 px-2.5 py-1.5 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+                        />
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="secondary"
+                          disabled={roomItems.length === 0 || saveRoomDesign.isPending}
+                          onClick={() => {
+                            const label = designName.trim() || `Diseño ${roomWidth}×${roomDepth}m`;
+                            void saveRoomDesign
+                              .mutateAsync({
+                                name: label,
+                                room_width_cm: Math.round(roomWidth * 100),
+                                room_depth_cm: Math.round(roomDepth * 100),
+                                floor_finish: finishKey,
+                                items: roomItems.map((it) => ({
+                                  product_id: it.product.id,
+                                  x_cm: Math.round(it.x * 100),
+                                  z_cm: Math.round(it.z * 100),
+                                  rot_deg: it.rotationDeg,
+                                })),
+                              })
+                              .then(() => {
+                                toastHelpers.success('Diseño de cuarto guardado');
+                                setDesignName('');
+                              })
+                              .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'Error al guardar'));
+                          }}
+                        >
+                          Guardar
+                        </Button>
+                      </div>
+                      {savedDesigns.length > 0 && (
+                        <div className="space-y-1 max-h-28 overflow-y-auto pt-1">
+                          {savedDesigns.map((d) => (
+                            <div key={d.id} className="flex items-center justify-between gap-2 text-xs px-2 py-1 rounded bg-neutral-50 dark:bg-neutral-800/60">
+                              <button
+                                type="button"
+                                className="truncate text-left font-medium hover:text-primary-700 dark:hover:text-primary-300"
+                                onClick={() => {
+                                  setRoomWidth(Math.max(2, d.room_width_cm / 100));
+                                  setRoomDepth(Math.max(2, d.room_depth_cm / 100));
+                                  setFinishKey(d.floor_finish || 'roble');
+                                  const restored: PlacedRoomItem[] = [];
+                                  d.items.forEach((it, idx) => {
+                                    const p = products.find((prod) => prod.id === it.product_id);
+                                    if (p) {
+                                      restored.push({
+                                        uid: `${d.id}-${p.id}-${idx}`,
+                                        product: p,
+                                        x: it.x_cm / 100,
+                                        z: it.z_cm / 100,
+                                        rotationDeg: it.rot_deg,
+                                      });
+                                    }
+                                  });
+                                  setRoomItems(restored);
+                                  toastHelpers.info(`Cargado: ${d.name}`);
+                                }}
+                              >
+                                {d.name} ({d.items.length} pzas)
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Eliminar diseño ${d.name}`}
+                                onClick={() => void deleteRoomDesign.mutateAsync(d.id)}
+                                className="text-neutral-400 hover:text-error-DEFAULT"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </CardContent>
                 </Card>
@@ -906,10 +993,14 @@ export function Showroom3DPage() {
       )}
 
       {shareQrProduct && (() => {
-        const catalogUrl =
-          typeof window !== 'undefined' && window.location.protocol !== 'file:'
-            ? `${window.location.origin}/catalogo/${shareQrProduct.id}`
-            : `https://novafurniture.app/catalogo/${shareQrProduct.id}`;
+        const publicOrigin = settings?.public_catalog_url?.trim()
+          ? settings.public_catalog_url.trim().replace(/\/$/, '')
+          : typeof window !== 'undefined' && window.location.protocol !== 'file:'
+            ? window.location.origin
+            : '';
+        const catalogUrl = publicOrigin
+          ? `${publicOrigin}/catalogo/${shareQrProduct.id}`
+          : `NF-SKU-${shareQrProduct.id}`;
         return (
           <Modal isOpen onClose={() => setShareQrProduct(null)} title={`Compartir ficha 3D · ${shareQrProduct.name}`} size="sm">
             <div className="flex flex-col items-center text-center space-y-4">

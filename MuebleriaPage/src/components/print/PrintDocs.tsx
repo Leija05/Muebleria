@@ -26,6 +26,7 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
     creditTerms: settings?.creditTerms ?? BUSINESS.creditTerms,
     warranty: settings?.warranty ?? BUSINESS.warranty,
     privacy: settings?.privacy ?? BUSINESS.privacy,
+    schedule_hours: settings?.schedule_hours ?? 'Lunes a sábado 10:00am a 7:00pm',
   };
 
   const c = s.customerData;
@@ -354,7 +355,7 @@ export function PrintDocs({ sale: s, doc }: PrintDocsProps) {
         <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
           <div className="text-xs leading-relaxed">
             <p className="font-bold">{biz.address}</p>
-            <p>Lunes a sábado 10:00am a 7:00pm</p>
+            <p>{biz.schedule_hours}</p>
             <p>WhatsApp {biz.phone}</p>
           </div>
           <div className="shrink-0 rounded-xl border-2 border-[#b4532a] bg-white px-3 py-1.5 shadow-sm">

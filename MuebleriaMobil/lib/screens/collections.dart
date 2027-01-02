@@ -110,13 +110,17 @@ class _CollectionsPageState extends State<CollectionsPage>
       );
       if (ok != true || noteCtrl.text.trim().isEmpty) return;
       final amt = double.tryParse(amtCtrl.text.trim());
-      await Api.post('/sales/${sale.id}/collection-note', {
-        'note': noteCtrl.text.trim(),
-        if (dateCtrl.text.trim().isNotEmpty) 'promised_date': dateCtrl.text.trim(),
-        if (amt != null && amt > 0) 'promised_amount': amt,
-      });
+      final res = await Api.postQueuedIfOffline(
+        '/sales/${sale.id}/collection-note',
+        {
+          'note': noteCtrl.text.trim(),
+          if (dateCtrl.text.trim().isNotEmpty) 'promised_date': dateCtrl.text.trim(),
+          if (amt != null && amt > 0) 'promised_amount': amt,
+        },
+        label: 'Nota cobranza #${sale.id}',
+      );
       if (mounted) {
-        toast(context, 'Gestión de cobranza registrada');
+        toast(context, res['queued'] == true ? 'Sin señal: nota encolada para sincronizar' : 'Gestión de cobranza registrada');
         _reload();
       }
     } catch (e) {
@@ -181,15 +185,19 @@ class _CollectionsPageState extends State<CollectionsPage>
         toast(context, 'Ingresa un monto válido', error: true);
         return;
       }
-      await Api.post('/sales/${sale.id}/payments', {
-        'amount': value,
-        'method': method,
-      });
+      final res = await Api.postQueuedIfOffline(
+        '/sales/${sale.id}/payments',
+        {
+          'amount': value,
+          'method': method,
+        },
+        label: 'Abono venta #${sale.id} (${money(value)})',
+      );
       if (mounted) {
         await showActionSuccess(
           context,
-          title: '¡Cobro completado!',
-          detail: 'Venta #${sale.id} · $method',
+          title: res['queued'] == true ? 'Abono guardado offline' : '¡Cobro completado!',
+          detail: res['queued'] == true ? 'Se enviará al recuperar señal · #$method' : 'Venta #${sale.id} · $method',
           amount: money(value),
           icon: Icons.payments_rounded,
         );

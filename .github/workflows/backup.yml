@@ -1,0 +1,34 @@
+name: MongoDB Scheduled Backup
+
+on:
+  schedule:
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar dependencias de respaldo
+        run: |
+          cd muebleria-backend
+          pip install pymongo python-dotenv
+      - name: Ejecutar backup_db.py
+        if: ${{ secrets.MONGO_URL != '' }}
+        env:
+          MONGO_URL: ${{ secrets.MONGO_URL }}
+          MONGO_DB: ${{ vars.MONGO_DB || 'muebleria' }}
+        run: |
+          cd muebleria-backend
+          python scripts/backup_db.py backups
+      - name: Guardar artefacto de respaldo
+        if: ${{ secrets.MONGO_URL != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mongodb-backup-${{ github.run_id }}
+          path: muebleria-backend/backups/*.json
+          retention-days: 30

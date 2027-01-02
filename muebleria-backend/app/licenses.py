@@ -22,17 +22,29 @@ DEFAULT_SLOTS = ("web", "mobile")
 SLOTS = ("web", "mobile")
 WARNING_DAYS = 7
 
-CONTACT = {
+def _load_shared_manifest() -> dict[str, Any]:
+    candidate = Path(__file__).resolve().parents[2] / "generador-licencias" / "plans.json"
+    if candidate.exists():
+        try:
+            return json.loads(candidate.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {}
+
+
+_SHARED_MANIFEST = _load_shared_manifest()
+
+CONTACT = _SHARED_MANIFEST.get("contact") or {
     "email": "leijahector5@gmail.com",
     "phone": "8674718298",
     "whatsapp": "528674718298",
 }
 
-IMPLEMENTATION_PRICE = 7500
-MONTHLY_RENT = 4597
-QUARTER_DISCOUNT = 2000
-YEAR_DISCOUNT = 3500
-EXTRA_COMPUTER_PRICE = 1800
+IMPLEMENTATION_PRICE = int(_SHARED_MANIFEST.get("implementation_price", 7500))
+MONTHLY_RENT = int(_SHARED_MANIFEST.get("monthly_rent", 4597))
+QUARTER_DISCOUNT = int(_SHARED_MANIFEST.get("quarter_discount", 2000))
+YEAR_DISCOUNT = int(_SHARED_MANIFEST.get("year_discount", 3500))
+EXTRA_COMPUTER_PRICE = int(_SHARED_MANIFEST.get("extra_computer_price", 1800))
 
 LICENSE_PLANS: dict[str, dict[str, Any]] = {
     "mes": {

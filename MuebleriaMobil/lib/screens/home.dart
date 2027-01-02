@@ -6,18 +6,21 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../design_system.dart';
 import '../models.dart';
+import '../offline_queue.dart';
 import '../services/mobile_updater.dart';
 import '../widgets/action_success.dart';
 import '../widgets/first_run_tutorial.dart';
 import '../widgets/nova_logo.dart';
 import '../widgets/update_sheet.dart';
 import 'ai_studio.dart';
+import 'cash.dart';
 import 'collections.dart';
 import 'dashboard.dart';
 import 'deliveries.dart';
 import 'inventory.dart';
 import 'profile.dart';
 import 'sales.dart';
+import 'warranties.dart';
 
 class _TabItem {
   final String label;
@@ -344,6 +347,7 @@ class _HomeState extends State<Home> {
   void initState() {
     super.initState();
     _alertsFuture = _loadAlerts();
+    unawaited(OfflineQueue.init().then((_) => OfflineQueue.flushAll()));
     Session.tourActionNotifier.addListener(_onTourAction);
     if (Session.tutorialPending) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _showFirstRunTutorial());
@@ -352,7 +356,12 @@ class _HomeState extends State<Home> {
       Future<void>.delayed(const Duration(milliseconds: 1500), _checkStartupUpdate);
     }
     _alertsTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted && Session.isLoggedIn) _refreshAlerts();
+      if (mounted && Session.isLoggedIn) {
+        _refreshAlerts();
+        if (OfflineQueue.countNotifier.value > 0) {
+          unawaited(OfflineQueue.flushAll());
+        }
+      }
     });
   }
 
@@ -623,6 +632,22 @@ class _HomeState extends State<Home> {
           ],
         ),
         actions: [
+          if (Session.can(['vendedor', 'bodega']))
+            IconButton(
+              tooltip: 'Garantías',
+              icon: const Icon(Icons.verified_user_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const WarrantiesSheet()),
+              ),
+            ),
+          if (Session.role == 'admin' || Session.role == 'cobrador')
+            IconButton(
+              tooltip: 'Caja del día',
+              icon: const Icon(Icons.point_of_sale_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const CashSheet()),
+              ),
+            ),
           FutureBuilder<AlertsData>(
             future: _alertsFuture,
             builder: (context, snap) {
@@ -722,6 +747,49 @@ class _HomeState extends State<Home> {
       ),
       body: Column(
         children: [
+          ValueListenableBuilder<int>(
+            valueListenable: OfflineQueue.countNotifier,
+            builder: (ctx, pendingCount, _) {
+              if (pendingCount <= 0) return const SizedBox.shrink();
+              return Container(
+                width: double.infinity,
+                margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.warning.withValues(alpha: .16),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.warning.withValues(alpha: .45)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.cloud_off_rounded, size: 18, color: AppColors.warning),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '$pendingCount acción${pendingCount == 1 ? '' : 'es'} pendiente${pendingCount == 1 ? '' : 's'} de sincronizar',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () async {
+                        final messengerContext = context;
+                        final sent = await OfflineQueue.flushAll();
+                        if (!mounted || !messengerContext.mounted) return;
+                        if (sent > 0) {
+                          toast(messengerContext, 'Se sincronizaron $sent registro(s)');
+                          _refreshAlerts();
+                        } else {
+                          toast(messengerContext, 'Aún sin conexión; se reintentará automáticamente');
+                        }
+                      },
+                      icon: const Icon(Icons.sync_rounded, size: 16),
+                      label: const Text('Sincronizar'),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
           if (_interactiveGuide && _guideStep < _guideSteps.length)
             _InteractiveGuideCard(
               step: _guideSteps[_guideStep],

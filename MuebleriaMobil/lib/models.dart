@@ -6,6 +6,8 @@ int _int(dynamic v) => _num(v).toInt();
 String _str(dynamic v) => v == null ? '' : '$v';
 Map<String, dynamic> _map(dynamic v) =>
     v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
+List<Map<String, dynamic>> _list(dynamic v) =>
+    v is List ? v.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : <Map<String, dynamic>>[];
 
 class SaleSummary {
   final int id;
@@ -383,6 +385,9 @@ class Purchase {
   final double paid;
   final String expectedDate;
   final String detail;
+  final String notes;
+  final List<Map<String, dynamic>> items;
+  final List<Map<String, dynamic>> paymentHistory;
   final String createdAt;
 
   Purchase.fromJson(Map<String, dynamic> j)
@@ -393,6 +398,9 @@ class Purchase {
         paid = _num(j['paid']).toDouble(),
         expectedDate = _str(j['expected_date']),
         detail = _str(j['detail']),
+        notes = _str(j['notes']),
+        items = _list(j['items']),
+        paymentHistory = _list(j['payment_history']),
         createdAt = _str(j['created_at']);
 }
 

@@ -143,6 +143,8 @@ export function SettingsPage() {
         seller_max_discount_pct: settings.seller_max_discount_pct,
         quote_valid_days: settings.quote_valid_days,
         whatsapp_prefix: settings.whatsapp_prefix,
+        public_catalog_url: settings.public_catalog_url ?? '',
+        schedule_hours: settings.schedule_hours ?? 'Lunes a sábado 10:00am a 7:00pm',
         ai_provider: settings.ai_provider ?? 'auto',
         fiscal_profile: settings.fiscal_profile ?? {
           rfc: '',
@@ -521,6 +523,20 @@ export function SettingsPage() {
                     <FormField control={form.control} name="city" label="Ciudad y Estado" required />
                   </div>
                   <FormField control={form.control} name="address" label="Domicilio completo" required />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <FormField
+                      control={form.control}
+                      name="schedule_hours"
+                      label="Horario de atención (documentos)"
+                      placeholder="Lunes a sábado 10:00am a 7:00pm"
+                    />
+                    <FormField
+                      control={form.control}
+                      name="public_catalog_url"
+                      label="URL pública del catálogo web (QR en escritorio)"
+                      placeholder="https://tu-tienda.vercel.app"
+                    />
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <FormField
                       control={form.control}

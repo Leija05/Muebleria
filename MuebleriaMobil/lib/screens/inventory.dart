@@ -40,8 +40,16 @@ class _InventoryPageState extends State<InventoryPage>
 
   Future<void> _reload() async {
     final q = _search.text.trim();
-    final prodFuture = Api.getList('/products', q.isEmpty ? null : {'q': q})
-        .then((rows) => rows.map(Product.fromJson).toList());
+    final qrMatch = RegExp(r'(?:NF-SKU-|NF-CAT-|/catalogo/)(\d+)', caseSensitive: false).firstMatch(q);
+    final prodFuture = Api.getList('/products', (q.isEmpty || qrMatch != null) ? null : {'q': q})
+        .then((rows) {
+          final parsed = rows.map(Product.fromJson).toList();
+          if (qrMatch != null) {
+            final targetId = int.tryParse(qrMatch.group(1) ?? '');
+            return parsed.where((p) => p.id == targetId).toList();
+          }
+          return parsed;
+        });
     final movFuture = Session.can(['bodega'])
         ? Api.getList('/movements').then((rows) => rows.map(Movement.fromJson).toList())
         : null;
@@ -616,17 +624,73 @@ class _InventoryPageState extends State<InventoryPage>
                                   if (c.status == 'pedida' || c.status == 'parcial')
                                     FilledButton.tonalIcon(
                                       onPressed: () async {
-                                        final ok = await confirmDialog(
-                                          context,
-                                          title: 'Recibir compra #${c.id}',
-                                          message: 'El stock de los productos pendientes aumentará.',
-                                          confirmLabel: 'Recibir',
+                                        final qtyMap = <int, int>{};
+                                        for (final it in c.items) {
+                                          final pid = (it['product_id'] as num?)?.toInt() ?? 0;
+                                          final ordered = (it['qty'] as num?)?.toInt() ?? 0;
+                                          final already = (it['received_qty'] as num?)?.toInt() ?? 0;
+                                          final pending = (ordered - already).clamp(0, ordered);
+                                          if (pid > 0 && pending > 0) qtyMap[pid] = pending;
+                                        }
+                                        final ok = await showDialog<bool>(
+                                          context: context,
+                                          builder: (ctx) => StatefulBuilder(
+                                            builder: (ctx, setS) => AlertDialog(
+                                              title: Text('Recibir compra #${c.id}'),
+                                              content: qtyMap.isEmpty
+                                                  ? const Text('El stock de los productos pendientes aumentará.')
+                                                  : SingleChildScrollView(
+                                                      child: Column(
+                                                        mainAxisSize: MainAxisSize.min,
+                                                        children: c.items.map((it) {
+                                                          final pid = (it['product_id'] as num?)?.toInt() ?? 0;
+                                                          final ordered = (it['qty'] as num?)?.toInt() ?? 0;
+                                                          final already = (it['received_qty'] as num?)?.toInt() ?? 0;
+                                                          final pending = (ordered - already).clamp(0, ordered);
+                                                          if (pending <= 0) return const SizedBox.shrink();
+                                                          final cur = qtyMap[pid] ?? 0;
+                                                          return ListTile(
+                                                            dense: true,
+                                                            contentPadding: EdgeInsets.zero,
+                                                            title: Text('${it['name'] ?? 'Mueble'}'),
+                                                            subtitle: Text('Pendiente: $pending de $ordered'),
+                                                            trailing: Row(
+                                                              mainAxisSize: MainAxisSize.min,
+                                                              children: [
+                                                                IconButton(
+                                                                  icon: const Icon(Icons.remove_circle_outline, size: 18),
+                                                                  onPressed: cur > 0 ? () => setS(() => qtyMap[pid] = cur - 1) : null,
+                                                                ),
+                                                                Text('$cur', style: const TextStyle(fontWeight: FontWeight.bold)),
+                                                                IconButton(
+                                                                  icon: const Icon(Icons.add_circle_outline, size: 18),
+                                                                  onPressed: cur < pending ? () => setS(() => qtyMap[pid] = cur + 1) : null,
+                                                                ),
+                                                              ],
+                                                            ),
+                                                          );
+                                                        }).toList(),
+                                                      ),
+                                                    ),
+                                              actions: [
+                                                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+                                                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Recibir')),
+                                              ],
+                                            ),
+                                          ),
                                         );
-                                        if (!ok || !mounted || !context.mounted) return;
+                                        if (ok != true || !mounted || !context.mounted) return;
                                         try {
-                                          await Api.post('/purchases/${c.id}/receive');
+                                          final itemsPayload = qtyMap.entries
+                                              .where((e) => e.value > 0)
+                                              .map((e) => {'product_id': e.key, 'qty': e.value})
+                                              .toList();
+                                          await Api.post(
+                                            '/purchases/${c.id}/receive',
+                                            itemsPayload.isEmpty ? null : {'items': itemsPayload},
+                                          );
                                           if (mounted && context.mounted) {
-                                            toast(context, 'Compra recibida');
+                                            toast(context, 'Recepción registrada');
                                             _reload();
                                           }
                                         } catch (e) {
@@ -637,6 +701,43 @@ class _InventoryPageState extends State<InventoryPage>
                                       },
                                       icon: const Icon(Icons.inventory_outlined, size: 18),
                                       label: const Text('Recibir'),
+                                    ),
+                                  if (c.paymentHistory.isNotEmpty || c.notes.isNotEmpty)
+                                    IconButton(
+                                      tooltip: 'Historial CPP / Notas',
+                                      onPressed: () => showDialog<void>(
+                                        context: context,
+                                        builder: (ctx) => AlertDialog(
+                                          title: Text('Compra #${c.id} · Historial'),
+                                          content: SingleChildScrollView(
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                if (c.notes.isNotEmpty) ...[
+                                                  Text('Notas: ${c.notes}', style: const TextStyle(fontSize: 12)),
+                                                  const SizedBox(height: 8),
+                                                ],
+                                                if (c.paymentHistory.isEmpty)
+                                                  const Text('Sin abonos registrados.', style: TextStyle(fontSize: 12))
+                                                else
+                                                  ...c.paymentHistory.map((ph) => Padding(
+                                                        padding: const EdgeInsets.only(bottom: 6),
+                                                        child: Row(
+                                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                          children: [
+                                                            Text('${ph['method'] ?? ''} · ${ph['day'] ?? ''}', style: const TextStyle(fontSize: 12)),
+                                                            Text(money(((ph['amount'] as num?) ?? 0).toDouble()), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                                          ],
+                                                        ),
+                                                      )),
+                                              ],
+                                            ),
+                                          ),
+                                          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar'))],
+                                        ),
+                                      ),
+                                      icon: const Icon(Icons.history, size: 18),
                                     ),
                                 ],
                               ),

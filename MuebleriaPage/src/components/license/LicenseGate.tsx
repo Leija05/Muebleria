@@ -73,7 +73,10 @@ interface LicenseGateProps {
 export function LicenseGate({ children, slot = 'web' }: LicenseGateProps) {
   const isPublicRoute =
     typeof window !== 'undefined' &&
-    (window.location.pathname.startsWith('/catalogo') || window.location.hash.startsWith('#/catalogo'));
+    (window.location.pathname.startsWith('/catalogo') ||
+      window.location.hash.startsWith('#/catalogo') ||
+      window.location.pathname.startsWith('/mi-cuenta') ||
+      window.location.hash.startsWith('#/mi-cuenta'));
   if (isPublicRoute) {
     return <>{children}</>;
   }

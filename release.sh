@@ -497,7 +497,10 @@ if git rev-parse "$TAG_NAME" >/dev/null 2>&1; then
 else
   git tag -a "$TAG_NAME" -m "$RELEASE_TITLE"
 fi
-git push -f origin "$TAG_NAME"
+if git ls-remote --tags origin "$TAG_NAME" | grep -q "$TAG_NAME"; then
+  git push origin ":refs/tags/$TAG_NAME"
+fi
+git push origin "$TAG_NAME"
 ok "Código y tag $TAG_NAME sincronizados en GitHub"
 
 # 6. Crear o actualizar Release en GitHub

@@ -12,6 +12,8 @@ from pymongo import MongoClient
 
 COLLECTIONS = (
     "settings",
+    "users",
+    "branches",
     "products",
     "customers",
     "sales",
@@ -24,8 +26,14 @@ COLLECTIONS = (
     "suppliers",
     "purchases",
     "quotes",
-    "audit_logs",
+    "movements",
+    "price_changes",
+    "room_designs",
     "leads",
+    "audit_logs",
+    "licenses",
+    "license_activations",
+    "counters",
 )
 
 
@@ -57,6 +65,8 @@ def main() -> int:
             if name == "settings":
                 clean.pop("ai_keys", None)
                 clean.pop("ai_api_key", None)
+            elif name == "users":
+                clean.pop("password_hash", None)
             docs.append(clean)
         cols_out[name] = docs
     payload["collections"] = cols_out

@@ -89,7 +89,7 @@ void main() {
       'device_code': 'NF-AAAA-BBBB-CCCC-DDDD',
       'contact': {'email': 'leijahector5@gmail.com', 'phone': '8674718298', 'whatsapp': '528674718298'},
       'plans': [
-        {'id': 'anio', 'name': 'Primer año', 'months': 12, 'price': 53064, 'renewal_price': 45564, 'includes': 'Implementación y 12 rentas', 'detail': ''},
+        {'id': 'anio', 'name': 'Primer año', 'months': 12, 'price': 59164, 'renewal_price': 51664, 'includes': 'Implementación y 12 rentas', 'detail': ''},
       ],
     });
     expect(state.needsActivation, isFalse);
@@ -97,12 +97,12 @@ void main() {
     expect(state.deviceCode, 'NF-AAAA-BBBB-CCCC-DDDD');
     expect(state.email, 'leijahector5@gmail.com');
     expect(state.phone, '8674718298');
-    expect(state.plans.single.price, 53064);
-    expect(state.plans.single.renewalPrice, 45564);
+    expect(state.plans.single.price, 59164);
+    expect(state.plans.single.renewalPrice, 51664);
     expect(state.requestMessage('Primer año'), contains('NF-AAAA-BBBB-CCCC-DDDD'));
 
     final cachedRoundtrip = LicenseState.fromJson(state.toCache());
-    expect(cachedRoundtrip.plans.single.renewalPrice, 45564);
+    expect(cachedRoundtrip.plans.single.renewalPrice, 51664);
 
     final expired = LicenseState.fromJson({
       'activated': false,

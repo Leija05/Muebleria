@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api.dart';
 import '../design_system.dart';
 import '../models.dart';
+import '../services/pdf_receipt.dart';
 import '../widgets/action_success.dart';
 import '../widgets/nova_dialog.dart';
 
@@ -93,20 +94,31 @@ class _SalesPageState extends State<SalesPage> {
     final nameCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
     final addrCtrl = TextEditingController();
+    final colCtrl = TextEditingController();
+    final cityCtrl = TextEditingController(text: 'Nuevo Laredo, Tamps.');
+    final curpCtrl = TextEditingController();
     try {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Nuevo cliente'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: nameCtrl, decoration: fieldDecoration('Nombre completo')),
-              const SizedBox(height: 10),
-              TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: fieldDecoration('Teléfono')),
-              const SizedBox(height: 10),
-              TextField(controller: addrCtrl, decoration: fieldDecoration('Domicilio (opcional)')),
-            ],
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: nameCtrl, decoration: fieldDecoration('Nombre completo *')),
+                const SizedBox(height: 10),
+                TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: fieldDecoration('Teléfono *')),
+                const SizedBox(height: 10),
+                TextField(controller: addrCtrl, decoration: fieldDecoration('Domicilio (calle y número)')),
+                const SizedBox(height: 10),
+                TextField(controller: colCtrl, decoration: fieldDecoration('Colonia')),
+                const SizedBox(height: 10),
+                TextField(controller: cityCtrl, decoration: fieldDecoration('Ciudad / Estado')),
+                const SizedBox(height: 10),
+                TextField(controller: curpCtrl, decoration: fieldDecoration('CURP / Folio INE (opcional)')),
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
@@ -119,6 +131,9 @@ class _SalesPageState extends State<SalesPage> {
         'name': nameCtrl.text.trim(),
         'phone': phoneCtrl.text.trim(),
         if (addrCtrl.text.trim().isNotEmpty) 'address': addrCtrl.text.trim(),
+        if (colCtrl.text.trim().isNotEmpty) 'neighborhood': colCtrl.text.trim(),
+        if (cityCtrl.text.trim().isNotEmpty) 'city': cityCtrl.text.trim(),
+        if (curpCtrl.text.trim().isNotEmpty) 'curp': curpCtrl.text.trim().toUpperCase(),
       });
       if (mounted) {
         toast(context, 'Cliente registrado');
@@ -130,6 +145,9 @@ class _SalesPageState extends State<SalesPage> {
       nameCtrl.dispose();
       phoneCtrl.dispose();
       addrCtrl.dispose();
+      colCtrl.dispose();
+      cityCtrl.dispose();
+      curpCtrl.dispose();
     }
   }
 
@@ -734,17 +752,24 @@ class _SaleDetailSheetState extends State<SaleDetailSheet> {
         toast(context, 'Ingresa un monto válido', error: true);
         return;
       }
-      await Api.post('/sales/${widget.saleId}/payments', {
-        'amount': amount,
-        'method': method,
-      });
+      final res = await Api.postQueuedIfOffline(
+        '/sales/${widget.saleId}/payments',
+        {
+          'amount': amount,
+          'method': method,
+        },
+        label: 'Abono Venta #${widget.saleId}',
+      );
+      final isQueued = res['queued'] == true;
       if (mounted) {
         await showActionSuccess(
           context,
-          title: '¡Pago registrado!',
-          detail: 'Venta #${widget.saleId} · $method',
+          title: isQueued ? 'Guardado sin conexión' : '¡Pago registrado!',
+          detail: isQueued
+              ? 'Venta #${widget.saleId} · Se sincronizará al recuperar señal'
+              : 'Venta #${widget.saleId} · $method',
           amount: money(amount),
-          icon: Icons.payments_rounded,
+          icon: isQueued ? Icons.cloud_upload_outlined : Icons.payments_rounded,
         );
       }
       if (mounted) {
@@ -959,6 +984,88 @@ class _SaleDetailSheetState extends State<SaleDetailSheet> {
     }
   }
 
+  Future<void> _restructureCredit() async {
+    String freq = 'quincenal';
+    final numCtrl = TextEditingController(text: '12');
+    final reasonCtrl = TextEditingController();
+    try {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setS) => AlertDialog(
+            title: const Text('Reestructurar crédito'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: numCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: fieldDecoration('Nuevo N° de pagos (1–104)'),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: freq,
+                  decoration: fieldDecoration('Frecuencia'),
+                  items: const [
+                    DropdownMenuItem(value: 'semanal', child: Text('Semanal')),
+                    DropdownMenuItem(value: 'quincenal', child: Text('Quincenal')),
+                    DropdownMenuItem(value: 'mensual', child: Text('Mensual')),
+                  ],
+                  onChanged: (v) => setS(() => freq = v ?? 'quincenal'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: reasonCtrl,
+                  decoration: fieldDecoration('Motivo del convenio *'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Aplicar convenio')),
+            ],
+          ),
+        ),
+      );
+      if (ok != true) return;
+      await Api.post('/sales/${widget.saleId}/restructure', {
+        'num_payments': int.tryParse(numCtrl.text) ?? 12,
+        'frequency': freq,
+        'reason': reasonCtrl.text.trim().isEmpty ? 'Convenio de pago desde móvil' : reasonCtrl.text.trim(),
+      });
+      if (mounted) {
+        toast(context, 'Calendario de crédito reestructurado');
+        widget.onChanged();
+        _reload();
+      }
+    } catch (e) {
+      if (mounted) toast(context, e, error: true);
+    } finally {
+      numCtrl.dispose();
+      reasonCtrl.dispose();
+    }
+  }
+
+  Future<void> _condoneLateFee() async {
+    final reason = await textPrompt(
+      context,
+      title: 'Condonar moratorio',
+      label: 'Motivo de condonación',
+      hint: 'Ej. Convenio con cliente',
+    );
+    if (reason == null || !mounted) return;
+    try {
+      await Api.post('/sales/${widget.saleId}/condone-late-fee', {'reason': reason});
+      if (mounted) {
+        toast(context, 'Moratorio condonado');
+        widget.onChanged();
+        _reload();
+      }
+    } catch (e) {
+      if (mounted) toast(context, e, error: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final canPay = Session.can(['vendedor', 'cobrador']);
@@ -1033,6 +1140,65 @@ class _SaleDetailSheetState extends State<SaleDetailSheet> {
                   label: const Text('Convertir apartado a venta'),
                 ),
               ],
+              if (Session.role == 'admin' && sale.type == 'credito' && sale.status == 'activa' && sale.balance > 0) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _restructureCredit,
+                      icon: const Icon(Icons.calendar_month_outlined, size: 18),
+                      label: const Text('Reestructurar'),
+                    ),
+                    if (sale.lateFee > 0 && !sale.lateFeeCondoned)
+                      OutlinedButton.icon(
+                        onPressed: _condoneLateFee,
+                        icon: const Icon(Icons.money_off_outlined, size: 18),
+                        label: const Text('Condonar mora'),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await PdfReceiptBuilder.shareStatementWhatsApp(
+                        saleId: sale.id,
+                        customerName: sale.customer,
+                        phone: sale.phone,
+                        total: sale.total,
+                        paid: sale.paid,
+                        balance: sale.balance,
+                      );
+                    },
+                    icon: const Icon(Icons.chat_outlined, size: 18),
+                    label: const Text('Estado por WhatsApp'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      final pdfBytes = PdfReceiptBuilder.buildSaleStatementPdf(
+                        saleId: sale.id,
+                        customerName: sale.customer,
+                        phone: sale.phone,
+                        status: sale.status,
+                        saleType: sale.type,
+                        total: sale.total,
+                        paid: sale.paid,
+                        balance: sale.balance,
+                        payments: payments,
+                      );
+                      toast(context, 'Recibo PDF vectorial generado (${pdfBytes.length} bytes)');
+                    },
+                    icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                    label: const Text('Recibo PDF'),
+                  ),
+                ],
+              ),
               const SizedBox(height: 12),
               if (canCancel && sale.status != 'cancelada')
                 OutlinedButton.icon(

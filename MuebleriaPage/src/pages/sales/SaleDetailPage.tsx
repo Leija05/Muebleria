@@ -63,6 +63,7 @@ import {
   Calendar,
   FileDown,
   MessageCircle,
+  ExternalLink,
 } from 'lucide-react';
 import { downloadSaleDocumentPdf } from '@lib/utils/docPdf';
 import { printCleanSheet } from '@lib/utils/print';
@@ -420,11 +421,39 @@ export function SaleDetailPage() {
         r.voided ? (
           <Badge variant="error" size="sm">Anulado: {r.void_reason}</Badge>
         ) : (
-          isAdmin && (
-            <Button type="button" variant="ghost" size="xs" className="text-error-DEFAULT" onClick={() => setVoidTarget(r)}>
-              Anular
-            </Button>
-          )
+          <div className="inline-flex items-center gap-1.5">
+            {sale?.type === 'credito' && (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() =>
+                  void api
+                    .get<{ xml_rep: string }>(`/payments/${r.id}/rep-draft`)
+                    .then((res) => {
+                      const blob = new Blob([res.xml_rep], { type: 'application/xml' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `rep-20-recibo-${r.id}.xml`;
+                      document.body.appendChild(a);
+                      a.click();
+                      document.body.removeChild(a);
+                      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+                      toastHelpers.info('REP 2.0 XML generado');
+                    })
+                    .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'No se pudo generar REP'))
+                }
+              >
+                REP 2.0
+              </Button>
+            )}
+            {isAdmin && (
+              <Button type="button" variant="ghost" size="xs" className="text-error-DEFAULT" onClick={() => setVoidTarget(r)}>
+                Anular
+              </Button>
+            )}
+          </div>
         ),
     },
   ];
@@ -497,6 +526,37 @@ export function SaleDetailPage() {
                   </a>
                 ) : null;
               })()}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                leftIcon={<ExternalLink className="h-4 w-4" />}
+                onClick={() =>
+                  void api
+                    .get<{ url: string; path: string }>(`/sales/${sale.id}/portal-link`)
+                    .then(async (res) => {
+                      const portalUrl =
+                        res.url.startsWith('http')
+                          ? res.url
+                          : window.location.protocol !== 'file:'
+                            ? `${window.location.origin}${res.path}`
+                            : res.path;
+                      if (navigator.clipboard) {
+                        await navigator.clipboard.writeText(portalUrl).catch(() => undefined);
+                      }
+                      const waPortal = buildWhatsAppUrl(
+                        sale.customerData?.phone ?? sale.phone,
+                        `Hola ${sale.customer ?? ''}, aquí puedes consultar tu estado de cuenta #${formatFolio(sale.id)} en tiempo real: ${portalUrl}`,
+                        settings?.whatsapp_prefix ?? '52'
+                      );
+                      toastHelpers.success('Enlace de portal cliente copiado al portapapeles');
+                      if (waPortal) window.open(waPortal, '_blank', 'noopener,noreferrer');
+                    })
+                    .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'No se pudo generar enlace del portal'))
+                }
+              >
+                Portal cliente
+              </Button>
               {sale.status === 'apartado' && canCapturePayment && (
                 <Button type="button" size="sm" leftIcon={<CheckCircle2 className="h-4 w-4" />} onClick={() => setShowConvertModal(true)}>
                   Convertir apartado
@@ -813,6 +873,23 @@ export function SaleDetailPage() {
                     >
                       Pre-CFDI 4.0 (XML)
                     </Button>
+                    {isAdmin && (
+                      <Button
+                        type="button"
+                        variant={sale.cfdi_uuid ? 'secondary' : 'outline'}
+                        leftIcon={<CheckCircle2 className="h-4 w-4" />}
+                        onClick={() =>
+                          void api
+                            .post<{ ok: boolean; uuid: string; status: string }>(`/sales/${sale.id}/cfdi/stamp`, {})
+                            .then((res) => {
+                              toastHelpers.success(`CFDI timbrado: ${res.uuid}`);
+                            })
+                            .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'Requiere configurar PAC/CSD'))
+                        }
+                      >
+                        {sale.cfdi_uuid ? `CFDI ${sale.cfdi_uuid.slice(0, 8)}…` : 'Timbrar CFDI (PAC)'}
+                      </Button>
+                    )}
                     <Button type="button" variant="outline" leftIcon={<Printer className="h-4 w-4" />} onClick={() => printCleanSheet()}>
                       Imprimir
                     </Button>

@@ -11,6 +11,7 @@ from pymongo.client_session import ClientSession
 from ..audit import log_audit
 from ..db import assert_day_open, by_id, col, find, insert, lookup, out, tx
 from ..notifications import notify_admins
+from ..storage import offload_media
 from ..util import (
     add_days,
     cents,
@@ -113,7 +114,7 @@ def list_deliveries(date: str | None = None, user: dict[str, Any] = Depends(requ
         result.append(
             {
                 **d,
-                "has_signature": isinstance(sig, str) and sig.startswith("data:image/png;base64,"),
+                "has_signature": isinstance(sig, str) and (sig.startswith("data:image/png;base64,") or sig.startswith("/api/media/")),
                 "ready": bool(raw.get("ready")),
                 "trip_no": raw.get("trip_no"),
                 "checklist_ok": bool((raw.get("checklist") or {}).get("all_ok")),
@@ -319,7 +320,64 @@ async def update_delivery_location(
                 {"$set": {"lat": point["lat"], "lng": point["lng"]}},
                 session=session,
             )
-        return {"id": delivery["id"], **point, "saved": True}
+        return {"ok": True, "lat": point["lat"], "lng": point["lng"]}
+
+    return tx(_run)
+
+
+@router.post("/deliveries/{delivery_id}/assign")
+async def assign_delivery_driver(
+    delivery_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("bodega", "vendedor")),
+):
+    b = await read_json_dict(request)
+    driver_id = int(num(b.get("driver_id"), "repartidor", min_val=1, integer=True))
+    driver = by_id("users", driver_id)
+    if not driver or not driver.get("active"):
+        fail("Repartidor no válido o inactivo")
+
+    def _run(session: ClientSession | None):
+        d = by_id("deliveries", delivery_id, session=session)
+        if not d or d.get("status") not in OPEN:
+            fail("Solo entregas pendientes pueden reasignarse")
+        upd: dict[str, Any] = {"driver_id": driver_id, "updated_at": datetime.now(timezone.utc)}
+        if opt(b.get("scheduled_date")):
+            upd["scheduled_date"] = valid_date(b.get("scheduled_date"), "fecha")
+        col("deliveries").update_one({"_id": int(delivery_id)}, {"$set": upd}, session=session)
+        log_audit("delivery_reassigned", "deliveries", int(delivery_id), user, {"driver_id": driver_id, "driver_name": driver.get("name")}, session=session)
+        return {"ok": True, "driver_id": driver_id, "driver_name": driver.get("name")}
+
+    return tx(_run)
+
+
+@router.post("/deliveries/{delivery_id}/cancel")
+async def cancel_delivery(
+    delivery_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("bodega", "vendedor")),
+):
+    b = await read_json_dict(request)
+    reason = text(b.get("reason") or "Cancelada desde despacho", "motivo")
+
+    def _run(session: ClientSession | None):
+        d = by_id("deliveries", delivery_id, session=session)
+        if not d or d.get("status") not in OPEN:
+            fail("Solo entregas abiertas pueden cancelarse")
+        col("deliveries").update_one(
+            {"_id": int(delivery_id)},
+            {
+                "$set": {
+                    "status": "cancelada",
+                    "cancel_reason": reason,
+                    "cancelled_by": user["id"],
+                    "cancelled_at": datetime.now(timezone.utc),
+                }
+            },
+            session=session,
+        )
+        log_audit("delivery_cancelled", "deliveries", int(delivery_id), user, {"reason": reason}, session=session)
+        return {"ok": True, "status": "cancelada"}
 
     return tx(_run)
 
@@ -412,20 +470,26 @@ async def update_delivery_status(
             if len(png_bytes) < 8 or not png_bytes.startswith(_PNG_SIG):
                 fail("La firma no es válida")
 
-            set_fields["signature"] = signature
+            set_fields["signature"] = offload_media(signature, kind="signature", owner_type="delivery", owner_id=delivery_id)
             set_fields["delivered_by"] = user["id"]
             set_fields["delivered_at"] = datetime.now(timezone.utc)
             set_fields["evidence_version"] = 2
             set_fields["receiver_relationship"] = opt(b.get("receiver_relationship"))
             set_fields["receiver_phone"] = opt(b.get("receiver_phone"))
-            set_fields["receiver_id_photo"] = _photo_data_url(b.get("receiver_id_photo"), "identificación del receptor")
+            id_photo = _photo_data_url(b.get("receiver_id_photo"), "identificación del receptor")
+            set_fields["receiver_id_photo"] = offload_media(id_photo, kind="id_photo", owner_type="delivery", owner_id=delivery_id) if id_photo else None
             photos = _photo_list(b.get("delivery_photos"), "fotos de entrega")
             single_photo = _photo_data_url(b.get("delivery_photo"), "foto de entrega")
             if single_photo and single_photo not in photos:
                 photos.insert(0, single_photo)
-            set_fields["delivery_photos"] = photos
-            set_fields["delivery_photo"] = photos[0] if photos else None
-            set_fields["payment_proof_photo"] = _photo_data_url(b.get("payment_proof_photo"), "comprobante de pago")
+            offloaded_photos = [
+                offload_media(p, kind="delivery_photo", owner_type="delivery", owner_id=delivery_id) or p
+                for p in photos
+            ]
+            set_fields["delivery_photos"] = offloaded_photos
+            set_fields["delivery_photo"] = offloaded_photos[0] if offloaded_photos else None
+            pay_proof = _photo_data_url(b.get("payment_proof_photo"), "comprobante de pago")
+            set_fields["payment_proof_photo"] = offload_media(pay_proof, kind="payment_proof", owner_type="delivery", owner_id=delivery_id) if pay_proof else None
             set_fields["condition_ok"] = b.get("condition_ok") is not False
             checklist = d.get("checklist") or {}
             set_fields["checklist_confirmed"] = bool(checklist.get("confirmed") and checklist.get("all_ok"))
@@ -450,7 +514,9 @@ async def update_delivery_status(
                 set_fields["reported_amount"] = None
                 set_fields["reported_method"] = None
             set_fields["paid_reported"] = paid_flag
-            meta = {"tutorial_session_id": sale["tutorial_session_id"]} if sale and sale.get("tutorial_session_id") else {}
+            meta: dict[str, Any] = {"tutorial_session_id": sale["tutorial_session_id"]} if sale and sale.get("tutorial_session_id") else {}
+            if sale and sale.get("branch_id"):
+                meta["branch_id"] = sale["branch_id"]
             sale_items_copy = [dict(si) for si in (sale.get("items") or [])] if sale else []
             for x in d.get("items", []):
                 move_stock(
@@ -1088,11 +1154,23 @@ def get_alerts(user: dict[str, Any] = Depends(get_current_user)):
     else:
         pending_deliveries = 0
 
+    expiring_apartados = 0
+    if is_admin or role in ("vendedor", "cobrador"):
+        soon = add_days(today(), 3)
+        expiring_apartados = len(
+            [
+                s
+                for s in find("sales", {"status": "apartado", "tutorial_session_id": {"$exists": False}})
+                if s.get("apartado_expires_at") and str(s.get("apartado_expires_at")) <= soon
+            ]
+        )
+
     return {
         "low_stock_count": low_stock,
         "pending_payments_count": pending_payments,
         "overdue_count": overdue_sales,
         "pending_deliveries_count": pending_deliveries,
+        "expiring_apartados_count": expiring_apartados,
     }
 
 
@@ -1119,6 +1197,7 @@ def get_customer_summary(customer_id: int, user: dict[str, Any] = Depends(requir
     if any(s.get("status") == "liquidada" for s in sales):
         score += 10
     credit_score = max(10, min(100, score))
+    credit_grade = "A" if credit_score >= 80 else ("B" if credit_score >= 60 else "C")
     return {
         "customer": customer,
         "used_credit": used_credit,
@@ -1126,18 +1205,32 @@ def get_customer_summary(customer_id: int, user: dict[str, Any] = Depends(requir
         "overdue_total": overdue_total,
         "total_spent": total_spent,
         "credit_score": credit_score,
+        "credit_grade": credit_grade,
         "utilization_pct": utilization_pct,
         "sales": sales,
     }
 
 
 @router.get("/reports")
-def get_reports(user: dict[str, Any] = Depends(require_roles())):
+def get_reports(
+    start_day: str | None = None,
+    end_day: str | None = None,
+    user: dict[str, Any] = Depends(require_roles()),
+):
     now_day = today()
     start14 = add_days(now_day, -13)
-    sales = find("sales", {"status": {"$ne": "cancelada"}, "tutorial_session_id": {"$exists": False}}, sort=[("_id", -1)])
+    sales_flt: dict[str, Any] = {"status": {"$ne": "cancelada"}, "tutorial_session_id": {"$exists": False}}
+    day_range: dict[str, Any] = {}
+    if start_day:
+        day_range["$gte"] = valid_date(start_day, "fecha inicial")
+    if end_day:
+        day_range["$lte"] = valid_date(end_day, "fecha final")
+    if day_range:
+        sales_flt["day"] = day_range
+    sales = find("sales", sales_flt, sort=[("_id", -1)])
     payments = find("payments", {"day": {"$gte": start14}, "voided": False, "tutorial_session_id": {"$exists": False}})
     products = find("products", {"active": True, "tutorial_session_id": {"$exists": False}})
+    users_by_id = {u["id"]: u for u in find("users", {})}
     product_map = {p["id"]: p for p in products}
 
     daily_sales = []
@@ -1200,10 +1293,43 @@ def get_reports(user: dict[str, Any] = Depends(require_roles())):
 
     gross_profit = money(cents(total_revenue) - cents(total_est_cost))
     margin_pct = round((gross_profit / total_revenue) * 100, 1) if total_revenue > 0 else 0.0
+
+    comm_map: dict[int, dict[str, Any]] = {}
+    for s in sales:
+        sid = int(s.get("seller_id") or 0)
+        u_rec = users_by_id.get(sid, {})
+        row = comm_map.setdefault(
+            sid,
+            {
+                "seller_id": sid,
+                "seller_name": u_rec.get("name") or s.get("seller") or f"Usuario #{sid}",
+                "role": u_rec.get("role") or "vendedor",
+                "commission_pct": float(u_rec.get("commission_pct") or 0),
+                "sales_count": 0,
+                "cash_total": 0.0,
+                "credit_total": 0.0,
+                "apartado_total": 0.0,
+                "total_sold": 0.0,
+                "commission_total": 0.0,
+            },
+        )
+        row["sales_count"] += 1
+        s_total = float(s.get("total") or 0)
+        row["total_sold"] = money(cents(row["total_sold"]) + cents(s_total))
+        if s.get("type") == "contado":
+            row["cash_total"] = money(cents(row["cash_total"]) + cents(s_total))
+        elif s.get("type") == "apartado":
+            row["apartado_total"] = money(cents(row["apartado_total"]) + cents(s_total))
+        else:
+            row["credit_total"] = money(cents(row["credit_total"]) + cents(s_total))
+        row["commission_total"] = money(cents(row["commission_total"]) + cents(s.get("commission") or 0))
+    commissions_by_seller = sorted(comm_map.values(), key=lambda r: r["total_sold"], reverse=True)
+
     return {
         "daily_sales": daily_sales,
         "top_products": top_products,
         "aging": aging,
+        "commissions_by_seller": commissions_by_seller,
         "margin": {
             "revenue": total_revenue,
             "estimated_cost": total_est_cost,
@@ -1238,8 +1364,12 @@ async def create_public_lead(request: Request):
             "contact": contact,
             "plan_id": opt(b.get("plan_id")) or "anual",
             "computers_count": int(num(b.get("computers_count") or 1, "computadoras", min_val=1, integer=True)),
+            "mobile_uses": int(num(b.get("mobile_uses") or 1, "dispositivos móviles", min_val=1, integer=True)),
+            "include_implementation": b.get("include_implementation", True) is not False,
             "device_code": opt(b.get("device_code")),
             "estimated_total": float(b.get("estimated_total") or 0),
+            "status": "nuevo",
+            "notes": "",
             "day": today(),
             "created_at": datetime.now(timezone.utc),
         },
@@ -1248,5 +1378,24 @@ async def create_public_lead(request: Request):
 
 
 @router.get("/leads")
-def list_leads(user: dict[str, Any] = Depends(require_roles())):
+def list_leads(user: dict[str, Any] = Depends(require_roles("vendedor"))):
     return find("leads", {}, sort=[("_id", -1)], limit=200)
+
+
+@router.patch("/leads/{lead_id}")
+async def update_lead(
+    lead_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles("vendedor")),
+):
+    b = await read_json_dict(request)
+    existing = by_id("leads", lead_id)
+    if not existing:
+        fail("Prospecto no encontrado", 404)
+    upd: dict[str, Any] = {"updated_at": datetime.now(timezone.utc), "updated_by": user["name"]}
+    if "status" in b:
+        upd["status"] = one_of(b.get("status"), ["nuevo", "contactado", "convertido", "descartado"], "estado")
+    if "notes" in b:
+        upd["notes"] = opt(b.get("notes")) or ""
+    col("leads").update_one({"_id": int(lead_id)}, {"$set": upd})
+    return by_id("leads", lead_id)

@@ -5,8 +5,10 @@ import { FormField } from '@components/ui/FormField';
 import { buildMeshTriangles } from '@components/three/zbuffer3DRenderer';
 import { todayMatamorosIso } from '@lib/utils/format';
 import { buildCreditApplicationPdfBytes } from '@lib/utils/creditApplicationPdf';
-import { buildQuotePdfBytes, buildSaleDocumentPdfBytes } from '@lib/utils/docPdf';
+import { buildPurchaseOrderPdfBytes, buildQuotePdfBytes, buildSaleDocumentPdfBytes } from '@lib/utils/docPdf';
 import { encodeQrMatrix } from '@lib/utils/qrMatrix';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { PublicCustomerPortalPage } from '@pages/public/PublicCustomerPortalPage';
 import { buildSpreadsheetWorkbook } from '@lib/utils/spreadsheetExport';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { PrintPriceList, PrintPriceTags } from '@components/print/PrintPriceList';
@@ -550,5 +552,97 @@ describe('Ola 2B · QR real y PDFs vectoriales de venta y cotización', () => {
     const quoteText = new TextDecoder('latin1').decode(quotePdf);
     expect(quoteText.startsWith('%PDF-1.4\n')).toBe(true);
     expect(quoteText).toContain('%%EOF');
+  });
+});
+
+describe('Olas 2A y 3A · QR multi-versión (V7+), Orden de compra PDF y Portal Cliente', () => {
+  it('codifica URLs largas (>120 bytes) en versiones QR V7–V10 sin truncation ni fallos', () => {
+    const longUrl = 'https://novafurniture-store.com/catalogo/producto-edicion-especial-roble-europeo-kingsize-2027-nuevo-laredo-tamaulipas?ref=whatsapp_qr_v10';
+    expect(longUrl.length).toBeGreaterThan(120);
+    const matrix = encodeQrMatrix(longUrl);
+    const n = matrix.length;
+    expect(n).toBeGreaterThanOrEqual(45);
+    expect(matrix[3]?.[3]).toBe(true);
+    expect(matrix[3]?.[n - 4]).toBe(true);
+    expect(matrix[n - 4]?.[3]).toBe(true);
+  });
+
+  it('genera PDF vectorial válido para Orden de Compra a Proveedor CPP', () => {
+    const poPdf = buildPurchaseOrderPdfBytes(
+      {
+        id: 14,
+        supplier_id: 3,
+        supplier: 'Maderas del Norte',
+        detail: '2x Comedor Roble',
+        status: 'parcial',
+        total: 18500,
+        paid: 5000,
+        notes: 'Entregar en puerta trasera',
+        items: [{ product_id: 1, name: 'Comedor Roble', qty: 2, received_qty: 1, cost: 9250 }],
+        created_at: '2027-01-02T12:00:00Z',
+      },
+      { id: 3, name: 'Maderas del Norte' },
+      { name: 'Nova Furniture' }
+    );
+    const text = new TextDecoder('latin1').decode(poPdf);
+    expect(text.startsWith('%PDF-1.4\n')).toBe(true);
+    expect(text).toContain('/BaseFont /Helvetica');
+    // WinAnsi hex de "ORDEN DE COMPRA"
+    expect(text).toContain('4f5244454e20444520434f4d505241');
+    expect(text).toContain('%%EOF');
+  });
+
+  it('renderiza PublicCustomerPortalPage con estado de cuenta público seguro', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+        business: {
+          name: 'Nova Furniture',
+          address: 'Av. Niños Héroes #2021',
+          city: 'Nuevo Laredo, Tamps.',
+          phone: '8671048142',
+          whatsapp_prefix: '52',
+        },
+        account: {
+          sale_id: 55,
+          day: '2027-01-02',
+          type: 'credito',
+          status: 'activa',
+          customer_name: 'Diana Morales',
+          total: 12000,
+          discount: 0,
+          down_payment: 2000,
+          paid: 4000,
+          refunded: 0,
+          balance: 8000,
+          overdue: 0,
+          days_overdue: 0,
+          late_fee: 0,
+          late_fee_condoned: false,
+          frequency: 'quincenal',
+          num_payments: 4,
+          items: [{ name: 'Sala Toscana', sku: 'SAL-1', qty: 1, unit_price: 12000 }],
+          payments: [{ id: 8, day: '2027-01-02', amount: 2000, method: 'efectivo', concept: 'enganche' }],
+          installments: [{ number: 1, due_date: '2027-01-17', amount: 2500, paid: 2000 }],
+          deliveries: [],
+        },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      render(
+        <MemoryRouter initialEntries={['/mi-cuenta/55.1.abcdef0123456789abcd']}>
+          <Routes>
+            <Route path="/mi-cuenta/:token" element={<PublicCustomerPortalPage />} />
+          </Routes>
+        </MemoryRouter>
+      );
+      await waitFor(() => expect(screen.getByText('Diana Morales')).toBeInTheDocument());
+      expect(screen.getByText(/Sala Toscana/)).toBeInTheDocument();
+      expect(screen.getByText('Pago #1')).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

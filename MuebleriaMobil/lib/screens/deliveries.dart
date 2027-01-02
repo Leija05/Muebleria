@@ -368,16 +368,20 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
             }
             setSheetState(() => saving = true);
             try {
-              await Api.post('/deliveries/${d.id}/checklist', {
-                'confirmed': true,
-                if (preLoadPhotos.isNotEmpty) 'pre_load_photos': preLoadPhotos,
-                'items': items
-                    .map((it) => {
-                          'key': it['key'],
-                          'qty_checked': counts['${it['key']}'] ?? 0,
-                        })
-                    .toList(),
-              });
+              await Api.postQueuedIfOffline(
+                '/deliveries/${d.id}/checklist',
+                {
+                  'confirmed': true,
+                  if (preLoadPhotos.isNotEmpty) 'pre_load_photos': preLoadPhotos,
+                  'items': items
+                      .map((it) => {
+                            'key': it['key'],
+                            'qty_checked': counts['${it['key']}'] ?? 0,
+                          })
+                      .toList(),
+                },
+                label: 'Checklist entrega #${d.id}',
+              );
               if (sheetCtx.mounted) Navigator.pop(sheetCtx, true);
             } catch (e) {
               if (ctx.mounted) toast(ctx, e, error: true);

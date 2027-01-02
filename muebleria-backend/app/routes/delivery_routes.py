@@ -5,7 +5,8 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 
-from ..db import by_id, col, find, lookup, out
+from ..db import by_id, col, find, insert, lookup, out
+from ..storage import offload_media
 from .geo import _haversine_meters, geocode_address, parse_coords, road_distance_matrix
 from .settings import DEFAULT_BRANCH_COORDS, branch_location
 from ..util import fail, get_current_user, num, require_roles
@@ -384,6 +385,11 @@ async def save_delivery_checklist(
 ):
     b = await request.json()
     from datetime import datetime, timezone
+    idem_key = str(b.get("idempotency_key") or "").strip() or None
+    if idem_key:
+        prev = col("idempotency_keys").find_one({"key": idem_key, "user_id": user["id"], "path": f"checklist:{delivery_id}"})
+        if prev and isinstance(prev.get("result"), dict):
+            return prev["result"]
 
     delivery = out(col("deliveries").find_one({"_id": int(delivery_id)}))
     if not delivery:
@@ -420,8 +426,10 @@ async def save_delivery_checklist(
     pre_load_photos: list[str] = []
     if isinstance(raw_photos, list):
         for p in raw_photos[:4]:
-            if isinstance(p, str) and p.startswith("data:image/") and len(p) <= 2_500_000:
-                pre_load_photos.append(p)
+            if isinstance(p, str) and (p.startswith("data:image/") or p.startswith("/api/media/")) and len(p) <= 2_500_000:
+                saved_url = offload_media(p, kind="pre_load_photo", owner_type="delivery", owner_id=delivery_id)
+                if saved_url:
+                    pre_load_photos.append(saved_url)
 
     now = datetime.now(timezone.utc)
     checklist = {
@@ -442,7 +450,7 @@ async def save_delivery_checklist(
         set_fields["ready_by"] = user["id"]
         set_fields["ready_at"] = now
     col("deliveries").update_one({"_id": int(delivery_id)}, {"$set": set_fields})
-    return {
+    res = {
         "ok": True,
         "all_ok": all_ok,
         "confirmed": confirmed,
@@ -450,6 +458,9 @@ async def save_delivery_checklist(
         "items": checked,
         "pre_load_photos": pre_load_photos,
     }
+    if idem_key:
+        insert("idempotency_keys", {"key": idem_key, "user_id": user["id"], "path": f"checklist:{delivery_id}", "result": res, "created_at": now})
+    return res
 
 
 BRANCH_ARRIVAL_RADIUS_M = 150.0

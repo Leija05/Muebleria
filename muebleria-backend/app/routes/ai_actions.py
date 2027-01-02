@@ -676,7 +676,7 @@ async def ai_assistant_confirm(request: Request, user: dict[str, Any] = Depends(
     return {"ok": True, **result}
 
 
-def plan_assistant_action(question: str, ctx: dict[str, Any], user: dict[str, Any]) -> dict[str, Any] | None:
+async def plan_assistant_action(question: str, ctx: dict[str, Any], user: dict[str, Any]) -> dict[str, Any] | None:
     capabilities = [k for k in ACTION_ROLES if can_perform(k, user)]
     prompt = f"""Eres el asistente operativo de Nova Furniture, una mueblería en México.
 Analiza la solicitud del usuario y determina si pide MODIFICAR DATOS (agregar cliente, actualizar cliente/crédito, agregar producto, ajustar stock, registrar gasto) o solo PREGUNTAR.
@@ -696,7 +696,7 @@ Para "create_expense" incluye concept, amount, method.
 No inventes datos que el usuario no proporcionó. Si la acción no está permitida para este rol, devuelve mode=answer explicándolo."""
     from .ai import call_ai
 
-    res = call_ai(prompt=prompt, want_json=True)
+    res = await call_ai(prompt=prompt, want_json=True)
     raw = res["result"] if isinstance(res["result"], dict) else {}
     if str(raw.get("mode")) != "action":
         return None

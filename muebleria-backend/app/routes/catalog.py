@@ -14,6 +14,7 @@ from ..util import (
     add_days,
     cents,
     fail,
+    get_tenant_id,
     hash_password,
     like,
     method,
@@ -108,6 +109,54 @@ async def toggle_user_active(
     return {"ok": True}
 
 
+@router.put("/users/{user_id}")
+async def update_user_account(
+    user_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles()),
+):
+    existing = by_id("users", user_id)
+    if not existing:
+        fail("Registro no encontrado", 404)
+    b = await read_json_dict(request)
+    upd: dict[str, Any] = {"updated_at": datetime.now(timezone.utc)}
+    if "name" in b:
+        upd["name"] = text(b.get("name"), "nombre")
+    role_changed = False
+    if "role" in b:
+        new_role = one_of(b.get("role"), ["admin", "vendedor", "cobrador", "repartidor", "bodega"], "rol")
+        if int(user_id) == int(user["id"]) and new_role != "admin":
+            fail("No puedes quitar el rol de administrador a tu propia cuenta")
+        role_changed = new_role != existing.get("role")
+        upd["role"] = new_role
+    if "commission_pct" in b:
+        pct = num(b.get("commission_pct"), "comisión", min_val=0)
+        if pct > 100:
+            fail("Comisión no válida")
+        upd["commission_pct"] = pct
+    password_changed = False
+    if opt(b.get("password")):
+        pw = str(b.get("password") or "")
+        if len(pw) < 8:
+            fail("La contraseña debe tener al menos 8 caracteres")
+        upd["password_hash"] = hash_password(pw)
+        password_changed = True
+    update_doc: dict[str, Any] = {"$set": upd}
+    if role_changed or password_changed:
+        update_doc["$inc"] = {"token_version": 1}
+    doc = out(
+        col("users").find_one_and_update(
+            {"_id": int(user_id)},
+            update_doc,
+            return_document=ReturnDocument.AFTER,
+        )
+    )
+    if not doc:
+        fail("Registro no encontrado", 404)
+    log_audit("user_updated", "users", int(user_id), user, {"role": doc.get("role"), "commission_pct": doc.get("commission_pct")})
+    return {k: v for k, v in doc.items() if k != "password_hash"}
+
+
 # ---------- Clientes ----------
 @router.get("/customers")
 def list_customers(q: str = "", user: dict[str, Any] = Depends(require_roles("vendedor", "cobrador"))):
@@ -195,6 +244,11 @@ def _customer_fields(b: dict[str, Any]) -> dict[str, Any]:
         "emergency_contact_relation": opt(b.get("emergency_contact_relation")),
         "credit_officer_name": opt(b.get("credit_officer_name")),
         "credit_notes": opt(b.get("credit_notes")),
+        "rfc": (opt(b.get("rfc")) or "").upper()[:13] or None,
+        "razon_social": opt(b.get("razon_social")),
+        "regimen_fiscal": opt(b.get("regimen_fiscal")),
+        "codigo_postal": opt(b.get("codigo_postal")),
+        "uso_cfdi": opt(b.get("uso_cfdi")),
         **_clean_credit_application_refs(b),
     }
     if b.get("monthly_income") not in (None, ""):
@@ -218,6 +272,7 @@ async def create_customer(request: Request, user: dict[str, Any] = Depends(requi
     )
     doc = {
         **_customer_fields(b),
+        "tenant_id": get_tenant_id(user),
         "id_checked": bool(training),
         "credit_approved": bool(training),
         "credit_limit": 500000 if training else 0,
@@ -252,11 +307,13 @@ async def update_customer(
         "spouse_marital_status", "spouse_occupation", "spouse_company",
         "spouse_work_address", "spouse_work_phone", "spouse_position", "spouse_income",
         "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relation",
-        "credit_officer_name", "credit_notes",
+        "credit_officer_name", "credit_notes", "razon_social", "regimen_fiscal", "codigo_postal", "uso_cfdi",
     )
     for key in opt_keys:
         if key in b:
             update_fields[key] = opt(b.get(key))
+    if "rfc" in b:
+        update_fields["rfc"] = (opt(b.get("rfc")) or "").upper()[:13] or None
     update_fields.update(_clean_credit_application_refs(b))
     if "monthly_income" in b:
         update_fields["monthly_income"] = (
@@ -334,6 +391,54 @@ async def update_customer_credit(
     return {"ok": True}
 
 
+@router.put("/users/{user_id}")
+async def update_user_account(
+    user_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles()),
+):
+    existing = by_id("users", user_id)
+    if not existing:
+        fail("Registro no encontrado", 404)
+    b = await read_json_dict(request)
+    upd: dict[str, Any] = {"updated_at": datetime.now(timezone.utc)}
+    if "name" in b:
+        upd["name"] = text(b.get("name"), "nombre")
+    role_changed = False
+    if "role" in b:
+        new_role = one_of(b.get("role"), ["admin", "vendedor", "cobrador", "repartidor", "bodega"], "rol")
+        if int(user_id) == int(user["id"]) and new_role != "admin":
+            fail("No puedes quitar el rol de administrador a tu propia cuenta")
+        role_changed = new_role != existing.get("role")
+        upd["role"] = new_role
+    if "commission_pct" in b:
+        pct = num(b.get("commission_pct"), "comisión", min_val=0)
+        if pct > 100:
+            fail("Comisión no válida")
+        upd["commission_pct"] = pct
+    password_changed = False
+    if opt(b.get("password")):
+        pw = str(b.get("password") or "")
+        if len(pw) < 8:
+            fail("La contraseña debe tener al menos 8 caracteres")
+        upd["password_hash"] = hash_password(pw)
+        password_changed = True
+    update_doc: dict[str, Any] = {"$set": upd}
+    if role_changed or password_changed:
+        update_doc["$inc"] = {"token_version": 1}
+    doc = out(
+        col("users").find_one_and_update(
+            {"_id": int(user_id)},
+            update_doc,
+            return_document=ReturnDocument.AFTER,
+        )
+    )
+    if not doc:
+        fail("Registro no encontrado", 404)
+    log_audit("user_updated", "users", int(user_id), user, {"role": doc.get("role"), "commission_pct": doc.get("commission_pct")})
+    return {k: v for k, v in doc.items() if k != "password_hash"}
+
+
 # ---------- Productos e inventario ----------
 def reserved_by_product(session: ClientSession | None = None) -> dict[int, int]:
     agg = col("sales").aggregate(
@@ -375,6 +480,8 @@ def _public_business_info() -> dict[str, Any]:
         "city": stored.get("city") or "Nuevo Laredo, Tamps.",
         "phone": stored.get("phone") or "867-104-81-42",
         "whatsapp_prefix": stored.get("whatsapp_prefix") or "52",
+        "public_catalog_url": stored.get("public_catalog_url") or "",
+        "schedule_hours": stored.get("schedule_hours") or "Lunes a sábado 10:00am a 7:00pm",
     }
 
 
@@ -592,6 +699,8 @@ def _product_fields(b: dict[str, Any]) -> dict[str, Any]:
         "image_url": opt(b.get("image_url")),
         "spec_3d": _opt_spec_3d(b.get("spec_3d")),
         "zone": opt(b.get("zone")),
+        "clave_prod_serv": opt(b.get("clave_prod_serv")) or "56101500",
+        "clave_unidad": opt(b.get("clave_unidad")) or "H87",
         "cost": num(b.get("cost", 0), "costo"),
         "price_cash": num(b.get("price_cash"), "precio contado"),
         "price_credit": num(b.get("price_credit"), "precio crédito"),
@@ -610,7 +719,7 @@ async def create_product(request: Request, user: dict[str, Any] = Depends(requir
         if b.get("tutorial_session_id")
         else None
     )
-    doc = {**_product_fields(b), "stock": 0, "active": True}
+    doc = {**_product_fields(b), "tenant_id": get_tenant_id(user), "stock": 0, "active": True}
     if "parts" not in b:
         doc["parts"] = default_parts(b.get("category"), b.get("shape_3d"), b.get("name"))
     if training:
@@ -633,7 +742,7 @@ async def update_product(
         update_fields["sku"] = text(b.get("sku"), "clave")
     if "name" in b:
         update_fields["name"] = text(b.get("name"), "nombre")
-    for key in ("model", "color", "size", "category", "shape_3d", "material", "color_hex", "image_url", "zone"):
+    for key in ("model", "color", "size", "category", "shape_3d", "material", "color_hex", "image_url", "zone", "clave_prod_serv", "clave_unidad"):
         if key in b:
             update_fields[key] = opt(b.get(key))
     for key, label in (("width_cm", "ancho (cm)"), ("height_cm", "alto (cm)"), ("depth_cm", "fondo (cm)")):
@@ -758,12 +867,25 @@ def move_stock(
     metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     pid = int(product_id)
+    existing_prod = by_id("products", pid, session=session)
+    if not existing_prod:
+        fail("Producto no encontrado", 404)
     flt: dict[str, Any] = {"_id": pid}
     if qty < 0:
         flt["stock"] = {"$gte": -qty}
     change: dict[str, Any] = {"$inc": {"stock": qty}}
-    if set_fields:
-        change["$set"] = set_fields
+    branch_id = metadata.get("branch_id") if metadata else None
+    merged_set = dict(set_fields or {})
+    if branch_id is not None:
+        branches = _ensure_default_branch()
+        by_branch = {str(k): int(v or 0) for k, v in (existing_prod.get("stock_by_branch") or {}).items()}
+        if not by_branch and branches:
+            by_branch[str(branches[0]["id"])] = int(existing_prod.get("stock") or 0)
+        bkey = str(int(branch_id))
+        by_branch[bkey] = max(0, by_branch.get(bkey, 0) + qty)
+        merged_set["stock_by_branch"] = by_branch
+    if merged_set:
+        change["$set"] = merged_set
     p = col("products").find_one_and_update(
         flt, change, return_document=ReturnDocument.AFTER, session=session
     )
@@ -782,7 +904,7 @@ def move_stock(
         mv.update({k: v for k, v in metadata.items() if k != "tutorial_session_id"})
         if metadata.get("tutorial_session_id"):
             mv["tutorial_session_id"] = metadata["tutorial_session_id"]
-    return {"stock": p["stock"], "movement": insert("movements", mv, session=session)}
+    return {"stock": p["stock"], "stock_by_branch": p.get("stock_by_branch"), "movement": insert("movements", mv, session=session)}
 
 
 @router.post("/products/{product_id}/adjust")
@@ -794,7 +916,8 @@ async def adjust_product_stock(
     b = await request.json()
     qty = int(num(b.get("qty"), "cantidad", min_val=-100000, integer=True))
     reason = text(b.get("reason"), "motivo")
-    return tx(lambda s: move_stock(product_id, qty, reason, None, user["id"], s))
+    meta = {"branch_id": int(b["branch_id"])} if b.get("branch_id") else None
+    return tx(lambda s: move_stock(product_id, qty, reason, None, user["id"], s, metadata=meta))
 
 
 @router.get("/movements")
@@ -1068,6 +1191,56 @@ async def pay_purchase(
     return tx(_run)
 
 
+@router.put("/users/{user_id}")
+async def update_user_account(
+    user_id: int,
+    request: Request,
+    user: dict[str, Any] = Depends(require_roles()),
+):
+    existing = by_id("users", user_id)
+    if not existing:
+        fail("Registro no encontrado", 404)
+    b = await read_json_dict(request)
+    upd: dict[str, Any] = {"updated_at": datetime.now(timezone.utc)}
+    if "name" in b:
+        upd["name"] = text(b.get("name"), "nombre")
+    role_changed = False
+    if "role" in b:
+        new_role = one_of(b.get("role"), ["admin", "vendedor", "cobrador", "repartidor", "bodega"], "rol")
+        if int(user_id) == int(user["id"]) and new_role != "admin":
+            fail("No puedes quitar el rol de administrador a tu propia cuenta")
+        role_changed = new_role != existing.get("role")
+        upd["role"] = new_role
+    if "commission_pct" in b:
+        pct = num(b.get("commission_pct"), "comisión", min_val=0)
+        if pct > 100:
+            fail("Comisión no válida")
+        upd["commission_pct"] = pct
+    password_changed = False
+    if opt(b.get("password")):
+        pw = str(b.get("password") or "")
+        if len(pw) < 8:
+            fail("La contraseña debe tener al menos 8 caracteres")
+        upd["password_hash"] = hash_password(pw)
+        password_changed = True
+    update_doc: dict[str, Any] = {"$set": upd}
+    if role_changed or password_changed:
+        update_doc["$inc"] = {"token_version": 1}
+    doc = out(
+        col("users").find_one_and_update(
+            {"_id": int(user_id)},
+            update_doc,
+            return_document=ReturnDocument.AFTER,
+        )
+    )
+    if not doc:
+        fail("Registro no encontrado", 404)
+    log_audit("user_updated", "users", int(user_id), user, {"role": doc.get("role"), "commission_pct": doc.get("commission_pct")})
+    return {k: v for k, v in doc.items() if k != "password_hash"}
+
+    return tx(_run)
+
+
 # ---------- Sucursales y Traspasos ----------
 def _ensure_default_branch() -> list[dict[str, Any]]:
     rows = find("branches", {}, sort=[("_id", 1)])
@@ -1169,3 +1342,54 @@ async def transfer_product_stock(
         return {"ok": True, "stock_by_branch": by_branch, "movement_id": mv["id"]}
 
     return tx(_run)
+
+
+# ---------- Proyectos de Simulador 3D de Cuartos ----------
+@router.get("/room-designs")
+def list_room_designs(user: dict[str, Any] = Depends(require_roles("vendedor"))):
+    return find("room_designs", {"tutorial_session_id": {"$exists": False}}, sort=[("_id", -1)], limit=100)
+
+
+@router.post("/room-designs")
+async def save_room_design(request: Request, user: dict[str, Any] = Depends(require_roles("vendedor"))):
+    b = await read_json_dict(request)
+    name = text(b.get("name"), "nombre del diseño")
+    raw_items = b.get("items")
+    if not isinstance(raw_items, list) or not raw_items:
+        fail("Agrega al menos un mueble al cuarto antes de guardar")
+    clean_items = []
+    for it in raw_items[:40]:
+        if isinstance(it, dict):
+            clean_items.append(
+                {
+                    "product_id": int(num(it.get("product_id"), "producto", min_val=1, integer=True)),
+                    "x_cm": float(it.get("x_cm") or 0),
+                    "z_cm": float(it.get("z_cm") or 0),
+                    "rot_deg": int(it.get("rot_deg") or 0),
+                }
+            )
+    doc = insert(
+        "room_designs",
+        {
+            "name": name[:80],
+            "customer_id": int(b["customer_id"]) if b.get("customer_id") else None,
+            "room_width_cm": float(num(b.get("room_width_cm") or 450, "ancho", min_val=120)),
+            "room_depth_cm": float(num(b.get("room_depth_cm") or 380, "largo", min_val=120)),
+            "floor_finish": opt(b.get("floor_finish")) or "roble",
+            "items": clean_items,
+            "created_by": user["id"],
+            "created_by_name": user["name"],
+            "day": today(),
+            "created_at": datetime.now(timezone.utc),
+        },
+    )
+    return doc
+
+
+@router.delete("/room-designs/{design_id}")
+def delete_room_design(design_id: int, user: dict[str, Any] = Depends(require_roles("vendedor"))):
+    res = col("room_designs").delete_one({"_id": int(design_id)})
+    deleted = res if isinstance(res, int) else getattr(res, "deleted_count", 0)
+    if not deleted:
+        fail("Diseño no encontrado", 404)
+    return {"ok": True}

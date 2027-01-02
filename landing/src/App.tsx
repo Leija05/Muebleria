@@ -16,7 +16,9 @@ const sectionIds = ['inicio', 'por-que', 'recorrido', 'plataformas', 'arranque',
 export function App() {
   const [activeSection, setActiveSection] = useState('inicio');
   const [computers, setComputers] = useState(1);
+  const [mobileUses, setMobileUses] = useState(1);
   const [selectedPlanId, setSelectedPlanId] = useState('anio');
+  const [includeImplementation, setIncludeImplementation] = useState(true);
 
   useEffect(() => {
     const sections = sectionIds
@@ -45,17 +47,30 @@ export function App() {
         <Highlights />
         <Pillars />
         <Journey />
-        <Screens />
+        <Screens
+          onTryDemo={() => {
+            setIncludeImplementation(true);
+            setSelectedPlanId('trial');
+          }}
+        />
         <Start />
         <Investment
           computers={computers}
           onChangeComputers={setComputers}
+          mobileUses={mobileUses}
+          onChangeMobileUses={setMobileUses}
+          includeImplementation={includeImplementation}
+          onChangeIncludeImplementation={setIncludeImplementation}
           onSelectPlan={(planId) => setSelectedPlanId(planId)}
         />
         <FAQ />
         <Contact
           computers={computers}
           onChangeComputers={setComputers}
+          mobileUses={mobileUses}
+          onChangeMobileUses={setMobileUses}
+          includeImplementation={includeImplementation}
+          onChangeIncludeImplementation={setIncludeImplementation}
           selectedPlanId={selectedPlanId}
           onChangePlanId={setSelectedPlanId}
         />

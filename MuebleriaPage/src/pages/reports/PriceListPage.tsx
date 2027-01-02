@@ -81,6 +81,28 @@ export function PriceListPage() {
   const activeLayout = activeTagId ? tagLayouts[activeTagId] : null;
   const activeProduct = activeTagId ? printableTags.find((p) => p.id === activeTagId) ?? null : null;
 
+  const handleThermalPreset = () => {
+    const next: Record<number, PriceTagLayout> = {};
+    const cols = 3;
+    const w = 222;
+    const h = 132;
+    const gap = 14;
+    printableTags.forEach((p, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      next[p.id] = {
+        id: p.id,
+        x: 12 + col * (w + gap),
+        y: 12 + row * (h + gap),
+        width: w,
+        height: h,
+        fontScale: 0.78,
+        logoScale: 0.75,
+      };
+    });
+    setTagLayouts(next);
+  };
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -156,6 +178,13 @@ export function PriceListPage() {
                   className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 inline-flex items-center gap-1.5"
                 >
                   <LayoutGrid className="h-3.5 w-3.5" /> Reacomodar automático
+                </button>
+                <button
+                  type="button"
+                  onClick={handleThermalPreset}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-primary-300 dark:border-primary-800 text-primary-700 dark:text-primary-300 hover:bg-primary-50 dark:hover:bg-primary-950/30"
+                >
+                  Etiqueta compacta / anaquel (3 col)
                 </button>
                 <span className="text-xs text-neutral-500">
                   {activeProduct

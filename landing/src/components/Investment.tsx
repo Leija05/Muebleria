@@ -1,14 +1,26 @@
-import { ArrowRight, CheckCircle2, Cloud, Laptop, Minus, Plus, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Cloud, Laptop, Minus, Plus, ShieldCheck, Smartphone } from 'lucide-react';
 import { basePrices, conditions, extraComputerPrice, formatMoney, implementation, implementationIncludes, plans } from '../config';
 import { Reveal } from './Reveal';
 
 interface InvestmentProps {
   computers: number;
   onChangeComputers: (count: number) => void;
+  mobileUses: number;
+  onChangeMobileUses: (count: number) => void;
+  includeImplementation: boolean;
+  onChangeIncludeImplementation: (include: boolean) => void;
   onSelectPlan: (planId: string) => void;
 }
 
-export function Investment({ computers, onChangeComputers, onSelectPlan }: InvestmentProps) {
+export function Investment({
+  computers,
+  onChangeComputers,
+  mobileUses,
+  onChangeMobileUses,
+  includeImplementation,
+  onChangeIncludeImplementation,
+  onSelectPlan,
+}: InvestmentProps) {
   const extraCount = Math.max(0, computers - 1);
   const extraCost = extraCount * extraComputerPrice;
 
@@ -18,7 +30,26 @@ export function Investment({ computers, onChangeComputers, onSelectPlan }: Inves
         <Reveal>
           <div className="section-head">
             <h2>Inversión clara</h2>
-            <span className="mono">Precios base, equipo adicional y plazos con descuento</span>
+            <div className="license-mode-toggle" role="tablist" aria-label="Modalidad de licencia">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={includeImplementation}
+                className={`mode-pill${includeImplementation ? ' active' : ''}`}
+                onClick={() => onChangeIncludeImplementation(true)}
+              >
+                Nueva licencia (c/implementación)
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!includeImplementation}
+                className={`mode-pill${!includeImplementation ? ' active' : ''}`}
+                onClick={() => onChangeIncludeImplementation(false)}
+              >
+                Renovación de licencia
+              </button>
+            </div>
           </div>
           <div className="base-strip">
             {basePrices.map((item) => (
@@ -46,7 +77,7 @@ export function Investment({ computers, onChangeComputers, onSelectPlan }: Inves
                 <button
                   type="button"
                   className="sim-step-btn"
-                  onClick={() => onChangeComputers(Math.min(50, computers + 1))}
+                  onClick={() => onChangeComputers(Math.min(200, computers + 1))}
                   aria-label="Agregar computadora"
                 >
                   <Plus size={14} />
@@ -57,6 +88,32 @@ export function Investment({ computers, onChangeComputers, onSelectPlan }: Inves
                   ? `1ª PC incluida · +${formatMoney(extraComputerPrice)} c/adicional`
                   : `+${extraCount} adicional(es): +${formatMoney(extraCost)}`}
               </div>
+            </div>
+            <div className="base-item computers-card">
+              <div className="mono">Celulares / Tablets</div>
+              <div className="computers-controls">
+                <button
+                  type="button"
+                  className="sim-step-btn"
+                  onClick={() => onChangeMobileUses(Math.max(1, mobileUses - 1))}
+                  aria-label="Restar dispositivo móvil"
+                >
+                  <Minus size={14} />
+                </button>
+                <span className="computers-qty" aria-live="polite">
+                  <Smartphone size={18} />
+                  {mobileUses}
+                </span>
+                <button
+                  type="button"
+                  className="sim-step-btn"
+                  onClick={() => onChangeMobileUses(Math.min(200, mobileUses + 1))}
+                  aria-label="Agregar dispositivo móvil"
+                >
+                  <Plus size={14} />
+                </button>
+              </div>
+              <div className="base-detail">Cupo móvil NF1 incluido (1–200 equipos)</div>
             </div>
           </div>
         </Reveal>
@@ -103,7 +160,18 @@ export function Investment({ computers, onChangeComputers, onSelectPlan }: Inves
 
         <div className="plans">
           {plans.map((plan) => {
-            const finalTotal = plan.total + extraCost;
+            const isTrial = plan.id === 'trial';
+            const basePlanTotal = isTrial
+              ? 0
+              : includeImplementation
+                ? plan.total
+                : Math.max(0, plan.total - implementation);
+            const finalTotal = isTrial ? 0 : basePlanTotal + extraCost;
+            const includesLabel = isTrial
+              ? 'Demo guiada · 7 días · 1 PC + 1 móvil'
+              : includeImplementation
+                ? `${plan.includes} · ${computers} PC · ${mobileUses} móvil${mobileUses === 1 ? '' : 'es'}`
+                : `Solo renovación (${plan.includes.replace('Implementación y ', '')}) · ${computers} PC · ${mobileUses} móvil${mobileUses === 1 ? '' : 'es'}`;
             return (
               <article className={`plan${plan.featured ? ' featured' : ''}`} key={plan.id}>
                 {plan.saving > 0 && (
@@ -113,14 +181,12 @@ export function Investment({ computers, onChangeComputers, onSelectPlan }: Inves
                   </span>
                 )}
                 <h3 className="plan-name">{plan.name}</h3>
-                <div className="plan-total">{formatMoney(finalTotal)}</div>
-                <div className="plan-includes">
-                  {plan.includes} · {computers} computadora{computers === 1 ? '' : 's'}
-                </div>
+                <div className="plan-total">{isTrial ? 'Gratis · $0 MXN' : formatMoney(finalTotal)}</div>
+                <div className="plan-includes">{includesLabel}</div>
                 <p className="plan-detail">{plan.detail}</p>
-                {extraCost > 0 && (
+                {!isTrial && extraCost > 0 && (
                   <p className="plan-extra-note mono">
-                    Plan {formatMoney(plan.total)} + {extraCount} PC adicional ({formatMoney(extraCost)})
+                    Plan {formatMoney(basePlanTotal)} + {extraCount} PC adicional ({formatMoney(extraCost)})
                   </p>
                 )}
                 <a
@@ -128,7 +194,7 @@ export function Investment({ computers, onChangeComputers, onSelectPlan }: Inves
                   href="#contacto"
                   onClick={() => onSelectPlan(plan.id)}
                 >
-                  Solicitar licencia
+                  {isTrial ? 'Solicitar prueba 7 días' : includeImplementation ? 'Solicitar licencia' : 'Renovar licencia'}
                   <ArrowRight size={15} />
                 </a>
               </article>
@@ -147,7 +213,7 @@ export function Investment({ computers, onChangeComputers, onSelectPlan }: Inves
           </ul>
           <p className="invest-note">
             Precios en pesos mexicanos. El IVA se define en la cotización y el contrato.
-            Cada licencia incluye 1 computadora base (2 usos: web/escritorio y app móvil) y puedes sumar computadoras adicionales por +{formatMoney(extraComputerPrice)} c/u.
+            Cada licencia incluye 1 computadora base + acceso móvil configurable (1–200 equipos) y computadoras adicionales por +{formatMoney(extraComputerPrice)} c/u.
           </p>
         </Reveal>
       </div>

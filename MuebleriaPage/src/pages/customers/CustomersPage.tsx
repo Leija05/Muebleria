@@ -100,6 +100,11 @@ interface CustomerFormValues {
   emergency_contact_name?: string;
   emergency_contact_phone?: string;
   emergency_contact_relation?: string;
+  rfc?: string;
+  razon_social?: string;
+  regimen_fiscal?: string;
+  codigo_postal?: string;
+  uso_cfdi?: string;
 }
 
 interface CreditFormValues {
@@ -191,6 +196,11 @@ export function CustomersPage() {
             emergency_contact_name: '',
             emergency_contact_phone: '',
             emergency_contact_relation: '',
+            rfc: '',
+            razon_social: '',
+            regimen_fiscal: '616',
+            codigo_postal: '',
+            uso_cfdi: 'G03',
           }
     );
     setShowModal(true);
@@ -268,6 +278,11 @@ export function CustomersPage() {
       emergency_contact_name: customer.emergency_contact_name ?? '',
       emergency_contact_phone: customer.emergency_contact_phone ?? '',
       emergency_contact_relation: customer.emergency_contact_relation ?? '',
+      rfc: customer.rfc ?? '',
+      razon_social: customer.razon_social ?? '',
+      regimen_fiscal: customer.regimen_fiscal ?? '616',
+      codigo_postal: customer.codigo_postal ?? '',
+      uso_cfdi: customer.uso_cfdi ?? 'G03',
     });
     creditForm.reset({
       id_checked: customer.id_checked,
@@ -538,6 +553,19 @@ export function CustomersPage() {
               </div>
 
               <div className="pt-2 border-t border-neutral-200 dark:border-neutral-700">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 mb-2">
+                  Facturación CFDI 4.0 (opcional)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <FormField control={customerForm.control} name="rfc" label="RFC" placeholder="XAXX010101000" />
+                  <FormField control={customerForm.control} name="razon_social" label="Razón social" />
+                  <FormField control={customerForm.control} name="codigo_postal" label="C.P. fiscal" placeholder="88000" />
+                  <FormField control={customerForm.control} name="regimen_fiscal" label="Régimen fiscal SAT" placeholder="616" />
+                  <FormField control={customerForm.control} name="uso_cfdi" label="Uso CFDI" placeholder="G03 / S01" />
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-neutral-200 dark:border-neutral-700">
                 <button
                   type="button"
                   onClick={() => setShowExtendedCreditFields((v) => !v)}
@@ -727,7 +755,7 @@ export function CustomersPage() {
               <KpiCard label="Saldo atrasado" value={mxn(summary.overdue_total)} icon={AlertTriangle} tone={summary.overdue_total > 0 ? 'error' : 'success'} />
               <KpiCard
                 label="Score crediticio"
-                value={`${summary.credit_score ?? 80}/100`}
+                value={`${summary.credit_score ?? 80}/100 (${summary.credit_grade ?? 'A'})`}
                 subtitle={(summary.credit_score ?? 80) >= 75 ? 'Confiable' : 'Revisar atrasos'}
                 icon={ShieldCheck}
                 tone={(summary.credit_score ?? 80) >= 75 ? 'success' : 'warning'}

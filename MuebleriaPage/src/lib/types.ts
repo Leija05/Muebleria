@@ -89,6 +89,12 @@ export interface CustomerRecord {
   id_checked: boolean;
   credit_approved: boolean;
   credit_limit: number;
+  credit_grade?: 'A' | 'B' | 'C';
+  rfc?: string | null;
+  razon_social?: string | null;
+  regimen_fiscal?: string | null;
+  codigo_postal?: string | null;
+  uso_cfdi?: string | null;
   created_by_name?: string | null;
   created_at?: string;
 }
@@ -110,6 +116,8 @@ export interface ProductRecord {
   image_url?: string | null;
   spec_3d?: FurnitureSpec3D | null;
   zone?: string | null;
+  clave_prod_serv?: string | null;
+  clave_unidad?: string | null;
   cost?: number;
   price_cash: number;
   price_credit: number;
@@ -329,6 +337,8 @@ export interface SaleSummary {
   total_qty?: number;
   delivered_qty?: number;
   delivery_status?: 'pendiente' | 'parcial' | 'entregado' | 'cancelada';
+  cfdi_uuid?: string | null;
+  cfdi_status?: string | null;
   frequency?: Frequency | null;
   num_payments?: number | null;
   items: SaleItemRecord[];
@@ -627,6 +637,8 @@ export interface BusinessSettings {
   seller_max_discount_pct: number;
   quote_valid_days: number;
   whatsapp_prefix: string;
+  public_catalog_url?: string;
+  schedule_hours?: string;
   fiscal_profile?: FiscalProfile;
   ai_provider?: string;
   ai_model?: string;
@@ -677,6 +689,7 @@ export interface AlertsSummary {
   pending_payments_count: number;
   overdue_count: number;
   pending_deliveries_count: number;
+  expiring_apartados_count?: number;
 }
 
 export interface AdminNotification {
@@ -702,6 +715,7 @@ export interface CustomerSummaryResponse {
   overdue_total: number;
   total_spent: number;
   credit_score?: number;
+  credit_grade?: 'A' | 'B' | 'C';
   utilization_pct?: number;
   sales: SaleSummary[];
 }
@@ -754,6 +768,49 @@ export interface LicenseStatusResponse {
   plans?: LicensePlanInfo[];
 }
 
+export interface ReportCommissionRow {
+  seller_id: number;
+  seller_name: string;
+  role: string;
+  commission_pct: number;
+  sales_count: number;
+  cash_total: number;
+  credit_total: number;
+  apartado_total: number;
+  total_sold: number;
+  commission_total: number;
+}
+
+export interface LeadRecord {
+  id: number;
+  name: string;
+  business?: string | null;
+  contact: string;
+  plan_id: string;
+  computers_count: number;
+  mobile_uses?: number;
+  include_implementation?: boolean;
+  device_code?: string | null;
+  estimated_total: number;
+  status?: 'nuevo' | 'contactado' | 'convertido' | 'descartado';
+  notes?: string;
+  day: string;
+  created_at: string;
+}
+
+export interface RoomDesignRecord {
+  id: number;
+  name: string;
+  customer_id?: number | null;
+  room_width_cm: number;
+  room_depth_cm: number;
+  floor_finish: string;
+  items: { product_id: number; x_cm: number; z_cm: number; rot_deg: number }[];
+  created_by_name?: string;
+  day: string;
+  created_at: string;
+}
+
 export interface ReportsResponse {
   daily_sales: {
     day: string;
@@ -773,6 +830,7 @@ export interface ReportsResponse {
     bucket_16_30: number;
     bucket_31_plus: number;
   };
+  commissions_by_seller?: ReportCommissionRow[];
   margin: {
     revenue: number;
     estimated_cost: number;

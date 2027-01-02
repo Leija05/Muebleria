@@ -10,6 +10,7 @@ from ..audit import log_audit
 from ..db import col, find, insert, next_id, out, reload_env
 from ..demo_data import DEMO_CUSTOMERS, DEMO_PRODUCTS
 from ..notifications import notify_admins
+from ..storage import decrypt_secret, encrypt_secret
 from .geo import geocode_address, parse_coords
 from ..tutorial_sessions import cleanup_tutorial_session, start_tutorial_session
 from ..util import (
@@ -45,6 +46,8 @@ DEFAULT_SETTINGS = {
     "seller_max_discount_pct": 10,
     "quote_valid_days": 15,
     "whatsapp_prefix": "52",
+    "public_catalog_url": "",
+    "schedule_hours": "Lunes a sábado 10:00am a 7:00pm",
     "ai_provider": "auto",
     "ai_api_key": "",
     "ai_keys": {},
@@ -117,9 +120,11 @@ def build_ai_providers_status(stored: dict[str, Any] | None = None) -> dict[str,
     if isinstance(raw_map, dict):
         for k, v in raw_map.items():
             if k in AI_PROVIDER_LIST and isinstance(v, str) and v.strip():
-                db_keys[k] = v.strip()
+                dec = decrypt_secret(v.strip())
+                if dec:
+                    db_keys[k] = dec
     # Backwards compatibility for legacy single ai_api_key
-    legacy_key = str(stored.get("ai_api_key") or "").strip()
+    legacy_key = decrypt_secret(str(stored.get("ai_api_key") or "").strip())
     if legacy_key:
         legacy_prov = stored.get("ai_provider")
         target = legacy_prov if legacy_prov in AI_PROVIDER_LIST else "gemini"
@@ -235,7 +240,7 @@ def get_settings(user: dict[str, Any] = Depends(get_current_user)):
         base.update(
             {
                 "ai_keys": {},
-                "ai_api_key": _mask_key(stored.get("ai_api_key")),
+                "ai_api_key": _mask_key(decrypt_secret(stored.get("ai_api_key"))),
                 "has_ai_api_key": any(v["has_db_key"] for v in status_map.values()),
                 "ai_providers_available": [k for k, v in status_map.items() if v["configured"]],
                 "ai_providers_status": status_map,
@@ -255,19 +260,19 @@ async def update_settings(request: Request, user: dict[str, Any] = Depends(requi
     stored = out(col("settings").find_one({"_id": 1})) or {}
     coords = parse_coords({"lat": b.get("branch_lat"), "lng": b.get("branch_lng")})
 
-    # Per-provider key dictionary in DB
+    # Per-provider key dictionary in DB (always decrypted in memory, encrypted on write)
     next_ai_keys: dict[str, str] = {}
     existing_map = stored.get("ai_keys")
     if isinstance(existing_map, dict):
         for k, v in existing_map.items():
             if k in AI_PROVIDER_LIST and isinstance(v, str) and v.strip():
-                next_ai_keys[k] = v.strip()
+                next_ai_keys[k] = encrypt_secret(decrypt_secret(v.strip()))
 
     raw_key = str(b.get("ai_api_key") or "").strip()
     if b.get("ai_api_key_clear"):
         ai_key = ""
     elif raw_key and not raw_key.startswith("••••"):
-        ai_key = raw_key
+        ai_key = encrypt_secret(raw_key)
     else:
         ai_key = stored.get("ai_api_key") or ""
 
@@ -282,7 +287,7 @@ async def update_settings(request: Request, user: dict[str, Any] = Depends(requi
             if k in AI_PROVIDER_LIST and isinstance(val, str):
                 cleaned = val.strip()
                 if cleaned and not cleaned.startswith("••••"):
-                    next_ai_keys[k] = cleaned
+                    next_ai_keys[k] = encrypt_secret(cleaned)
 
     # Clear individual keys
     keys_clear = b.get("ai_keys_clear")
@@ -355,6 +360,8 @@ async def update_settings(request: Request, user: dict[str, Any] = Depends(requi
             )
         ),
         "whatsapp_prefix": opt(b.get("whatsapp_prefix")) or stored.get("whatsapp_prefix") or DEFAULT_SETTINGS["whatsapp_prefix"],
+        "public_catalog_url": (opt(b.get("public_catalog_url")) if "public_catalog_url" in b else (stored.get("public_catalog_url") or "")),
+        "schedule_hours": (opt(b.get("schedule_hours")) if "schedule_hours" in b else (stored.get("schedule_hours") or DEFAULT_SETTINGS["schedule_hours"])),
         "ai_provider": prov,
         "ai_api_key": ai_key,
         "ai_keys": next_ai_keys,
@@ -389,7 +396,7 @@ async def update_settings(request: Request, user: dict[str, Any] = Depends(requi
         "branch_lat": resolved_branch["lat"],
         "branch_lng": resolved_branch["lng"],
         "ai_keys": {},
-        "ai_api_key": _mask_key(nxt["ai_api_key"]),
+        "ai_api_key": _mask_key(decrypt_secret(nxt["ai_api_key"])),
         "has_ai_api_key": any(v["has_db_key"] for v in status_map.values()),
         "ai_providers_available": [k for k, v in status_map.items() if v["configured"]],
         "ai_providers_status": status_map,
@@ -399,12 +406,35 @@ async def update_settings(request: Request, user: dict[str, Any] = Depends(requi
 @router.get("/settings/backup")
 def export_settings_backup(user: dict[str, Any] = Depends(require_roles())):
     backup_cols = (
-        "products", "customers", "sales", "payments", "expenses",
-        "closings", "deliveries", "warranties", "suppliers", "purchases", "quotes",
+        "users",
+        "branches",
+        "products",
+        "customers",
+        "sales",
+        "payments",
+        "expenses",
+        "closings",
+        "cash_openings",
+        "deliveries",
+        "warranties",
+        "suppliers",
+        "purchases",
+        "quotes",
+        "movements",
+        "price_changes",
+        "room_designs",
+        "leads",
+        "audit_logs",
+        "licenses",
+        "license_activations",
+        "counters",
     )
-    collections_data: dict[str, list[dict[str, Any]]] = {
-        name: find(name, {}, limit=5000) for name in backup_cols
-    }
+    collections_data: dict[str, list[dict[str, Any]]] = {}
+    for name in backup_cols:
+        rows = find(name, {}, limit=0)
+        if name == "users":
+            rows = [{k: v for k, v in r.items() if k != "password_hash"} for r in rows]
+        collections_data[name] = rows
     stored = out(col("settings").find_one({"_id": 1})) or {}
     safe_settings = {k: v for k, v in stored.items() if k not in ("ai_keys", "ai_api_key")}
     log_audit("backup_exported", "settings", 1, user, {"collections": list(backup_cols)})

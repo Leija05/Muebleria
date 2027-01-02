@@ -1,4 +1,4 @@
-package com.example.muebleria_mobil
+package com.novafurniture.app
 
 import android.content.Intent
 import android.content.pm.PackageInfo

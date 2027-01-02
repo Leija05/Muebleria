@@ -10,6 +10,7 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 
 from ..db import col, find, out, reload_env
+from ..storage import decrypt_secret
 from ..util import fail, get_current_user, num, require_roles, today
 
 router = APIRouter()
@@ -84,7 +85,7 @@ def _provider_candidates(needs_vision: bool, only_provider: str | None = None) -
     candidates: list[dict[str, str]] = []
 
     def try_add(key: str, api_key: str | None) -> None:
-        clean = str(api_key or "").strip()
+        clean = decrypt_secret(str(api_key or "").strip())
         if not clean:
             return
         d = PROVIDER_DEFAULTS[key]
@@ -140,9 +141,9 @@ def _extract_json(raw: Any) -> Any:
         fail("No se pudo interpretar la respuesta de la IA")
 
 
-def _groq_available_models(client: httpx.Client, api_key: str, *, needs_vision: bool) -> list[str]:
+async def _groq_available_models(client: httpx.AsyncClient, api_key: str, *, needs_vision: bool) -> list[str]:
     try:
-        res = client.get(
+        res = await client.get(
             "https://api.groq.com/openai/v1/models",
             headers={"Authorization": f"Bearer {api_key}"},
             timeout=10.0,
@@ -173,8 +174,8 @@ def _groq_available_models(client: httpx.Client, api_key: str, *, needs_vision: 
     return ordered
 
 
-def _call_openai_compat(
-    client: httpx.Client,
+async def _call_openai_compat(
+    client: httpx.AsyncClient,
     *,
     url: str,
     api_key: str,
@@ -191,7 +192,7 @@ def _call_openai_compat(
     }
     if want_json and allow_json_format:
         payload["response_format"] = {"type": "json_object"}
-    res = client.post(
+    res = await client.post(
         url,
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
         json=payload,
@@ -204,7 +205,7 @@ def _call_openai_compat(
     return True, out_text
 
 
-def _call_single_provider(
+async def _call_single_provider(
     cfg: dict[str, str],
     *,
     prompt: str,
@@ -215,7 +216,7 @@ def _call_single_provider(
     api_key = cfg["apiKey"]
     model = cfg["model"]
     timeout = httpx.Timeout(55.0)
-    with httpx.Client(timeout=timeout) as client:
+    async with httpx.AsyncClient(timeout=timeout) as client:
         if prov == "gemini":
             parts: list[dict[str, Any]] = [{"text": prompt}]
             for img in image_data_urls:
@@ -225,7 +226,7 @@ def _call_single_provider(
                 parts.append({"inline_data": {"mime_type": m.group(1), "data": m.group(2)}})
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
             gen_cfg = {"temperature": 0.1, "responseMimeType": "application/json"} if want_json else {"temperature": 0.6}
-            res = client.post(
+            res = await client.post(
                 url,
                 headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
                 json={"contents": [{"parts": parts}], "generationConfig": gen_cfg},
@@ -239,7 +240,7 @@ def _call_single_provider(
             content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
             for img in image_data_urls:
                 content.append({"type": "image_url", "image_url": {"url": img}})
-            res = client.post(
+            res = await client.post(
                 "https://api.cohere.com/v2/chat",
                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
                 json={"model": model, "messages": [{"role": "user", "content": content}], "temperature": 0.1 if want_json else 0.6},
@@ -278,7 +279,7 @@ def _call_single_provider(
                 if candidate_model in tried:
                     continue
                 tried.add(candidate_model)
-                ok, result_or_err = _call_openai_compat(
+                ok, result_or_err = await _call_openai_compat(
                     client,
                     url=url,
                     api_key=api_key,
@@ -299,7 +300,7 @@ def _call_single_provider(
                         tok in err_low for tok in ("does not exist", "not found", "access", "decommissioned", "invalid model")
                     ):
                         fetched_groq_models = True
-                        for dyn in _groq_available_models(client, api_key, needs_vision=needs_vision):
+                        for dyn in await _groq_available_models(client, api_key, needs_vision=needs_vision):
                             if dyn not in tried and dyn not in models_to_try:
                                 models_to_try.append(dyn)
             if not out_text and last_err:
@@ -310,7 +311,7 @@ def _call_single_provider(
     return _extract_json(out_text) if want_json else out_text.strip()
 
 
-def call_ai(
+async def call_ai(
     *,
     prompt: str,
     image_data_urls: list[str] | None = None,
@@ -328,7 +329,7 @@ def call_ai(
     errors: list[str] = []
     for cfg in candidates:
         try:
-            res = _call_single_provider(cfg, prompt=prompt, image_data_urls=imgs, want_json=want_json)
+            res = await _call_single_provider(cfg, prompt=prompt, image_data_urls=imgs, want_json=want_json)
             return {"result": res, "provider": cfg["provider"], "model": cfg["model"]}
         except Exception as exc:
             errors.append(f"{cfg['label']}: {exc}")
@@ -1020,7 +1021,7 @@ async def test_ai(request: Request, user: dict[str, Any] = Depends(require_roles
     raw_body = await request.body()
     b = await request.json() if raw_body else {}
     prov = b.get("provider") if isinstance(b, dict) and b.get("provider") in PROVIDER_DEFAULTS else None
-    res = call_ai(prompt="Responde únicamente: OK", want_json=False, only_provider=prov)
+    res = await call_ai(prompt="Responde únicamente: OK", want_json=False, only_provider=prov)
     return {
         "ok": True,
         "provider": res["provider"],
@@ -1050,7 +1051,7 @@ async def analyze_photo(
         fail("Las imágenes son demasiado grandes")
     hint_raw = b.get("name")
     hint = f'\nContexto adicional del usuario: "{hint_raw.strip()[:80]}".' if isinstance(hint_raw, str) and hint_raw.strip() else ""
-    res = call_ai(prompt=PHOTO_PROMPT + hint, image_data_urls=images, want_json=True)
+    res = await call_ai(prompt=PHOTO_PROMPT + hint, image_data_urls=images, want_json=True)
     return {**normalize_spec(res["result"]), "provider": res["provider"], "model": res["model"]}
 
 
@@ -1137,7 +1138,7 @@ Datos actuales (JSON):
                 "context": ctx,
             }
         try:
-            plan = plan_assistant_action(q, ctx, user)
+            plan = await plan_assistant_action(q, ctx, user)
             if plan:
                 return {
                     "answer": plan["answer"],
@@ -1148,7 +1149,7 @@ Datos actuales (JSON):
         except Exception as exc:
             print(f"[IA] No se pudo planificar la acción: {exc}")
     try:
-        res = call_ai(prompt=prompt, want_json=False)
+        res = await call_ai(prompt=prompt, want_json=False)
         return {"answer": res["result"], "provider": res["provider"], "context": ctx}
     except Exception as exc:
         return {
@@ -1180,7 +1181,7 @@ REGLA DE VOZ Y TONO OBLIGATORIA:
 Devuelve ÚNICAMENTE un JSON válido con:
 {{"title":"nombre comercial atractivo del mueble (máx 70 caracteres)","description":"descripción comercial de venta de 2-3 frases pensada para el catálogo del vendedor","whatsapp":"mensaje persuasivo listo para enviar al cliente por WhatsApp desde la mueblería","features":["3 a 5 beneficios o características claras para el cliente"],"tips":"1 consejo práctico para recomendarle al cliente sobre cuidado o decoración"}}
 Todo en español de México, sin inventar características técnicas que no se mencionan."""
-    res = call_ai(prompt=prompt, want_json=True)
+    res = await call_ai(prompt=prompt, want_json=True)
     d = res["result"] if isinstance(res["result"], dict) else {}
     return {
         "provider": res["provider"],
@@ -1222,7 +1223,7 @@ Elige entre 2 y 6 productos sin repetir y devuelve ÚNICAMENTE un JSON válido:
  "items":[{{"product_id":número,"x":número,"z":número,"rotationDeg":0|90|180|270}}]}}
 Coordenadas: el centro de la sala es (0,0); x va de {(-width / 2):.2f} a {(width / 2):.2f} y z de {(-depth / 2):.2f} a {(depth / 2):.2f}.
 Evita que los muebles se salgan de la sala o se traslapen. Deja un pasillo libre."""
-    res = call_ai(prompt=prompt, want_json=True)
+    res = await call_ai(prompt=prompt, want_json=True)
     raw = res["result"] if isinstance(res["result"], dict) else {}
     valid_ids = {c["product_id"] for c in catalog}
     raw_items = raw.get("items") if isinstance(raw.get("items"), list) else []
@@ -1288,7 +1289,7 @@ async def ai_daily_brief(user: dict[str, Any] = Depends(require_roles())):
         + json.dumps(metrics, ensure_ascii=False)
     )
     try:
-        res = call_ai(prompt=prompt, want_json=False)
+        res = await call_ai(prompt=prompt, want_json=False)
         return {
             "summary": str(res["result"]).strip() or local_summary,
             "provider": res["provider"],

@@ -41,6 +41,7 @@ async function waitForPort(port, maxWaitMs = 4000) {
 }
 
 async function ensureLocalPythonBackend() {
+  if (process.env.NOVA_REMOTE_API_ONLY === '1') return;
   if (await isPortOpen(8000)) return;
   const candidateDirs = [
     path.resolve(__dirname, '../../muebleria-backend'),

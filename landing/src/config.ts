@@ -38,6 +38,15 @@ export const implementationIncludes = [
 
 export const plans = [
   {
+    id: 'trial',
+    name: 'Prueba gratuita 7 días',
+    total: 0,
+    includes: 'Demo guiada · 7 días · 1 PC + 1 móvil',
+    detail: 'Prueba en tienda sin costo (1 activación por equipo)',
+    saving: 0,
+    featured: false,
+  },
+  {
     id: 'mes',
     name: 'Primer mes',
     total: implementation + monthlyRent,
@@ -170,15 +179,15 @@ export const faqs = [
     a: 'La implementación se paga antes de iniciar y el plazo elegido por adelantado. Precios en pesos mexicanos; el IVA se define en la cotización y el contrato.',
   },
   {
-    q: '¿Cómo funciona la licencia por computadora?',
-    a: 'Al abrir el sistema por primera vez se muestra un código único de esa computadora. Con él el desarrollador genera un token vinculado a la licencia comprada, que permite 2 usos: web/escritorio y app móvil. Recibirás un aviso al abrir el sistema cuando falte una semana o menos para el vencimiento.',
+    q: '¿Cómo funciona la licencia por computadora y dispositivos móviles?',
+    a: 'Al abrir el sistema por primera vez se muestra el código único de tu computadora. Con él se genera un token NF1 vinculado a tus computadoras y celulares autorizados (de 1 a 200 equipos), con avisos automáticos 7 días antes de vencer.',
   },
 ] as const;
 
 export const conditions = [
   'Tus datos son de tu mueblería. Puedes pedir una copia cuando la necesites.',
   'Usas el sistema mientras la licencia esté vigente, con aviso una semana antes del vencimiento.',
-  'Cada licencia se vincula al código único de tu computadora y permite 2 activaciones: web/escritorio y app móvil.',
+  'Cada licencia NF1 cubre las computadoras (1–200) y dispositivos móviles (1–200) incluidos en tu cotización.',
   'Implementación y plazos se pagan por adelantado.',
 ] as const;
 

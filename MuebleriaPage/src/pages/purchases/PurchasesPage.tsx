@@ -22,15 +22,17 @@ import {
   useProducts,
   usePurchases,
   useReceivePurchase,
+  useSettings,
   useSuppliers,
   useUpdateSupplier,
 } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
 import { useTutorialSession } from '@lib/tutorialSession';
 import { day, mxn } from '@lib/utils/format';
+import { downloadPurchaseOrderPdf } from '@lib/utils/docPdf';
 import { PAYMENT_METHODS, type Role } from '@lib/utils/constants';
 import type { PurchaseRecord, SupplierRecord } from '@lib/types';
-import { Truck, DollarSign, Plus, Building2, Trash2, ClipboardList, CheckCircle2, Wallet, Pencil } from 'lucide-react';
+import { Truck, DollarSign, Plus, Building2, Trash2, ClipboardList, CheckCircle2, Wallet, Pencil, FileText, History } from 'lucide-react';
 
 const STATUS_BADGE: Record<string, { label: string; variant: 'success' | 'warning' | 'info' | 'error' }> = {
   recibida: { label: 'Recibida', variant: 'success' },
@@ -57,6 +59,7 @@ export function PurchasesPage() {
   const { data: suppliers = [] } = useSuppliers();
   const { data: products = [] } = useProducts();
   const { data: dashStats } = useDashboardStats(isAdmin);
+  const { data: settings } = useSettings();
 
   const createSupplier = useCreateSupplier();
   const updateSupplier = useUpdateSupplier();
@@ -70,6 +73,7 @@ export function PurchasesPage() {
   const [receiveTarget, setReceiveTarget] = useState<PurchaseRecord | null>(null);
   const [receiveQuantities, setReceiveQuantities] = useState<Record<number, number>>({});
   const [payTarget, setPayTarget] = useState<PurchaseRecord | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<PurchaseRecord | null>(null);
 
   const [orderItems, setOrderItems] = useState<DraftOrderItem[]>([]);
   const [itemProductId, setItemProductId] = useState('');
@@ -78,6 +82,7 @@ export function PurchasesPage() {
   const [supplierId, setSupplierId] = useState('');
   const [expectedDate, setExpectedDate] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const [orderNotes, setOrderNotes] = useState('');
   const [payFilter, setPayFilter] = useState<'all' | 'owed' | 'overdue'>('all');
 
   const supplierForm = useForm<{ name: string; phone: string; contact: string; rfc: string; credit_days: number; category: string; bank_info: string }>();
@@ -179,6 +184,7 @@ export function PurchasesPage() {
         supplier_id: Number(supplierId),
         expected_date: expectedDate || undefined,
         due_date: dueDate || undefined,
+        notes: orderNotes.trim() || undefined,
         ...(tutorialSession ? { tutorial_session_id: tutorialSession.id } : {}),
         items: orderItems.map(({ product_id, qty, cost }) => ({ product_id, qty, cost })),
       });
@@ -187,6 +193,7 @@ export function PurchasesPage() {
       setSupplierId('');
       setExpectedDate('');
       setDueDate('');
+      setOrderNotes('');
       setShowOrderModal(false);
       window.dispatchEvent(new CustomEvent('nova:tour-advance'));
     } catch (err) {
@@ -313,6 +320,24 @@ export function PurchasesPage() {
               Pagar
             </Button>
           )}
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            title="Descargar Orden de Compra PDF"
+            onClick={() => downloadPurchaseOrderPdf(r, suppliers.find((s) => s.id === r.supplier_id), settings)}
+          >
+            <FileText className="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            title="Historial de abonos CPP"
+            onClick={() => setHistoryTarget(r)}
+          >
+            <History className="h-3.5 w-3.5" />
+          </Button>
         </div>
       ),
     },
@@ -557,11 +582,60 @@ export function PurchasesPage() {
             )}
           </div>
 
+          <div>
+            <label htmlFor="order-notes" className="block text-sm font-medium mb-1">Notas / Referencia para fabricante</label>
+            <input
+              id="order-notes"
+              type="text"
+              value={orderNotes}
+              onChange={(e) => setOrderNotes(e.target.value)}
+              placeholder="Ej. Entrega en bodega matriz, tel. chofer..."
+              className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+            />
+          </div>
+
           <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
             <Button type="button" data-tour="purchase-cancel" variant="secondary" onClick={() => setShowOrderModal(false)}>Cancelar</Button>
             <Button type="submit" data-tour="purchase-save" loading={createPurchase.isPending}>Guardar pedido</Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(historyTarget)}
+        onClose={() => setHistoryTarget(null)}
+        title={`Historial de pagos · Compra #${historyTarget?.id ?? ''}`}
+        size="sm"
+      >
+        <div className="space-y-3 text-sm">
+          {historyTarget?.notes && (
+            <p className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-2.5 text-xs text-neutral-600 dark:text-neutral-300">
+              Notas: {historyTarget.notes}
+            </p>
+          )}
+          <div className="flex justify-between text-xs text-neutral-500 border-b border-neutral-200 dark:border-neutral-800 pb-2">
+            <span>Total pedido: <strong>{mxn(historyTarget?.total ?? 0)}</strong></span>
+            <span>Pagado: <strong className="text-emerald-600">{mxn(historyTarget?.paid ?? 0)}</strong></span>
+          </div>
+          {!(historyTarget?.payment_history?.length) ? (
+            <p className="text-xs text-neutral-500 text-center py-4">Sin abonos registrados todavía para esta compra.</p>
+          ) : (
+            <div className="space-y-2 max-h-60 overflow-y-auto">
+              {historyTarget.payment_history.map((ph, idx) => (
+                <div key={idx} className="flex items-center justify-between rounded-lg border border-neutral-200 dark:border-neutral-700 px-3 py-2 text-xs">
+                  <div>
+                    <p className="font-semibold capitalize">{ph.method}{ph.reference ? ` · Ref: ${ph.reference}` : ''}</p>
+                    <p className="text-neutral-500">{day(ph.day)}</p>
+                  </div>
+                  <span className="font-bold tabular-nums text-emerald-600">{mxn(ph.amount)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex justify-end pt-2">
+            <Button type="button" variant="secondary" onClick={() => setHistoryTarget(null)}>Cerrar</Button>
+          </div>
+        </div>
       </Modal>
 
       <Modal isOpen={Boolean(receiveTarget)} onClose={() => setReceiveTarget(null)} title={`Recibir mercancía · Compra #${receiveTarget?.id ?? ''}`} size="sm">

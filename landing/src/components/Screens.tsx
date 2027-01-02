@@ -77,7 +77,11 @@ const previewTabs = [
   },
 ] as const;
 
-export function Screens() {
+interface ScreensProps {
+  onTryDemo?: () => void;
+}
+
+export function Screens({ onTryDemo }: ScreensProps) {
   const [activeTab, setActiveTab] = useState<(typeof previewTabs)[number]['id']>('web');
   const currentPreview = previewTabs.find((tab) => tab.id === activeTab) ?? previewTabs[0];
   const PreviewIcon = currentPreview.icon;
@@ -196,7 +200,13 @@ export function Screens() {
                       <span>
                         <MapPin size={13} /> America/Matamoros · MXN
                       </span>
-                      <span className="mockup-chip">Sincronizado</span>
+                      <a
+                        className="mockup-chip"
+                        href="#contacto"
+                        onClick={() => onTryDemo?.()}
+                      >
+                        Probar demo 7 días →
+                      </a>
                     </div>
                   </div>
                 </div>

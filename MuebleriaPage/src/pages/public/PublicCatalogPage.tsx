@@ -4,6 +4,7 @@ import { Furniture3DViewer } from '@components/three/Furniture3DViewer';
 import { BrandLogo } from '@components/ui/BrandLogo';
 import { Badge, Button, Card, CardContent, QrBadge } from '@components/ui';
 import { inferShape3D, resolveDimensionsCm } from '@components/three/furnitureBuilder';
+import { getApiBaseUrl } from '@lib/api';
 import { mxn } from '@lib/utils/format';
 import { buildWhatsAppUrl } from '@lib/utils/whatsapp';
 import type { ProductRecord } from '@lib/types';
@@ -16,6 +17,7 @@ interface PublicCatalogResponse {
     city: string;
     phone: string;
     whatsapp_prefix: string;
+    public_catalog_url?: string;
   };
   products: ProductRecord[];
 }
@@ -26,9 +28,7 @@ interface PublicProductResponse {
 }
 
 function getApiBase(): string {
-  const fromEnv = (import.meta.env.VITE_API_URL as string | undefined) ?? '';
-  if (fromEnv) return `${fromEnv.replace(/\/$/, '')}/api`;
-  return '/api';
+  return getApiBaseUrl();
 }
 
 export function PublicCatalogPage() {
@@ -90,10 +90,17 @@ export function PublicCatalogPage() {
 
   const dims = activeProduct ? resolveDimensionsCm(activeProduct, inferShape3D(activeProduct)) : null;
   const installmentAmount = activeProduct && paymentsCount > 0 ? activeProduct.price_credit / paymentsCount : 0;
-  const shareUrl =
-    typeof window !== 'undefined' && activeProduct
-      ? `${window.location.origin}/catalogo/${activeProduct.id}`
+  const catalogOrigin = business?.public_catalog_url?.trim()
+    ? business.public_catalog_url.trim().replace(/\/$/, '')
+    : typeof window !== 'undefined' && window.location.protocol !== 'file:'
+      ? window.location.origin
       : '';
+  const shareUrl =
+    activeProduct && catalogOrigin
+      ? `${catalogOrigin}/catalogo/${activeProduct.id}`
+      : activeProduct
+        ? `NF-CAT-${activeProduct.id}`
+        : '';
 
   const waHref = activeProduct && business
     ? buildWhatsAppUrl(

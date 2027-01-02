@@ -15,6 +15,7 @@ import {
 } from '@components/ui';
 import { PageHeader } from '@components/layout';
 import {
+  useBranches,
   useCreateCustomer,
   useCreateQuote,
   useCreateSale,
@@ -78,12 +79,15 @@ export function NewSalePage() {
   const { user } = useAuth();
   const tutorialSession = useTutorialSession();
   const { data: settings } = useSettings();
+  const { data: branches = [] } = useBranches();
   const { data: products = [], isLoading: loadingProducts } = useProducts();
   const { data: customers = [], isLoading: loadingCustomers } = useCustomers();
   const createSale = useCreateSale();
   const createQuote = useCreateQuote();
   const createCustomer = useCreateCustomer();
 
+  const [branchId, setBranchId] = useState<string>('');
+  const [scanCode, setScanCode] = useState('');
   const [productQuery, setProductQuery] = useState('');
   const [selectedProductId, setSelectedProductId] = useState<string>('');
   const [selectedQty, setSelectedQty] = useState<number>(1);
@@ -316,6 +320,28 @@ export function NewSalePage() {
     return null;
   };
 
+  const handleScanSkuOrQr = (rawInput: string) => {
+    const clean = rawInput.trim();
+    if (!clean) return;
+    const idMatch = /(?:NF-SKU-|NF-CAT-|\/catalogo\/)(\d+)/i.exec(clean);
+    const found = idMatch
+      ? products.find((p) => p.id === Number(idMatch[1]))
+      : products.find((p) => p.sku.toLowerCase() === clean.toLowerCase() || p.name.toLowerCase() === clean.toLowerCase());
+    if (!found) {
+      toastHelpers.warning(`No se encontró mueble para código "${clean}"`);
+      return;
+    }
+    setCart((prev) => {
+      const existing = prev.find((item) => item.product.id === found.id);
+      if (existing) {
+        return prev.map((item) => (item.product.id === found.id ? { ...item, qty: item.qty + 1 } : item));
+      }
+      return [...prev, { product: found, qty: 1 }];
+    });
+    toastHelpers.success(`Escaneado y agregado: ${found.name}`);
+    setScanCode('');
+  };
+
   const handleConfirmSale = async () => {
     const validationError = validateBeforeSale();
     if (validationError) {
@@ -327,6 +353,7 @@ export function NewSalePage() {
     try {
       const res = await createSale.mutateAsync({
         customer_id: Number(customerId),
+        ...(branchId || branches[0]?.id ? { branch_id: Number(branchId || branches[0]?.id) } : {}),
         type: saleType,
         method,
         discount: discountNum,
@@ -416,6 +443,35 @@ export function NewSalePage() {
               }
             />
             <CardContent className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={scanCode}
+                  onChange={(e) => setScanCode(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleScanSkuOrQr(scanCode);
+                    }
+                  }}
+                  placeholder="Escanear código QR o clave SKU (Enter para agregar)..."
+                  className="flex-1 min-w-[220px] px-3 py-1.5 text-xs font-mono border border-primary-300 dark:border-primary-800 rounded-lg bg-primary-50/40 dark:bg-primary-950/20 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                />
+                {branches.length > 0 && (
+                  <select
+                    value={branchId || String(branches[0]?.id ?? '')}
+                    onChange={(e) => setBranchId(e.target.value)}
+                    aria-label="Sucursal de venta"
+                    className="px-3 py-1.5 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+                  >
+                    {branches.map((br) => (
+                      <option key={br.id} value={br.id}>
+                        Sucursal: {br.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
                 <input
                   type="search"
@@ -913,39 +969,6 @@ export function NewSalePage() {
                 <span>Precio de contado</span>
                 <span className="tabular-nums">{mxn(cashSubtotal)}</span>
               </div>
-              {isApartado && (
-                <div className="p-4 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label htmlFor="apartado-down" className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">
-                      Anticipo inicial ($)
-                    </label>
-                    <input
-                      id="apartado-down"
-                      type="number"
-                      min={0}
-                      step="any"
-                      value={downPayment}
-                      onChange={(e) => setDownPayment(e.target.value)}
-                      placeholder="0.00"
-                      className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="apartado-expires" className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">
-                      Fecha límite para liquidar o convertir
-                    </label>
-                    <input
-                      id="apartado-expires"
-                      type="date"
-                      value={apartadoExpiresAt}
-                      min={todayMatamorosIso()}
-                      onChange={(e) => setApartadoExpiresAt(e.target.value)}
-                      className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
-                    />
-                  </div>
-                </div>
-              )}
-
               {isCredit && (
                 <div className="flex justify-between text-neutral-600 dark:text-neutral-400">
                   <span>Cargo por crédito</span>
@@ -960,39 +983,6 @@ export function NewSalePage() {
                 <span className="font-semibold text-neutral-900 dark:text-neutral-100">Total venta</span>
                 <span className="text-2xl font-bold text-primary-700 dark:text-primary-300 tabular-nums">{mxn(total)}</span>
               </div>
-
-              {isApartado && (
-                <div className="p-4 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label htmlFor="apartado-down" className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">
-                      Anticipo inicial ($)
-                    </label>
-                    <input
-                      id="apartado-down"
-                      type="number"
-                      min={0}
-                      step="any"
-                      value={downPayment}
-                      onChange={(e) => setDownPayment(e.target.value)}
-                      placeholder="0.00"
-                      className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900 tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="apartado-expires" className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1">
-                      Fecha límite para liquidar o convertir
-                    </label>
-                    <input
-                      id="apartado-expires"
-                      type="date"
-                      value={apartadoExpiresAt}
-                      min={todayMatamorosIso()}
-                      onChange={(e) => setApartadoExpiresAt(e.target.value)}
-                      className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
-                    />
-                  </div>
-                </div>
-              )}
 
               {isCredit && (
                 <div className="mt-3 pt-3 border-t border-dashed border-neutral-200 dark:border-neutral-700 space-y-1.5 text-xs">
