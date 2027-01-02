@@ -396,10 +396,11 @@
   .nova-print-sheet {
     font-size: 10pt;
     line-height: 1.25;
-    padding: 0 !important;
+    padding: 12mm 14mm !important;
     margin: 0 !important;
     border: 0 !important;
     box-shadow: none !important;
+    box-sizing: border-box !important;
   }
 
   .nova-price-columns {
