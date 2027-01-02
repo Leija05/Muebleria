@@ -25,7 +25,7 @@ import { checkRoomItemIssues } from '@components/three/software3DRenderer';
 import { analyzePhotoLocally } from '@components/three/photoTo3D';
 import { useAnalyzeFurniturePhoto, useProducts, useSettings, useUpdateProduct } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
-import { mxn } from '@lib/utils/format';
+import { compressImageToDataUrl, mxn } from '@lib/utils/format';
 import { formatProductWhatsApp } from '@lib/utils/whatsapp';
 import type { ProductRecord } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
@@ -50,33 +50,6 @@ import {
   Download,
 } from 'lucide-react';
 import { cn } from '@lib/utils/cn';
-
-function compressImageToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const maxSide = 720;
-        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.8));
-      };
-      img.onerror = reject;
-      if (typeof reader.result === 'string') {
-        img.src = reader.result;
-      } else {
-        reject(new Error('Formato de imagen no válido'));
-      }
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
 
 const CATEGORIES = [
   { key: '', label: 'Todos' },
@@ -332,6 +305,48 @@ export function Showroom3DPage() {
     if (!activeProduct) return;
     const msg = formatProductWhatsApp(activeProduct, settings?.name ?? 'Mueblería');
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleExportSpec3D = () => {
+    if (!activeProduct?.spec_3d) {
+      toastHelpers.info('Este producto usa geometría paramétrica base; genera primero una reconstrucción IA para exportar spec_3d.');
+      return;
+    }
+    const blob = new Blob([JSON.stringify(activeProduct.spec_3d, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeProduct.sku || activeProduct.id}-modelo3d.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toastHelpers.success('Especificación 3D exportada');
+  };
+
+  const handleImportSpec3D = async (file?: File) => {
+    if (!file || !activeProduct) return;
+    try {
+      const raw = JSON.parse(await file.text()) as ProductRecord['spec_3d'];
+      if (!raw || typeof raw !== 'object' || !Array.isArray(raw.parts)) {
+        toastHelpers.error('Archivo de modelo 3D inválido');
+        return;
+      }
+      setLocalSpecOverride((prev) => ({ ...prev, [activeProduct.id]: raw }));
+      if (isAdmin) {
+        await updateProduct.mutateAsync({
+          id: activeProduct.id,
+          spec_3d: raw,
+          shape_3d: raw.shape_3d,
+          width_cm: raw.width_cm,
+          height_cm: raw.height_cm,
+          depth_cm: raw.depth_cm,
+        });
+      }
+      toastHelpers.success(`Modelo 3D importado (${raw.parts.length} piezas)`);
+    } catch {
+      toastHelpers.error('No se pudo leer el archivo JSON 3D');
+    }
   };
 
   return (
@@ -592,6 +607,21 @@ export function Showroom3DPage() {
                           <Button type="button" variant="outline" size="sm" leftIcon={<QrCode className="h-4 w-4" />} onClick={() => setShareQrProduct(activeProduct)}>
                             Compartir ficha + QR
                           </Button>
+                          <Button type="button" variant="outline" size="sm" leftIcon={<Download className="h-4 w-4" />} onClick={handleExportSpec3D}>
+                            Exportar 3D
+                          </Button>
+                          {isAdmin && (
+                            <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:bg-neutral-50 cursor-pointer">
+                              <Upload className="h-3.5 w-3.5 text-primary-700" />
+                              Importar 3D
+                              <input
+                                type="file"
+                                accept="application/json,.json"
+                                className="hidden"
+                                onChange={(e) => void handleImportSpec3D(e.target.files?.[0])}
+                              />
+                            </label>
+                          )}
                           <Button type="button" variant="outline" size="sm" leftIcon={<Share2 className="h-4 w-4" />} onClick={handleShareWhatsApp}>
                             WhatsApp
                           </Button>

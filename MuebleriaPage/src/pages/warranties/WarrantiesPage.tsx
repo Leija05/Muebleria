@@ -14,12 +14,12 @@ import {
   toastHelpers,
   type Column,
 } from '@components/ui';
-import { useUpdateWarranty, useWarranties } from '@hooks/useApi';
+import { useCreateWarranty, useSale, useSales, useUpdateWarranty, useWarranties } from '@hooks/useApi';
 import { useAuth } from '@lib/auth';
 import { day, formatFolio } from '@lib/utils/format';
 import type { WarrantyRecord } from '@lib/types';
 import type { Role } from '@lib/utils/constants';
-import { RefreshCw } from 'lucide-react';
+import { Plus, RefreshCw } from 'lucide-react';
 
 const STATUS_BADGE: Record<WarrantyRecord['status'], { label: string; variant: 'success' | 'warning' | 'info' | 'error' }> = {
   resuelta: { label: 'Resuelta', variant: 'success' },
@@ -32,13 +32,48 @@ export function WarrantiesPage() {
   const { user } = useAuth();
   const userRole = (user?.role as Role) ?? 'vendedor';
   const canEdit = userRole === 'admin' || userRole === 'bodega';
+  const canCreate = userRole === 'admin' || userRole === 'bodega' || userRole === 'vendedor';
 
   const { data: warranties = [], isLoading } = useWarranties();
+  const { data: sales = [] } = useSales(undefined);
+  const createWarranty = useCreateWarranty();
   const updateWarranty = useUpdateWarranty();
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [editing, setEditing] = useState<WarrantyRecord | null>(null);
+  const [showNewModal, setShowNewModal] = useState(false);
+  const [selectedSaleId, setSelectedSaleId] = useState('');
+  const [selectedSaleItemId, setSelectedSaleItemId] = useState('');
+  const [newIssue, setNewIssue] = useState('');
+  const { data: selectedSaleDetail } = useSale(selectedSaleId || undefined);
+
+  const deliveredSales = useMemo(
+    () => sales.filter((s) => s.status !== 'cancelada' && (s.delivered_qty ?? 0) > 0),
+    [sales]
+  );
+  const deliveredSaleItems = useMemo(
+    () => (selectedSaleDetail?.items ?? []).filter((it) => (it.delivered_qty ?? 0) > 0),
+    [selectedSaleDetail]
+  );
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedSaleItemId || !newIssue.trim()) return;
+    try {
+      await createWarranty.mutateAsync({
+        sale_item_id: Number(selectedSaleItemId),
+        issue: newIssue.trim(),
+      });
+      toastHelpers.success('Garantía registrada correctamente');
+      setShowNewModal(false);
+      setSelectedSaleId('');
+      setSelectedSaleItemId('');
+      setNewIssue('');
+    } catch (err) {
+      toastHelpers.error(err instanceof Error ? err.message : 'No se pudo registrar la garantía');
+    }
+  };
 
   const form = useForm<{ status: WarrantyRecord['status']; resolution: string }>();
 
@@ -121,7 +156,14 @@ export function WarrantiesPage() {
     <div className="space-y-6">
       <PageHeader
         title="Garantías"
-        description="Seguimiento de reclamaciones y devoluciones con proveedor (se reportan desde el detalle de venta)"
+        description="Seguimiento de reclamaciones y devoluciones con proveedor"
+        actions={
+          canCreate && (
+            <Button type="button" size="sm" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setShowNewModal(true)}>
+              Nueva garantía
+            </Button>
+          )
+        }
       />
 
       <Card>
@@ -191,6 +233,64 @@ export function WarrantiesPage() {
             <Button type="submit" loading={updateWarranty.isPending}>
               Guardar cambios
             </Button>
+          </div>
+        </form>
+      </Modal>
+      <Modal isOpen={showNewModal} onClose={() => setShowNewModal(false)} title="Reportar garantía" size="sm">
+        <form onSubmit={(e) => void handleCreateSubmit(e)} className="space-y-4">
+          <div>
+            <label htmlFor="war-sale" className="block text-sm font-medium mb-1">Venta con entrega</label>
+            <select
+              id="war-sale"
+              value={selectedSaleId}
+              onChange={(e) => {
+                setSelectedSaleId(e.target.value);
+                setSelectedSaleItemId('');
+              }}
+              required
+              className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+            >
+              <option value="">Selecciona una venta...</option>
+              {deliveredSales.map((s) => (
+                <option key={s.id} value={s.id}>
+                  #{formatFolio(s.id)} · {s.customer} ({s.delivered_qty} entreg.)
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="war-item" className="block text-sm font-medium mb-1">Mueble entregado</label>
+            <select
+              id="war-item"
+              value={selectedSaleItemId}
+              onChange={(e) => setSelectedSaleItemId(e.target.value)}
+              disabled={!selectedSaleId || deliveredSaleItems.length === 0}
+              required
+              className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+            >
+              <option value="">Selecciona el mueble...</option>
+              {deliveredSaleItems.map((it) => (
+                <option key={it.id} value={it.id}>
+                  {it.name} ({it.delivered_qty} entreg.)
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="war-issue" className="block text-sm font-medium mb-1">Descripción de la falla</label>
+            <textarea
+              id="war-issue"
+              required
+              rows={3}
+              value={newIssue}
+              onChange={(e) => setNewIssue(e.target.value)}
+              placeholder="Ej. Pata aflojada o daño en tela"
+              className="w-full px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-900"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+            <Button type="button" variant="secondary" onClick={() => setShowNewModal(false)}>Cancelar</Button>
+            <Button type="submit" loading={createWarranty.isPending}>Registrar garantía</Button>
           </div>
         </form>
       </Modal>

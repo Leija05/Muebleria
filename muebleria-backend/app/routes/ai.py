@@ -1246,3 +1246,59 @@ Evita que los muebles se salgan de la sala o se traslapen. Deja un pasillo libre
         "explanation": str(raw.get("explanation") or "")[:400],
         "items": items,
     }
+
+
+@router.post("/ai/daily-brief")
+async def ai_daily_brief(user: dict[str, Any] = Depends(require_roles())):
+    from .sales import summarize
+
+    day_str = today()
+    ctx = _business_context(user)
+    active_sales = summarize(find("sales", {"status": "activa", "tutorial_session_id": {"$exists": False}}))
+    overdue_sales = [s for s in active_sales if s.get("overdue", 0) > 0]
+    promises_today = [s for s in active_sales if s.get("promised_today")]
+    payments_today = find("payments", {"day": day_str, "voided": {"$ne": True}, "tutorial_session_id": {"$exists": False}})
+    collected_today = round(sum(float(p.get("amount") or 0) for p in payments_today), 2)
+
+    metrics = {
+        "day": day_str,
+        "ventas_hoy": ctx.get("ventas_hoy", 0),
+        "total_ventas_hoy": round(float(ctx.get("total_ventas_hoy", 0)), 2),
+        "cobrado_hoy": collected_today,
+        "por_cobrar": ctx.get("por_cobrar", 0),
+        "cuentas_vencidas": len(overdue_sales),
+        "monto_vencido": round(sum(float(s.get("overdue") or 0) for s in overdue_sales), 2),
+        "promesas_hoy": len(promises_today),
+        "entregas_pendientes": ctx.get("entregas_pendientes", 0),
+        "stock_bajo": len(ctx.get("stock_bajo") or []),
+    }
+
+    fallback_lines = [
+        f"Corte ejecutivo al {day_str}:",
+        f"- Ventas registradas hoy: {metrics['ventas_hoy']} por ${metrics['total_ventas_hoy']:,.2f} MXN · Cobrado en caja: ${metrics['cobrado_hoy']:,.2f} MXN.",
+        f"- Cartera por cobrar: ${metrics['por_cobrar']:,.2f} MXN ({metrics['cuentas_vencidas']} cuentas vencidas por ${metrics['monto_vencido']:,.2f} MXN; {metrics['promesas_hoy']} promesas de pago para hoy).",
+        f"- Logística e inventario: {metrics['entregas_pendientes']} entregas abiertas y {metrics['stock_bajo']} producto(s) con existencia baja.",
+        "- Recomendación prioritaria: dar seguimiento por WhatsApp a las cuentas vencidas con promesa para hoy y reabastecer los SKUs críticos antes de programar ruta.",
+    ]
+    local_summary = "\n".join(fallback_lines)
+
+    prompt = (
+        "Eres director comercial de Nova Furniture (México). Redacta un resumen ejecutivo del día en español, "
+        "con máximo 5 viñetas claras, tono directo para el dueño y 1 prioridad concreta accionable, usando SOLO estas métricas JSON:\n"
+        + json.dumps(metrics, ensure_ascii=False)
+    )
+    try:
+        res = call_ai(prompt=prompt, want_json=False)
+        return {
+            "summary": str(res["result"]).strip() or local_summary,
+            "provider": res["provider"],
+            "source": "ai",
+            "metrics": metrics,
+        }
+    except Exception:
+        return {
+            "summary": local_summary,
+            "provider": "resumen_local",
+            "source": "local",
+            "metrics": metrics,
+        }

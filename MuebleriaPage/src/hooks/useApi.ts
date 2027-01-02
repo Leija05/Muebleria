@@ -670,6 +670,16 @@ export function useAIRoomLayout() {
   });
 }
 
+export function useAIDailyBrief() {
+  return useMutation<
+    { summary: string; provider: string; source: 'ai' | 'local'; metrics: Record<string, number | string> },
+    ApiError,
+    void
+  >({
+    mutationFn: () => api.post('/ai/daily-brief', {}),
+  });
+}
+
 export function useDriverLocations(enabled = true) {
   return useQuery<DriverLocationsResponse, ApiError>({
     queryKey: ['driver-locations'],

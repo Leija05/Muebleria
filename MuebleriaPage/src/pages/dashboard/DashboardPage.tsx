@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Card,
@@ -7,9 +8,10 @@ import {
   KpiCard,
   Badge,
   EmptyState,
+  toastHelpers,
 } from '@components/ui';
 import { PageHeader } from '@components/layout';
-import { useDashboardStats } from '@hooks/useApi';
+import { useAIDailyBrief, useDashboardStats } from '@hooks/useApi';
 import { mxn } from '@lib/utils/format';
 import {
   DollarSign,
@@ -23,6 +25,8 @@ import {
   RefreshCw,
   ArrowRight,
   BarChart3,
+  Sparkles,
+  Copy,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -37,6 +41,9 @@ import {
 export function DashboardPage() {
   const navigate = useNavigate();
   const { data, isLoading, isError, error, refetch } = useDashboardStats();
+  const dailyBrief = useAIDailyBrief();
+  const [briefText, setBriefText] = useState<string>('');
+  const [briefSource, setBriefSource] = useState<string>('');
 
   return (
     <div className="space-y-6 stagger-in">
@@ -143,6 +150,58 @@ export function DashboardPage() {
           onClick={() => navigate('/compras')}
         />
       </div>
+
+      <Card className="border-primary-200/80 dark:border-primary-900/50">
+        <CardHeader
+          title="Resumen ejecutivo del día"
+          description="Diagnóstico inmediato de ventas, cobranza vencida, entregas y reabasto"
+          action={
+            <div className="flex flex-wrap gap-2">
+              {briefText && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  leftIcon={<Copy className="h-4 w-4" />}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(briefText);
+                    toastHelpers.success('Resumen copiado para compartir');
+                  }}
+                >
+                  Copiar
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                leftIcon={<Sparkles className="h-4 w-4" />}
+                loading={dailyBrief.isPending}
+                onClick={() =>
+                  void dailyBrief
+                    .mutateAsync()
+                    .then((res) => {
+                      setBriefText(res.summary);
+                      setBriefSource(res.provider);
+                    })
+                    .catch((err) => toastHelpers.error(err instanceof Error ? err.message : 'No se pudo generar el resumen'))
+                }
+              >
+                {briefText ? 'Regenerar resumen' : 'Generar resumen IA'}
+              </Button>
+            </div>
+          }
+        />
+        {briefText && (
+          <CardContent>
+            <div className="rounded-xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200 dark:border-neutral-700 p-4 text-sm whitespace-pre-line leading-relaxed">
+              {briefText}
+              {briefSource && (
+                <p className="mt-2 text-[11px] text-neutral-400 font-mono uppercase">Fuente: {briefSource}</p>
+              )}
+            </div>
+          </CardContent>
+        )}
+      </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
         <Card className="lg:col-span-3">

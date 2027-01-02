@@ -1883,6 +1883,15 @@ def test_ola2b_public_catalog_no_pii_or_cost(monkeypatch):
     assert det_res.status_code == 200
     assert "cost" not in det_res.json()["product"]
 
+    # Ola 2C IMP-12: Resumen ejecutivo diario (solo admin, fallback local si no hay key IA)
+    assert client.post("/api/users", headers=h, json={"username": "vend2c", "name": "Vendedor", "password": "Password1!", "role": "vendedor"}).status_code == 200
+    vend_tok = client.post("/api/login", json={"username": "vend2c", "password": "Password1!"}).json()["token"]
+    assert client.post("/api/ai/daily-brief", headers={"Authorization": f"Bearer {vend_tok}"}).status_code == 403
+    brief_res = client.post("/api/ai/daily-brief", headers=h)
+    assert brief_res.status_code == 200
+    assert "Corte ejecutivo" in brief_res.json()["summary"] and "metrics" in brief_res.json()
+
+
 
 
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import '../design_system.dart';
@@ -15,8 +16,11 @@ class SalesPage extends StatefulWidget {
 
 class _SalesPageState extends State<SalesPage> {
   final _search = TextEditingController();
+  String _section = 'ventas';
   String _filter = 'todas';
   Future<List<SaleSummary>>? _future;
+  Future<List<Map<String, dynamic>>>? _quotesFuture;
+  Future<List<Customer>>? _customersFuture;
 
   @override
   void initState() {
@@ -32,18 +36,30 @@ class _SalesPageState extends State<SalesPage> {
 
   Future<void> _reload() async {
     final q = _search.text.trim();
-    final future = Api.getList('/sales', q.isEmpty ? null : {'q': q})
+    final salesFuture = Api.getList('/sales', q.isEmpty ? null : {'q': q})
         .then((rows) => rows.map(SaleSummary.fromJson).toList());
+    final quotesFuture = Api.getList('/quotes')
+        .then((rows) => rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList());
+    final customersFuture = Api.getList('/customers', q.isEmpty ? null : {'q': q})
+        .then((rows) => rows.map(Customer.fromJson).toList());
     setState(() {
-      _future = future;
+      _future = salesFuture;
+      _quotesFuture = quotesFuture;
+      _customersFuture = customersFuture;
     });
-    await future.catchError((_) => <SaleSummary>[]);
+    await Future.wait([
+      salesFuture.catchError((_) => <SaleSummary>[]),
+      quotesFuture.catchError((_) => <Map<String, dynamic>>[]),
+      customersFuture.catchError((_) => <Customer>[]),
+    ]);
   }
 
   List<SaleSummary> _applyFilter(List<SaleSummary> rows) {
     switch (_filter) {
       case 'activas':
         return rows.where((s) => s.status == 'activa').toList();
+      case 'apartados':
+        return rows.where((s) => s.status == 'apartado').toList();
       case 'liquidadas':
         return rows.where((s) => s.status == 'liquidada').toList();
       case 'vencidas':
@@ -63,30 +79,165 @@ class _SalesPageState extends State<SalesPage> {
     if (mounted) _reload();
   }
 
-  Future<void> _newSale() async {
+  Future<void> _newSale([Map<String, dynamic>? quoteSeed]) async {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => NewSaleSheet(onCreated: _reload),
+      builder: (_) => NewSaleSheet(onCreated: _reload, quoteSeed: quoteSeed),
     );
     if (mounted) _reload();
+  }
+
+  Future<void> _newCustomerDialog() async {
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final addrCtrl = TextEditingController();
+    try {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Nuevo cliente'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: nameCtrl, decoration: fieldDecoration('Nombre completo')),
+              const SizedBox(height: 10),
+              TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: fieldDecoration('Teléfono')),
+              const SizedBox(height: 10),
+              TextField(controller: addrCtrl, decoration: fieldDecoration('Domicilio (opcional)')),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
+          ],
+        ),
+      );
+      if (ok != true || nameCtrl.text.trim().isEmpty || phoneCtrl.text.trim().isEmpty) return;
+      await Api.post('/customers', {
+        'name': nameCtrl.text.trim(),
+        'phone': phoneCtrl.text.trim(),
+        if (addrCtrl.text.trim().isNotEmpty) 'address': addrCtrl.text.trim(),
+      });
+      if (mounted) {
+        toast(context, 'Cliente registrado');
+        _reload();
+      }
+    } catch (e) {
+      if (mounted) toast(context, e, error: true);
+    } finally {
+      nameCtrl.dispose();
+      phoneCtrl.dispose();
+      addrCtrl.dispose();
+    }
+  }
+
+  Future<void> _editCreditDialog(Customer c) async {
+    bool approved = c.creditApproved;
+    final limitCtrl = TextEditingController(text: c.creditLimit.toStringAsFixed(0));
+    try {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setS) => AlertDialog(
+            title: Text('Crédito · ${c.name}'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SwitchListTile(
+                  value: approved,
+                  onChanged: (v) => setS(() => approved = v),
+                  title: const Text('Crédito aprobado'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+                TextField(
+                  controller: limitCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: fieldDecoration('Límite de crédito (MXN)'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
+            ],
+          ),
+        ),
+      );
+      if (ok != true) return;
+      await Api.put('/customers/${c.id}/credit', {
+        'id_checked': true,
+        'credit_approved': approved,
+        'credit_limit': double.tryParse(limitCtrl.text.trim()) ?? 0,
+      });
+      if (mounted) {
+        toast(context, 'Límite crediticio actualizado');
+        _reload();
+      }
+    } catch (e) {
+      if (mounted) toast(context, e, error: true);
+    } finally {
+      limitCtrl.dispose();
+    }
+  }
+
+  Future<void> _shareQuoteWhatsApp(Map<String, dynamic> q) async {
+    final items = (q['items'] as List? ?? []).whereType<Map>().toList();
+    final lines = items.map((i) => '• ${i['qty']}x ${i['name']}').join('\n');
+    final msg = [
+      'Hola ${q['customer'] ?? ''}, te compartimos tu cotización #${q['id']} de *Nova Furniture*:',
+      lines,
+      'Contado: ${money(q['total_cash'])} | Crédito: ${money(q['total_credit'])}',
+      'Vigencia hasta: ${formatDay('${q['valid_until'] ?? ''}')}',
+    ].join('\n\n');
+    final uri = Uri.parse('https://wa.me/?text=${Uri.encodeComponent(msg)}');
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (mounted) toast(context, 'No se pudo abrir WhatsApp', error: true);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final canCreate = Session.can(['vendedor']);
     return Scaffold(
-      floatingActionButton: canCreate
-          ? FloatingActionButton.extended(
-              onPressed: _newSale,
-              icon: const Icon(Icons.add),
-              label: const Text('Nueva venta'),
-            )
-          : null,
-      body: RefreshIndicator(
-        onRefresh: _reload,
-        child: FutureBuilder<List<SaleSummary>>(
+      floatingActionButton: _section == 'clientes'
+          ? (canCreate
+              ? FloatingActionButton.extended(
+                  onPressed: _newCustomerDialog,
+                  icon: const Icon(Icons.person_add_outlined),
+                  label: const Text('Nuevo cliente'),
+                )
+              : null)
+          : (canCreate
+              ? FloatingActionButton.extended(
+                  onPressed: () => _newSale(),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Nueva venta'),
+                )
+              : null),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+            child: SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'ventas', label: Text('Ventas'), icon: Icon(Icons.receipt_long_outlined, size: 17)),
+                ButtonSegment(value: 'cotizaciones', label: Text('Cotizac.'), icon: Icon(Icons.request_quote_outlined, size: 17)),
+                ButtonSegment(value: 'clientes', label: Text('Clientes'), icon: Icon(Icons.people_outline, size: 17)),
+              ],
+              selected: {_section},
+              onSelectionChanged: (s) => setState(() => _section = s.first),
+            ),
+          ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _reload,
+              child: _section == 'cotizaciones'
+                  ? _buildQuotesList()
+                  : _section == 'clientes'
+                      ? _buildCustomersList()
+                      : FutureBuilder<List<SaleSummary>>(
           future: _future,
           builder: (context, snap) {
             if (snap.connectionState != ConnectionState.done || !snap.hasData) {
@@ -167,6 +318,7 @@ class _SalesPageState extends State<SalesPage> {
                       for (final f in [
                         ['todas', 'Todas'],
                         ['activas', 'Activas'],
+                        ['apartados', 'Apartados'],
                         ['liquidadas', 'Liquidadas'],
                         ['vencidas', 'Vencidas'],
                       ])
@@ -204,9 +356,165 @@ class _SalesPageState extends State<SalesPage> {
             );
           },
         ),
+            ),
+          ),
+        ],
       ),
     );
   }
+
+  Widget _buildQuotesList() => FutureBuilder<List<Map<String, dynamic>>>(
+        future: _quotesFuture,
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done || !snap.hasData) {
+            if (snap.hasError) {
+              return SingleChildScrollView(child: ErrorState(error: snap.error!, onRetry: _reload));
+            }
+            return const LoadingView(message: 'Cargando cotizaciones...');
+          }
+          final quotes = snap.data!;
+          if (quotes.isEmpty) {
+            return const EmptyState(
+              icon: Icons.request_quote_outlined,
+              title: 'Sin cotizaciones',
+              message: 'Arma un carrito en Nueva venta y guárdalo como cotización.',
+            );
+          }
+          return ListView(
+            primary: false,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 96),
+            children: [
+              SectionHeader(title: 'Cotizaciones', subtitle: '${quotes.length} registradas'),
+              const SizedBox(height: 10),
+              ...quotes.map((q) {
+                final converted = q['status'] == 'convertida';
+                final items = (q['items'] as List? ?? []).whereType<Map>().toList();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: AppCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Cotización #${q['id']} · ${q['customer'] ?? 'Cliente'}',
+                                style: const TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                            StatusChip(
+                              label: converted ? 'Convertida' : 'Hasta ${formatDay('${q['valid_until'] ?? ''}')}',
+                              color: converted ? AppColors.info : AppColors.success,
+                              compact: true,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          items.map((i) => '${i['qty']}x ${i['name']}').join(', '),
+                          style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Contado ${money(q['total_cash'])} · Créd. ${money(q['total_credit'])}',
+                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Enviar por WhatsApp',
+                                  icon: const Icon(Icons.chat_outlined, size: 20, color: AppColors.success),
+                                  onPressed: () => _shareQuoteWhatsApp(q),
+                                ),
+                                if (!converted)
+                                  FilledButton.tonal(
+                                    onPressed: () => _newSale(q),
+                                    child: const Text('Vender'),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ],
+          );
+        },
+      );
+
+  Widget _buildCustomersList() => FutureBuilder<List<Customer>>(
+        future: _customersFuture,
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done || !snap.hasData) {
+            if (snap.hasError) {
+              return SingleChildScrollView(child: ErrorState(error: snap.error!, onRetry: _reload));
+            }
+            return const LoadingView(message: 'Cargando clientes...');
+          }
+          final customers = snap.data!;
+          final q = _search.text.trim().toLowerCase();
+          final filtered = customers
+              .where((c) => q.isEmpty || c.name.toLowerCase().contains(q) || c.phone.contains(q))
+              .toList();
+          return ListView(
+            primary: false,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 96),
+            children: [
+              TextField(
+                controller: _search,
+                onChanged: (_) => setState(() {}),
+                decoration: fieldDecoration('Buscar cliente o teléfono', prefix: const Icon(Icons.search)),
+              ),
+              const SizedBox(height: 12),
+              SectionHeader(title: 'Directorio y crédito', subtitle: '${filtered.length} clientes'),
+              const SizedBox(height: 10),
+              ...filtered.map(
+                (c) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: AppCard(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(c.name, style: const TextStyle(fontWeight: FontWeight.w800)),
+                              if (c.phone.isNotEmpty)
+                                Text(c.phone, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                              if (c.address.isNotEmpty)
+                                Text(c.address, style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                              const SizedBox(height: 6),
+                              StatusChip(
+                                label: c.creditApproved ? 'Crédito ${money(c.creditLimit)}' : 'Solo contado',
+                                color: c.creditApproved ? AppColors.success : AppColors.outline,
+                                compact: true,
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (Session.role == 'admin')
+                          IconButton(
+                            tooltip: 'Aprobar o ajustar crédito',
+                            icon: const Icon(Icons.credit_score_outlined),
+                            onPressed: () => _editCreditDialog(c),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      );
 }
 
 class _SaleCard extends StatelessWidget {
@@ -957,8 +1265,9 @@ class _SaleLine {
 
 class NewSaleSheet extends StatefulWidget {
   final VoidCallback onCreated;
+  final Map<String, dynamic>? quoteSeed;
 
-  const NewSaleSheet({super.key, required this.onCreated});
+  const NewSaleSheet({super.key, required this.onCreated, this.quoteSeed});
 
   @override
   State<NewSaleSheet> createState() => _NewSaleSheetState();
@@ -987,13 +1296,41 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
   }
 
   void _reloadData() {
+    final seedCustId = widget.quoteSeed?['customer_id'];
+    final seedItems = (widget.quoteSeed?['items'] as List? ?? []).whereType<Map>().toList();
     setState(() {
-      _customersFuture = Api.getList('/customers')
-          .then((rows) => rows.map(Customer.fromJson).toList());
-      _productsFuture = Api.getList('/products')
-          .then((rows) {
-            final list = rows.map(Product.fromJson).toList();
-            if (Session.tutorialSessionId != null && _lines.isEmpty && list.isNotEmpty) {
+      _customersFuture = Api.getList('/customers').then((rows) {
+        final list = rows.map(Customer.fromJson).toList();
+        if (_customer == null && seedCustId != null) {
+          for (final c in list) {
+            if (c.id == (seedCustId as num).toInt()) {
+              _customer = c;
+              break;
+            }
+          }
+        }
+        return list;
+      });
+      _productsFuture = Api.getList('/products').then((rows) {
+        final list = rows.map(Product.fromJson).toList();
+        if (_lines.isEmpty && seedItems.isNotEmpty) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || _lines.isNotEmpty) return;
+            setState(() {
+              for (final si in seedItems) {
+                final pid = (si['product_id'] as num?)?.toInt();
+                final match = list.cast<Product?>().firstWhere((p) => p?.id == pid, orElse: () => null);
+                if (match != null) {
+                  final line = _SaleLine(match);
+                  line.qty.text = '${si['qty'] ?? 1}';
+                  _lines.add(line);
+                }
+              }
+            });
+          });
+          return list;
+        }
+        if (Session.tutorialSessionId != null && _lines.isEmpty && list.isNotEmpty) {
               Product? candidate;
               for (final p in list) {
                 if (Session.tutorialProductId != null && p.id == Session.tutorialProductId && p.available > 0) {
@@ -1104,6 +1441,7 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
       'discount': _discountValue,
       'down_payment': _downValue,
       'method': _method,
+      if (widget.quoteSeed?['id'] != null) 'quote_id': widget.quoteSeed!['id'],
       if (Session.tutorialSessionId != null) 'tutorial_session_id': Session.tutorialSessionId,
     };
     if (_type == 'credito') {
@@ -1122,6 +1460,37 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
         Session.emitTourAction('sale_created');
       }
       toast(context, 'Venta #${res is Map ? res['id'] : ''} registrada');
+    } catch (e) {
+      if (mounted) toast(context, e, error: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _saveQuote() async {
+    if (_customer == null) {
+      toast(context, 'Selecciona un cliente', error: true);
+      return;
+    }
+    final items = _lines
+        .where((l) => l.quantity > 0)
+        .map((l) => {'product_id': l.product.id, 'qty': l.quantity})
+        .toList();
+    if (items.isEmpty) {
+      toast(context, 'Agrega al menos un producto', error: true);
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      final res = await Api.post('/quotes', {
+        'customer_id': _customer!.id,
+        'items': items,
+        if (Session.tutorialSessionId != null) 'tutorial_session_id': Session.tutorialSessionId,
+      });
+      if (!mounted) return;
+      Navigator.pop(context);
+      widget.onCreated();
+      toast(context, 'Cotización #${res is Map ? res['id'] : ''} guardada');
     } catch (e) {
       if (mounted) toast(context, e, error: true);
     } finally {
@@ -1619,6 +1988,12 @@ class _NewSaleSheetState extends State<NewSaleSheet> {
                   label: Text(_saving ? 'Guardando...' : 'Registrar venta'),
                   style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 16)),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _saving ? null : _saveQuote,
+                  icon: const Icon(Icons.request_quote_outlined),
+                  label: const Text('Guardar como cotización'),
                 ),
               ],
             ),

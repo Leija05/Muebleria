@@ -12,25 +12,12 @@ import {
   useProducts,
 } from '@hooks/useApi';
 import { api } from '@lib/api';
+import { compressImageToDataUrl } from '@lib/utils/format';
 import type { FurnitureSpec3D, ProductRecord } from '@lib/types';
 import {
   Camera, Sparkles, Upload, Wand2, Bot, Copy, Send, Box, LayoutGrid, X,
   CheckCircle2, Loader2, MessageSquare, FileText, Ruler, Palette,
 } from 'lucide-react';
-
-async function compressImage(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const maxSide = 800;
-  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('No se pudo procesar la imagen');
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return canvas.toDataURL('image/jpeg', 0.78);
-}
 
 interface PendingAction {
   type: string;
@@ -87,7 +74,7 @@ export function AIStudioPage() {
     const images = Array.from(files ?? []).filter((file) => file.type.startsWith('image/')).slice(0, 4);
     if (!images.length) return;
     try {
-      const urls = await Promise.all(images.map(compressImage));
+      const urls = await Promise.all(images.map((f) => compressImageToDataUrl(f, 800, 0.78)));
       if (!urls.length) return;
       setPhotoUrls((current) => [...current, ...urls].slice(0, 4));
       setPhotoUrl((current) => current || (urls[0] ?? ''));
