@@ -84,3 +84,26 @@ def test_road_distance_matrix_no_cache_on_error_and_safe_duration(monkeypatch):
     assert mat["duration_min"][0][1] <= 10.0
 
 
+def test_photon_does_not_send_unsupported_lang_es(monkeypatch):
+    from app.routes import geo as geo_mod
+
+    geo_mod._geocode_cache.clear()
+    seen_urls: list[str] = []
+
+    def fake_fetch(url: str, timeout_s: float = 8.0):
+        seen_urls.append(url)
+        return {
+            "features": [
+                {
+                    "geometry": {"coordinates": [-99.5191, 27.48149]},
+                    "properties": {"name": "Av. Niños Héroes", "city": "Nuevo Laredo"},
+                }
+            ]
+        }
+
+    monkeypatch.setattr("app.routes.geo._fetch_json", fake_fetch)
+    hit = geocode_address("Av. Niños Héroes 2021, Nuevo Laredo, Tamps")
+    assert hit is not None
+    assert seen_urls and "lang=es" not in seen_urls[0]
+
+

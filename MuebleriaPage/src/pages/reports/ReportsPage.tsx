@@ -67,7 +67,7 @@ export function ReportsPage() {
             onClick={handleExportProducts}
             disabled={!data?.top_products?.length}
           >
-            Exportar top productos
+            Excel top productos
           </Button>
         }
       />

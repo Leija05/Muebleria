@@ -41,7 +41,7 @@ export function LiveDriversMap({
     if (typeof branch.lat === 'number' && typeof branch.lng === 'number') {
       return { lat: branch.lat, lng: branch.lng };
     }
-    return { lat: 27.4858, lng: -99.5075 };
+    return { lat: 27.48149, lng: -99.5191 };
   });
   const [failedTiles, setFailedTiles] = useState<Record<string, boolean>>({});
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -364,9 +364,22 @@ export function LiveDriversMap({
       </div>
 
       {/* Selector rápido */}
-      {driversWithCoords.length > 0 && (
+      {(driversWithCoords.length > 0 || (typeof branch.lat === 'number' && typeof branch.lng === 'number')) && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="text-neutral-500 font-medium">Centrar mapa en:</span>
+          {typeof branch.lat === 'number' && typeof branch.lng === 'number' && (
+            <button
+              type="button"
+              onClick={() => {
+                setCenter({ lat: branch.lat!, lng: branch.lng! });
+                setZoom(16);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 border border-[#b4532a]/40 bg-[#b4532a]/10 text-[#b4532a] dark:text-amber-300 text-xs font-semibold hover:bg-[#b4532a]/20 transition-colors"
+            >
+              <Store className="h-3 w-3" />
+              Ir a sucursal
+            </button>
+          )}
           {driversWithCoords.map((d) => (
             <button
               key={d.user_id}

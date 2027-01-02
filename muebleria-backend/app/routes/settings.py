@@ -150,11 +150,41 @@ def available_providers(stored: dict[str, Any] | None = None) -> list[str]:
     return [k for k in AI_PROVIDER_LIST if status_map[k]["configured"]]
 
 
+DEFAULT_BRANCH_COORDS = {"lat": 27.48149, "lng": -99.5191}
+LEGACY_DEFAULT_BRANCH_COORDS = {"lat": 27.4858, "lng": -99.5075}
+
+
+def _is_default_ninos_heroes_address(merged: dict[str, Any]) -> bool:
+    addr = str(merged.get("address") or "").lower()
+    city = str(merged.get("city") or "").lower()
+    return ("niños héroes" in addr or "ninos heroes" in addr) and "2021" in addr and "nuevo laredo" in city
+
+
+def _is_legacy_fallback_coords(coords: dict[str, float] | None) -> bool:
+    if not coords:
+        return False
+    return (
+        abs(coords["lat"] - LEGACY_DEFAULT_BRANCH_COORDS["lat"]) < 0.00025
+        and abs(coords["lng"] - LEGACY_DEFAULT_BRANCH_COORDS["lng"]) < 0.00025
+    )
+
+
 def branch_location() -> dict[str, Any]:
     stored = out(col("settings").find_one({"_id": 1})) or {}
     merged = {**DEFAULT_SETTINGS, **stored}
     address = ", ".join(x for x in [merged.get("address"), merged.get("city")] if x)
     coords = parse_coords({"lat": merged.get("branch_lat"), "lng": merged.get("branch_lng")})
+    is_default_addr = _is_default_ninos_heroes_address(merged)
+
+    if is_default_addr and (not coords or _is_legacy_fallback_coords(coords)):
+        coords = dict(DEFAULT_BRANCH_COORDS)
+        if stored and _is_legacy_fallback_coords(parse_coords({"lat": stored.get("branch_lat"), "lng": stored.get("branch_lng")})):
+            col("settings").update_one(
+                {"_id": 1},
+                {"$set": {"branch_lat": coords["lat"], "branch_lng": coords["lng"]}},
+                upsert=True,
+            )
+
     if not coords and address:
         found = geocode_address(address)
         if found:
@@ -165,7 +195,7 @@ def branch_location() -> dict[str, Any]:
                 upsert=True,
             )
     if not coords and "nuevo laredo" in address.lower():
-        coords = {"lat": 27.4858, "lng": -99.5075}
+        coords = dict(DEFAULT_BRANCH_COORDS)
     return {
         "lat": coords["lat"] if coords else None,
         "lng": coords["lng"] if coords else None,
@@ -251,13 +281,34 @@ async def update_settings(request: Request, user: dict[str, Any] = Depends(requi
                 if stored.get("ai_provider") == k or (k == "gemini" and stored.get("ai_provider") in (None, "auto", "gemini")):
                     ai_key = ""
 
+    next_address = opt(b.get("address")) or stored.get("address") or DEFAULT_SETTINGS["address"]
+    next_city = opt(b.get("city")) or stored.get("city") or DEFAULT_SETTINGS["city"]
+    address_changed = (
+        ("address" in b and next_address != (stored.get("address") or DEFAULT_SETTINGS["address"]))
+        or ("city" in b and next_city != (stored.get("city") or DEFAULT_SETTINGS["city"]))
+    )
+    coords_explicitly_cleared = (
+        ("branch_lat" in b or "branch_lng" in b)
+        and b.get("branch_lat") in (None, "")
+        and b.get("branch_lng") in (None, "")
+    )
+    if coords:
+        next_branch_lat: float | None = coords["lat"]
+        next_branch_lng: float | None = coords["lng"]
+    elif coords_explicitly_cleared or address_changed:
+        next_branch_lat = None
+        next_branch_lng = None
+    else:
+        next_branch_lat = stored.get("branch_lat")
+        next_branch_lng = stored.get("branch_lng")
+
     nxt = {
         "name": opt(b.get("name")) or stored.get("name") or DEFAULT_SETTINGS["name"],
         "legalName": opt(b.get("legalName")) or stored.get("legalName") or DEFAULT_SETTINGS["legalName"],
-        "address": opt(b.get("address")) or stored.get("address") or DEFAULT_SETTINGS["address"],
-        "city": opt(b.get("city")) or stored.get("city") or DEFAULT_SETTINGS["city"],
-        "branch_lat": coords["lat"] if coords else stored.get("branch_lat"),
-        "branch_lng": coords["lng"] if coords else stored.get("branch_lng"),
+        "address": next_address,
+        "city": next_city,
+        "branch_lat": next_branch_lat,
+        "branch_lng": next_branch_lng,
         "phone": opt(b.get("phone")) or stored.get("phone") or DEFAULT_SETTINGS["phone"],
         "lateInterest": opt(b.get("lateInterest")) or stored.get("lateInterest") or DEFAULT_SETTINGS["lateInterest"],
         "creditTerms": opt(b.get("creditTerms")) or stored.get("creditTerms") or DEFAULT_SETTINGS["creditTerms"],
@@ -296,9 +347,12 @@ async def update_settings(request: Request, user: dict[str, Any] = Depends(requi
         upsert=True,
     )
     status_map = build_ai_providers_status(nxt)
+    resolved_branch = branch_location()
     return {
         "id": 1,
         **nxt,
+        "branch_lat": resolved_branch["lat"],
+        "branch_lng": resolved_branch["lng"],
         "ai_keys": {},
         "ai_api_key": _mask_key(nxt["ai_api_key"]),
         "has_ai_api_key": any(v["has_db_key"] for v in status_map.values()),

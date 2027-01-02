@@ -228,7 +228,7 @@ export function SalesListPage() {
             }
             actions={
               <Button type="button" variant="outline" size="sm" leftIcon={<Download className="h-4 w-4" />} onClick={handleExport} disabled={filteredSales.length === 0}>
-                Exportar CSV
+                Exportar Excel
               </Button>
             }
           />

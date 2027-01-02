@@ -157,9 +157,17 @@ export function SettingsPage() {
       if (val) ai_keys_update[key] = val;
     }
 
+    const toCoord = (val: unknown) => {
+      if (val === '' || val === null || val === undefined) return null;
+      const parsed = Number(val);
+      return Number.isFinite(parsed) ? parsed : null;
+    };
+
     try {
       await updateSettings.mutateAsync({
         ...values,
+        branch_lat: toCoord(values.branch_lat),
+        branch_lng: toCoord(values.branch_lng),
         seller_max_discount_pct: Number(values.seller_max_discount_pct ?? 10),
         quote_valid_days: Number(values.quote_valid_days ?? 15),
         ai_keys_update,
@@ -505,6 +513,7 @@ export function SettingsPage() {
                       name="branch_lat"
                       label="Latitud de sucursal (opcional)"
                       type="number"
+                      step="any"
                       placeholder="Se calcula automáticamente del domicilio"
                     />
                     <FormField
@@ -512,8 +521,32 @@ export function SettingsPage() {
                       name="branch_lng"
                       label="Longitud de sucursal (opcional)"
                       type="number"
+                      step="any"
                       placeholder="Se calcula automáticamente del domicilio"
                     />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        form.setValue('branch_lat', null);
+                        form.setValue('branch_lng', null);
+                        toastHelpers.info('Coordenadas limpiadas: guarda para recalcular desde el domicilio');
+                      }}
+                      className="font-semibold text-primary-700 dark:text-primary-400 hover:underline"
+                    >
+                      Recalcular automáticamente desde el domicilio
+                    </button>
+                    {typeof form.watch('branch_lat') === 'number' && typeof form.watch('branch_lng') === 'number' && (
+                      <a
+                        href={`https://www.google.com/maps?q=${form.watch('branch_lat')},${form.watch('branch_lng')}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-semibold text-primary-700 dark:text-primary-400 hover:underline"
+                      >
+                        Ver ubicación actual en Google Maps
+                      </a>
+                    )}
                   </div>
                 </CardContent>
               </Card>

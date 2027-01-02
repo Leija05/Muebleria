@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../design_system.dart';
 import '../models.dart';
+import '../services/mobile_updater.dart';
 import '../widgets/action_success.dart';
 import '../widgets/first_run_tutorial.dart';
 import '../widgets/nova_logo.dart';
@@ -345,10 +346,25 @@ class _HomeState extends State<Home> {
     Session.tourActionNotifier.addListener(_onTourAction);
     if (Session.tutorialPending) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _showFirstRunTutorial());
+    } else if (!MobileUpdater.startupCheckAttempted) {
+      MobileUpdater.startupCheckAttempted = true;
+      Future<void>.delayed(const Duration(milliseconds: 1500), _checkStartupUpdate);
     }
     _alertsTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted && Session.isLoggedIn) _refreshAlerts();
     });
+  }
+
+  Future<void> _checkStartupUpdate() async {
+    if (!mounted || !Session.isLoggedIn) return;
+    try {
+      final info = await MobileUpdater.checkForApkUpdate();
+      if (mounted && info.hasUpdate) {
+        await showUpdateCenterSheet(context, initialUpdate: info);
+      }
+    } catch (_) {
+      // Verificación silenciosa en inicio
+    }
   }
 
   void _onTourAction() {

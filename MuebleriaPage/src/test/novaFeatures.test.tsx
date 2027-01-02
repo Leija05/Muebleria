@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form';
 import { FormField } from '@components/ui/FormField';
 import { buildMeshTriangles } from '@components/three/zbuffer3DRenderer';
 import { todayMatamorosIso } from '@lib/utils/format';
+import { buildSpreadsheetWorkbook } from '@lib/utils/spreadsheetExport';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { PrintPriceList, PrintPriceTags } from '@components/print/PrintPriceList';
 import { BrandLogo } from '@components/ui/BrandLogo';
@@ -379,5 +380,39 @@ describe('Fase 1 Crítico · FormField y Cilindros 3D', () => {
     // 2027-01-02T03:30:00Z = 2027-01-01 21:30 CST en America/Matamoros
     const nightUtc = new Date('2027-01-02T03:30:00.000Z');
     expect(todayMatamorosIso(nightUtc)).toBe('2027-01-01');
+  });
+});
+
+describe('Exportación Excel (.xlsx) con logo e identidad', () => {
+  it('genera libro OOXML válido con logotipo PNG incrustado, teléfonos como texto y sin arte ASCII', () => {
+    const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
+    const xlsx = buildSpreadsheetWorkbook(
+      'ventas-2027-01-01.csv',
+      ['Folio', 'Fecha', 'Cliente', 'Teléfono', 'Tipo', 'Estado', 'Total', 'Pagado', 'Saldo', 'Atraso'],
+      [['0010', '01/01/2027', 'Ana López', '8671048142', 'contado', 'liquidada', 32300, 32300, 0, 0]],
+      {
+        title: 'Catálogo de ventas',
+        subtitle: 'Estado: todos · Tipo: todos',
+        summary: ['TOTAL VENDIDO: $32,300.00', 'SALDO POR COBRAR: $0.00'],
+        logoBytes: fakePng,
+      },
+    );
+
+    // Firma ZIP PK\x03\x04
+    expect(xlsx[0]).toBe(0x50);
+    expect(xlsx[1]).toBe(0x4b);
+    expect(xlsx[2]).toBe(0x03);
+    expect(xlsx[3]).toBe(0x04);
+
+    const text = new TextDecoder().decode(xlsx);
+    expect(text).toContain('xl/workbook.xml');
+    expect(text).toContain('xl/styles.xml');
+    expect(text).toContain('xl/worksheets/sheet1.xml');
+    expect(text).toContain('xl/drawings/drawing1.xml');
+    expect(text).toContain('xl/media/logo.png');
+    expect(text).toContain('8671048142');
+    expect(text).toContain('inlineStr');
+    expect(text).toContain('#,##0.00');
+    expect(text).not.toContain('██');
   });
 });

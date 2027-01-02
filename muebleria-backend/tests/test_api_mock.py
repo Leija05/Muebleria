@@ -1026,6 +1026,18 @@ def test_client_device_code_rastreo_y_solicitud_credito(monkeypatch):
     ).json()
     assert arrived["tracking"] is False and arrived["arrived_at_branch"] is True
 
+    # Limpiar coordenadas o tener legado erróneo (27.4858,-99.5075) con domicilio default usa 27.48149,-99.5191
+    store["settings"][0]["branch_lat"] = 27.4858
+    store["settings"][0]["branch_lng"] = -99.5075
+    fixed_branch = client.get("/api/driver-locations", headers=admin_h).json()["branch"]
+    assert abs(fixed_branch["lat"] - 27.48149) < 1e-4
+    assert abs(fixed_branch["lng"] - (-99.5191)) < 1e-4
+
+    # Enviar branch_lat/lng vacíos limpia coordenadas personalizadas previas
+    client.put("/api/settings", headers=admin_h, json={"branch_lat": 27.5005, "branch_lng": -99.5150})
+    cleared = client.put("/api/settings", headers=admin_h, json={"branch_lat": None, "branch_lng": None}).json()
+    assert abs(cleared["branch_lat"] - 27.48149) < 1e-4
+
     # Campos extendidos de solicitud de crédito
     cust = client.post(
         "/api/customers",
